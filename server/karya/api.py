@@ -1,0 +1,352 @@
+"""The server the phone talks to. One request per step.
+
+  .venv\\Scripts\\python -m uvicorn karya.api:app --app-dir server --port 8000
+
+Replies come back as text at once. The audio is made in the background and
+fetched separately from /v1/speech/{id}, so the screen never waits for it.
+"""
+
+from __future__ import annotations
+
+import hmac
+import logging
+import threading
+import time
+import uuid
+from collections import OrderedDict, defaultdict, deque
+from concurrent.futures import Future, ThreadPoolExecutor
+from dataclasses import asdict, dataclass, field
+from typing import Annotated, Any, Callable, Literal
+
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, Response, UploadFile
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
+
+from . import guide, photos, safety
+from .agent import Agent, TurnResult, failure_reply
+from .config import Settings, load_settings
+from .sarvam import Sarvam, SarvamError
+from .voices import DEFAULT_LANGUAGE, normalize_language
+
+log = logging.getLogger("karya")
+
+MAX_AUDIO_BYTES = 1_200_000  # 30 s of 16 kHz mono WAV, with room to spare
+MAX_IMAGE_BYTES = 600_000
+SESSION_TTL = 30 * 60
+MAX_SESSIONS = 500
+MAX_CLIPS = 300
+REQUESTS_PER_MINUTE = 60
+
+
+@dataclass
+class Session:
+    agent: Agent
+    sarvam: Sarvam
+    language: str = DEFAULT_LANGUAGE
+    plan_for: str = ""
+    plan: str = ""
+    last_used: float = field(default_factory=time.monotonic)
+    lock: threading.Lock = field(default_factory=threading.Lock)
+
+
+class Store:
+    """Everything the server remembers. It is all in memory and forgotten after half an hour."""
+
+    def __init__(self, make_sarvam: Callable[[], Sarvam]):
+        self._make = make_sarvam
+        self._sessions: OrderedDict[str, Session] = OrderedDict()
+        self._clips: OrderedDict[str, Future[bytes]] = OrderedDict()
+        self._hits: defaultdict[str, deque[float]] = defaultdict(deque)
+        self._lock = threading.Lock()
+        self._pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="speech")
+
+    def session(self, sid: str) -> Session:
+        now = time.monotonic()
+        with self._lock:
+            while self._sessions:
+                oldest = next(iter(self._sessions.values()))
+                if now - oldest.last_used < SESSION_TTL and len(self._sessions) <= MAX_SESSIONS:
+                    break
+                self._sessions.popitem(last=False)
+            s = self._sessions.get(sid)
+            if s is None:
+                sarvam = self._make()
+                s = self._sessions[sid] = Session(Agent(sarvam), sarvam)
+            s.last_used = now
+            self._sessions.move_to_end(sid)
+            return s
+
+    def say(self, sarvam: Sarvam, text: str, language: str) -> str | None:
+        """Start making the audio and return the ID to fetch it with."""
+        if not text:
+            return None
+        clip = uuid.uuid4().hex
+        future = self._pool.submit(sarvam.speak, text, language)
+        with self._lock:
+            self._clips[clip] = future
+            while len(self._clips) > MAX_CLIPS:
+                self._clips.popitem(last=False)
+        return clip
+
+    def clip(self, clip: str) -> Future[bytes] | None:
+        with self._lock:
+            return self._clips.get(clip)
+
+    def allow(self, who: str) -> bool:
+        now = time.monotonic()
+        with self._lock:
+            hits = self._hits[who]
+            while hits and now - hits[0] > 60:
+                hits.popleft()
+            if len(hits) >= REQUESTS_PER_MINUTE:
+                return False
+            hits.append(now)
+            if len(self._hits) > 5000:
+                self._hits.clear()
+            return True
+
+
+# -- what goes over the wire ----------------------------------------------
+
+SessionId = Annotated[str, Field(min_length=8, max_length=64, pattern=r"^[A-Za-z0-9-]+$")]
+
+
+class ActionOut(BaseModel):
+    id: str
+    tool: str
+    args: dict[str, Any]
+    mode: str
+
+
+class TurnOut(BaseModel):
+    heard: str = ""
+    reply: str = ""
+    language: str
+    speech: str | None = None
+    action: ActionOut | None = None
+    confirm: ActionOut | None = None
+
+
+class ResultIn(BaseModel):
+    session: SessionId
+    action_id: str = Field(max_length=64)
+    status: Literal["done", "shown", "stopped", "error"]
+    reason: str = Field("", max_length=200)
+    detail: str = Field("", max_length=300)
+
+
+class ConfirmIn(BaseModel):
+    session: SessionId
+    action_id: str = Field(max_length=64)
+    yes: bool
+
+
+class Element(BaseModel):
+    id: int
+    label: str = Field(min_length=1, max_length=120)
+    kind: Literal["button", "item", "switch", "slider", "field", "tab"] = "item"
+    on: bool | None = None
+
+
+class GuideIn(BaseModel):
+    session: SessionId
+    goal: str = Field(min_length=1, max_length=300)
+    app: str = Field("", max_length=100)
+    screen: str = Field("", max_length=100)
+    elements: list[Element] = Field(max_length=300)
+    taken: list[Annotated[str, Field(max_length=160)]] = Field([], max_length=40)
+    can_scroll: bool = False
+
+
+class GuideOut(BaseModel):
+    status: str
+    say: str
+    element: int | None = None
+    language: str
+    speech: str | None = None
+
+
+class CheckIn(BaseModel):
+    session: SessionId
+    text: str = Field(min_length=1, max_length=20_000)
+    language: str = DEFAULT_LANGUAGE
+
+
+class CheckOut(BaseModel):
+    verdict: str
+    reasons: list[str]
+    say: str
+    speech: str | None = None
+
+
+class PhotoIn(BaseModel):
+    id: str = Field(max_length=40)
+    caption: str = Field(max_length=300)
+    taken: str = Field("", max_length=40)
+
+
+class SearchIn(BaseModel):
+    session: SessionId
+    query: str = Field(min_length=1, max_length=300)
+    today: str = Field("", max_length=40)
+    photos: list[PhotoIn] = Field(max_length=photos.MAX_SEARCH)
+
+
+class SpeakIn(BaseModel):
+    session: SessionId
+    text: str = Field(min_length=1, max_length=300)
+    language: str = DEFAULT_LANGUAGE
+
+
+# -- the app ----------------------------------------------------------------
+
+
+def create_app(settings: Settings, make_sarvam: Callable[[], Sarvam] | None = None) -> FastAPI:
+    store = Store(make_sarvam or (lambda: Sarvam(settings)))
+
+    def guard(request: Request) -> None:
+        """Only our app may spend our credits."""
+        if settings.app_token:
+            sent = request.headers.get("x-karya-token", "")
+            if not hmac.compare_digest(sent.encode(), settings.app_token.encode()):
+                raise HTTPException(401, "wrong or missing X-Karya-Token")
+        elif _came_from_outside(request):
+            raise HTTPException(403, "set APP_TOKEN in .env before sharing this server")
+        who = request.headers.get("cf-connecting-ip") or (request.client.host if request.client else "?")
+        if not store.allow(who):
+            raise HTTPException(429, "too many requests")
+
+    app = FastAPI(title="KaryaAI", docs_url=None, redoc_url=None, openapi_url=None)
+    secured = [Depends(guard)]
+
+    @app.exception_handler(SarvamError)
+    def sarvam_failed(_: Request, e: SarvamError) -> JSONResponse:
+        log.error("%s", e)
+        return JSONResponse({"detail": "out of credits" if e.out_of_credits else "sarvam failed"}, 503)
+
+    def turn_out(s: Session, r: TurnResult, heard: str = "") -> TurnOut:
+        language = r.language or s.language
+        log.info("%s/%s %s | %s", r.tool or "-", r.mode or "-", s.sarvam.timings, "; ".join(r.notes))
+        return TurnOut(
+            heard=heard,
+            reply=r.reply,
+            language=language,
+            speech=store.say(s.sarvam, r.reply, language),
+            action=ActionOut(**asdict(r.action)) if r.action else None,
+            confirm=ActionOut(**asdict(r.confirm)) if r.confirm else None,
+        )
+
+    @app.get("/health")
+    def health() -> dict[str, bool]:
+        return {"ok": True}
+
+    @app.post("/v1/turn", dependencies=secured)
+    def turn(
+        session: Annotated[SessionId, Form()],
+        audio: Annotated[UploadFile | None, File()] = None,
+        text: Annotated[str, Form(max_length=1000)] = "",
+        language: Annotated[str, Form(max_length=10)] = DEFAULT_LANGUAGE,
+        now: Annotated[str, Form(max_length=40)] = "",
+        can_guide: Annotated[bool, Form()] = True,
+    ) -> TurnOut:
+        s = store.session(session)
+        with s.lock:
+            s.sarvam.timings.stages.clear()
+            if audio is not None:
+                wav = audio.file.read(MAX_AUDIO_BYTES + 1)
+                if len(wav) > MAX_AUDIO_BYTES:
+                    raise HTTPException(413, "recording is too long")
+                try:
+                    heard = s.sarvam.transcribe(wav)
+                except SarvamError as e:
+                    lang = normalize_language(language)
+                    return turn_out(s, TurnResult(reply=failure_reply(e, lang), language=lang, notes=[str(e)]))
+                text, language = heard.text, heard.language
+            if text.strip():
+                s.language = normalize_language(language)
+            return turn_out(s, s.agent.handle(text, s.language, now, can_guide), heard=text)
+
+    @app.post("/v1/confirm", dependencies=secured)
+    def confirm(body: ConfirmIn) -> TurnOut:
+        s = store.session(body.session)
+        with s.lock:
+            s.sarvam.timings.stages.clear()
+            return turn_out(s, s.agent.confirm(body.action_id, body.yes, s.language))
+
+    @app.post("/v1/result", dependencies=secured)
+    def result(body: ResultIn) -> TurnOut:
+        s = store.session(body.session)
+        with s.lock:
+            s.sarvam.timings.stages.clear()
+            facts = body.model_dump(include={"status", "reason", "detail"}, exclude_defaults=True)
+            return turn_out(s, s.agent.complete(body.action_id, facts))
+
+    @app.post("/v1/guide", dependencies=secured)
+    def guide_step(body: GuideIn) -> GuideOut:
+        s = store.session(body.session)
+        with s.lock:
+            s.sarvam.timings.stages.clear()
+            if s.plan_for != body.goal:
+                s.plan, s.plan_for = guide.make_plan(s.sarvam, body.goal, body.app), body.goal
+            step = guide.next_step(
+                s.sarvam, body.goal, s.plan, s.language, body.screen,
+                [e.model_dump() for e in body.elements], body.taken, body.can_scroll,
+            )
+            log.info("guide %s p=%.2f %s", step.status, step.confidence, s.sarvam.timings)
+            return GuideOut(
+                status=step.status, say=step.say, element=step.element, language=s.language,
+                speech=store.say(s.sarvam, step.say, s.language),
+            )
+
+    @app.post("/v1/check", dependencies=secured)
+    def check(body: CheckIn) -> CheckOut:
+        s = store.session(body.session)
+        language = normalize_language(body.language)
+        v = safety.check_message(s.sarvam, body.text, language)
+        return CheckOut(**asdict(v), speech=store.say(s.sarvam, v.say, language))
+
+    @app.post("/v1/photos/describe", dependencies=secured)
+    def describe(session: Annotated[SessionId, Form()], images: Annotated[list[UploadFile], File()]) -> dict[str, list[str]]:
+        if not 1 <= len(images) <= photos.MAX_PER_REQUEST:
+            raise HTTPException(422, f"send 1 to {photos.MAX_PER_REQUEST} photos")
+        data = [i.file.read(MAX_IMAGE_BYTES + 1) for i in images]
+        if any(len(d) > MAX_IMAGE_BYTES for d in data):
+            raise HTTPException(413, "photo is too large")
+        return {"captions": photos.describe(store.session(session).sarvam, data)}
+
+    @app.post("/v1/photos/search", dependencies=secured)
+    def search(body: SearchIn) -> dict[str, list[str]]:
+        s = store.session(body.session)
+        return {"ids": photos.search(s.sarvam, body.query, [p.model_dump() for p in body.photos], body.today)}
+
+    @app.post("/v1/speak", dependencies=secured)
+    def speak(body: SpeakIn) -> dict[str, str | None]:
+        s = store.session(body.session)
+        return {"speech": store.say(s.sarvam, body.text, normalize_language(body.language))}
+
+    @app.get("/v1/speech/{clip}", dependencies=secured)
+    def speech(clip: str) -> Response:
+        future = store.clip(clip)
+        if future is None:
+            raise HTTPException(404, "no such clip")
+        return Response(future.result(timeout=40), media_type="audio/mpeg")
+
+    return app
+
+
+def _came_from_outside(request: Request) -> bool:
+    """True unless the request is from this computer (or a phone on `adb reverse`).
+
+    A tunnel also connects from localhost, but it adds forwarding headers.
+    """
+    if any(h in request.headers for h in ("cf-connecting-ip", "x-forwarded-for", "forwarded")):
+        return True
+    return request.client is None or request.client.host not in {"127.0.0.1", "::1", "testclient"}
+
+
+def __getattr__(name: str) -> Any:
+    # `uvicorn karya.api:app` builds the app here, so importing this module needs no key.
+    if name == "app":
+        logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s: %(message)s")
+        return create_app(load_settings())
+    raise AttributeError(name)

@@ -1,0 +1,134 @@
+package app.karyaai
+
+import app.karyaai.phone.Names
+import app.karyaai.phone.bestApp
+import app.karyaai.phone.nextTextSize
+import app.karyaai.screen.Guard
+import app.karyaai.screen.Guard.Facts
+import app.karyaai.ui.Lesson
+import app.karyaai.voice.SpeechDetector
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class GuardTest {
+    private fun field(text: String) = Facts(text, isPassword = false, isField = true)
+
+    @Test fun `payment and bank apps are private`() {
+        for (app in listOf("com.phonepe.app", "net.one97.paytm", "com.google.android.apps.nbu.paisa.user", "in.org.npci.upiapp", "com.somebank.mobile", "in.co.unionbank"))
+            assertTrue(app, Guard.isMoneyApp(app))
+    }
+
+    @Test fun `ordinary apps are not`() {
+        for (app in listOf("com.whatsapp", "com.android.settings", "com.google.android.youtube", "com.google.android.deskclock", "com.android.vending"))
+            assertFalse(app, Guard.isMoneyApp(app))
+    }
+
+    @Test fun `secret boxes make any screen private`() {
+        for (f in listOf(field("Enter OTP"), field("UPI PIN"), field("4 digit mpin"), field("CVV"), field("पासवर्ड"), field("पिन डालें"), Facts("", true, true)))
+            assertTrue(f.text, Guard.isPrivate("com.example", listOf(f)))
+    }
+
+    @Test fun `ordinary boxes do not`() {
+        for (f in listOf(field("Search"), field("PIN code"), field("पिन कोड"), field("Message"), field("Shopping list"), Facts("Forgot password?", false, false)))
+            assertFalse(f.text, Guard.isPrivate("com.example", listOf(f)))
+    }
+}
+
+class NamesTest {
+    private val plain: (String) -> String = { it }
+    private fun match(a: String, b: String) = Names.compare(a, b, plain)
+
+    @Test fun `spelling differences still match`() {
+        assertEquals(Names.Match.Exact, match("Rahul", "Raahul"))
+        assertEquals(Names.Match.Exact, match("rahul", "RAHULA"))
+    }
+
+    @Test fun `a first name only partly matches a full name`() {
+        assertEquals(Names.Match.Partial, match("Rahul", "Rahul Sharma"))
+        assertEquals(Names.Match.None, match("Rahul Sharma", "Rahul"))
+    }
+
+    @Test fun `different people do not match`() {
+        assertEquals(Names.Match.None, match("Rahul", "Rohit"))
+        assertEquals(Names.Match.None, match("Rahul", ""))
+        assertNotEquals(Names.Match.Exact, match("Ram", "Ramesh"))
+    }
+}
+
+class PhoneTest {
+    private val apps = listOf(
+        "WhatsApp Business" to "com.whatsapp.w4b", "WhatsApp" to "com.whatsapp", "सेटिंग" to "com.android.settings",
+        "Photos" to "com.google.android.apps.photos", "YouTube Music" to "com.google.android.apps.youtube.music", "Phone" to "com.android.dialer",
+    )
+
+    @Test fun `finds the app that was meant`() {
+        assertEquals(1, bestApp("whatsapp", apps))
+        assertEquals(2, bestApp("Settings", apps))
+        assertEquals(3, bestApp("photos", apps))
+        assertEquals(5, bestApp("Phone", apps))
+    }
+
+    @Test fun `does not open something else instead`() {
+        assertNull(bestApp("PhonePe", apps))
+        assertNull(bestApp("Telegram", apps))
+        assertNull(bestApp("", apps))
+    }
+
+    @Test fun `text size moves by a step you can see and stops at the end`() {
+        assertEquals(1.15f, nextTextSize(1f, "larger", 2f))
+        assertEquals(1.3f, nextTextSize(1.15f, "larger", 2f))
+        assertEquals(2f, nextTextSize(2f, "larger", 2f))
+        assertEquals(1.5f, nextTextSize(1.5f, "larger", 1.5f))
+        assertEquals(1f, nextTextSize(1.15f, "smaller", 2f))
+        assertEquals(0.85f, nextTextSize(0.85f, "smaller", 2f))
+        assertEquals(1f, nextTextSize(1.8f, "default", 2f))
+    }
+}
+
+class SpeechDetectorTest {
+    private fun feed(d: SpeechDetector, ms: Int, loudness: Float): Boolean = (1..ms / 40).any { d.hear(loudness) }
+
+    @Test fun `stops after the speaker does`() {
+        val d = SpeechDetector(40)
+        assertFalse(feed(d, 600, 80f))
+        assertFalse(feed(d, 1500, 3000f))
+        assertFalse("a short pause is not the end", feed(d, 800, 80f))
+        assertFalse(feed(d, 800, 3000f))
+        assertTrue(feed(d, 1400, 80f))
+        assertTrue(d.spoke)
+    }
+
+    @Test fun `gives up when nobody speaks`() {
+        val d = SpeechDetector(40)
+        assertTrue(feed(d, 7000, 80f))
+        assertFalse(d.spoke)
+    }
+
+    @Test fun `steady noise and a single click are not speech`() {
+        val fan = SpeechDetector(40)
+        feed(fan, 7000, 900f)
+        assertFalse(fan.spoke)
+        val click = SpeechDetector(40)
+        feed(click, 400, 80f)
+        feed(click, 80, 9000f)
+        feed(click, 6600, 80f)
+        assertFalse(click.spoke)
+    }
+}
+
+class PracticeTest {
+    @Test fun `only the practice PIN works`() {
+        assertEquals(Lesson.Paid, Lesson.Pin.typed("1234"))
+        assertEquals(Lesson.PinWrong, Lesson.Pin.typed("9876"))
+        assertEquals(Lesson.Paid, Lesson.PinWrong.typed("1234"))
+    }
+
+    @Test fun `only the right amount moves on`() {
+        assertEquals(Lesson.CheckName, Lesson.Amount.typed("120"))
+        assertEquals(Lesson.AmountWrong, Lesson.Amount.typed("1200"))
+    }
+}

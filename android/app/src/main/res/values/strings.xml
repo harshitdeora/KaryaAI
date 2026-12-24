@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">KaryaAI</string>
+    <string name="share_label">Check with KaryaAI</string>
+    <string name="service_summary">Lets KaryaAI see the screen, to show you where to tap</string>
+    <string name="service_description">KaryaAI uses this to read the names of buttons on the screen, mark the next one to tap while teaching you, and send a WhatsApp photo after you say yes.\n\nThose names are sent to KaryaAI\'s server and to Sarvam AI only while you are using KaryaAI. It does not read screens that ask for a PIN, OTP or password, or payment and bank apps.\n\nYou can turn this off here at any time.</string>
+
+    <string name="home_title">Speak.\nWhat do you\nwant to do?</string>
+    <string name="home_try">Try saying</string>
+    <string name="try_text">Make the text bigger</string>
+    <string name="try_alarm">Set an alarm for 6 in the morning</string>
+    <string name="try_teach">Show me how to change the ringtone</string>
+    <string name="tool_practice">Practise UPI</string>
+    <string name="tool_practice_hint">With pretend money</string>
+    <string name="tool_check">Check a message</string>
+    <string name="tool_check_hint">Is it a fraud?</string>
+    <string name="you_said">You said</string>
+
+    <string name="mic_idle">Tap and speak</string>
+    <string name="mic_listening">Listening</string>
+    <string name="mic_listening_hint">Tap when you finish</string>
+    <string name="mic_thinking">Thinking</string>
+    <string name="mic_acting">Doing it</string>
+    <string name="mic_speaking">Tap to speak</string>
+    <string name="mic_guiding">Showing you how</string>
+    <string name="mic_stop_hint">Tap to stop</string>
+    <string name="stop">Stop</string>
+    <string name="close">Close</string>
+    <string name="back">Back</string>
+    <string name="yes">Yes</string>
+    <string name="no">No</string>
+    <string name="settings">Settings</string>
+
+    <string name="notice_offline">KaryaAI can\'t be reached. Check your internet and try again.</string>
+    <string name="notice_not_allowed">The server did not accept this app. Check the server password in Settings.</string>
+    <string name="notice_busy">Too many requests. Wait a minute, then try again.</string>
+    <string name="notice_server">Something went wrong on our side. Please try again.</string>
+    <string name="notice_mic">The mic is in use by another app. Close it and try again.</string>
+    <string name="notice_not_heard">I didn\'t hear anything. Tap and speak again.</string>
+
+    <string name="setup_language">Choose your language</string>
+    <string name="setup_language_hint">You can speak in 11 languages. This only changes the words on screen.</string>
+    <string name="next">Next</string>
+    <string name="setup_title">Give KaryaAI permission</string>
+    <string name="setup_done">Start</string>
+    <string name="setup_later">Mic is needed to start</string>
+    <string name="turn_on">Turn on</string>
+    <string name="is_on">On</string>
+    <string name="optional">Optional</string>
+    <string name="mic_title">Mic</string>
+    <string name="mic_why">To hear you. It listens only after you tap the button.</string>
+    <string name="access_title">See the screen</string>
+    <string name="access_why">To show you where to tap, and to send a WhatsApp photo after you say yes.</string>
+    <string name="access_help">Switch is grey? Open app info, tap the three dots at the top, then “Allow restricted settings”.</string>
+    <string name="access_help_button">Open app info</string>
+    <string name="size_title">Change text size</string>
+    <string name="size_why">To make text bigger when you ask.</string>
+    <string name="photos_title">Photos</string>
+    <string name="photos_why">To find or send a photo when you ask.</string>
+    <string name="privacy_title">What leaves your phone</string>
+    <string name="privacy_body">Your voice, and the names of buttons on the screen while you are being taught, go to KaryaAI\'s server and to Sarvam AI to be understood. PINs, OTPs, passwords and payment apps are never read.</string>
+
+    <string name="photo_consent">To find photos, small copies of your last 120 camera photos will go to Sarvam AI once, to be described. Is that okay?</string>
+    <string name="photos_heading">Photos</string>
+    <string name="photos_looking">Looking at your photos: %1$d of %2$d</string>
+    <string name="photos_searching">Searching</string>
+    <string name="photos_none">No photo matched. Try describing it another way.</string>
+    <string name="photos_for">For “%1$s”</string>
+
+    <string name="check_title">Check a message</string>
+    <string name="check_hint">Paste the message or link here</string>
+    <string name="check_tip">In WhatsApp or Messages, you can also select a message, tap Share, and choose KaryaAI.</string>
+    <string name="check_paste">Paste</string>
+    <string name="check_button">Check it</string>
+    <string name="check_working">Checking</string>
+    <string name="check_again">Check another</string>
+    <string name="danger">Danger</string>
+    <string name="unconfirmed">Not confirmed</string>
+    <string name="danger_advice">Don\'t trust it. Don\'t open any link, and don\'t give money, a PIN or an OTP.</string>
+    <string name="unconfirmed_advice">I could not confirm this. Call the sender on a number you already know and ask them.</string>
+    <string name="why">Why</string>
+    <string name="reason_asks_secret">It asks for an OTP, PIN, password or bank details</string>
+    <string name="reason_asks_money">It asks for money</string>
+    <string name="reason_threat">It tries to scare or rush you</string>
+    <string name="reason_too_good">It promises a prize or easy money</string>
+    <string name="reason_pretends">It may be pretending to be a bank, police or company</string>
+    <string name="reason_install">It asks you to install an app or share your screen</string>
+    <string name="reason_link_disguised">The link hides its real address</string>
+    <string name="reason_link_apk">The link installs an app from outside the Play Store</string>
+    <string name="reason_link_hidden">The link is shortened, so you can\'t see where it goes</string>
+    <string name="reason_link_lookalike">The link copies a known name, but it is not their website</string>
+    <string name="danger_next">Already lost money or shared an OTP? Call 1930, the cyber crime helpline, right away.</string>
+    <string name="call_1930">Call 1930</string>
+
+    <string name="practice_title">UPI practice</string>
+    <string name="practice_banner">Practice only. No real money.</string>
+    <string name="practice_start_title">What do you want to learn?</string>
+    <string name="practice_pay">Pay a shop</string>
+    <string name="practice_trap">Spot a trick</string>
+    <string name="practice_shop">Sharma Kirana (pretend shop)</string>
+    <string name="practice_1">You bought rice and lentils for ₹120. Type 120.</string>
+    <string name="practice_1_wrong">The bill is ₹120. Check the amount and type it again.</string>
+    <string name="practice_2">Before paying, check the name and the amount. Are both right?</string>
+    <string name="practice_2_button">Yes, pay ₹120</string>
+    <string name="practice_3">Now the PIN. For practice, type 1 2 3 4. Never type your real PIN here.</string>
+    <string name="practice_3_wrong">For practice, type only 1 2 3 4. Keep your real PIN to yourself.</string>
+    <string name="practice_done">Well done! You paid ₹120. With real money too, first check the name and the amount.</string>
+    <string name="trap_1">Someone calls and says, “You have won ₹5,000. Enter your PIN to receive it.” This request appears. What will you do?</string>
+    <string name="trap_from">Lucky Prize (pretend)</string>
+    <string name="trap_request">asks you for ₹5,000</string>
+    <string name="trap_enter">Enter PIN</string>
+    <string name="trap_decline">Decline</string>
+    <string name="trap_wrong">Stop! This would have taken ₹5,000 from you. You never need a PIN to receive money.</string>
+    <string name="trap_right">Exactly right! You never need a PIN to receive money. A PIN only sends money out.</string>
+    <string name="amount">Amount</string>
+    <string name="practice_pin">Practice PIN</string>
+    <string name="again">Try again</string>
+    <string name="finish">Finish</string>
+    <string name="delete_digit">Delete</string>
+    <string name="enter">Next</string>
+
+    <string name="settings_language">Language on screen</string>
+    <string name="settings_mic">Floating mic</string>
+    <string name="settings_mic_hint">Shows the mic over other apps</string>
+    <string name="settings_permissions">Permissions</string>
+    <string name="settings_forget">Delete photo descriptions</string>
+    <string name="settings_forgotten">Deleted</string>
+    <string name="settings_server">Server address</string>
+    <string name="settings_token">Server password</string>
+    <string name="settings_advanced">For testers</string>
+</resources>

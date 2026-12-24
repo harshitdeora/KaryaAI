@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One pen stroke: a voice line that turns into the circle that shows where to tap. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:pathData="M24,57 C28,57 29,48 32,48 C36,48 36,66 40,66 C44,66 43,40 58,37 C73,34 83,43 82,55 C81,67 70,73 60,71 C50,69 46,60 49,51 C51,45 56,41 63,40"
+        android:strokeWidth="6.5"
+        android:strokeColor="#FFC21A"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>
