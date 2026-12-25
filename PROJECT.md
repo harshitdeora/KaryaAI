@@ -3,7 +3,7 @@
 Everything a teammate needs to know: what we're building, what works, what's next and why we chose it.
 Update this file with every piece of work, in the same commit.
 
-**Last updated:** 25 Dec 2026, 7:30 PM IST
+**Last updated:** 25 Dec 2026, 7:45 PM IST
 
 ## Where we are
 
@@ -178,7 +178,7 @@ In build order. Each step should work before the next one starts.
 
 - The speech check uses made voices, which are clearer than people. With noise, one Odia sentence was once heard as Gujarati, though the action was still right.
 - Photo search: in 48 test searches the first photo was right in 31 of the 33 that had a match. 37 were exactly right; the others missed a photo or added a wrong one. It is weak on documents: "passport" found other papers. It cannot tell people apart by name. Before sending, the user sees the photo.
-- Each photo has to be looked at once: 86 ms a photo on the OnePlus, so about 5 minutes for 3,600. This starts by itself, more slowly, once photos are allowed and the app is opened. A search before that shows the newest matches first, after 10 to 20 seconds. A lighter model (CLIP B/32) was clearly worse: 26 of 33 first results right, against 31.
+- Each photo has to be looked at once: 86 ms a photo on the OnePlus, so about 5 minutes for 3,600. This starts by itself once photos are allowed, camera photos first, and goes on while the phone charges (that part is not tested yet). Searches work meanwhile, with what has been looked at so far. A search by date alone never has to wait. A lighter model (CLIP B/32) was clearly worse: 26 of 33 first results right, against 31. SigLIP 2 with larger patches was good only in a version that is slower on this phone.
 - Teach mode: 28 of 30 whole lessons end in the right place on a pretend phone whose menus we wrote by hand, in the style of a OnePlus. Results change a little from run to run. Most steps take 1 to 3 seconds, some up to 7. It sometimes looks in a wrong page first and has the user go back.
 - Teach mode is only tested in the Settings app.
 - Some phones do not say which option is selected. A lesson then ends when a tap we asked for opens no new page and Prism agrees that it was a choice. 15 of 16 endings right on the pretend phone. To be confirmed on the OnePlus.
@@ -263,6 +263,7 @@ what they got right and missed.
 Newest first.
 
 ### 25 Dec
+- Photo search for someone who has just installed the app: tried on the real phone with 4,654 pictures and nothing prepared. 25 seconds after opening the app, a search by date took 1.9 seconds and one by description 7.4 (before: about 20). The Photos permission shows how far the preparation is.
 - First photo searches on the real phone, by voice. "The first photo I took the day before yesterday" failed there for four reasons, all fixed: "try again" went tapping through the Gallery app instead of searching again, it said that screen access was off when it was on, only the Camera folder was searched, and it could not start from the oldest photo.
 - After a yes, the reason of an old failure was kept as if the user had said it, so the next try was refused. The day of one photo search was also kept for the next, unrelated one. Both fixed.
 - Looking at photos is twice as fast, and is done ahead of time. Once that was finished on the phone (4,654 pictures), a search took 1.3 to 2 seconds up to the reply.

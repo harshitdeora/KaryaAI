@@ -213,7 +213,7 @@ cd android
   teaching, and **all the words on the screen while it does a task**. Text already typed in boxes is left out,
   and numbers that look like card numbers or codes are hidden.
 - Each photo has to be looked at once before it can be found, about 11 a second on our phone. KaryaAI starts on this by itself once
-  Photos is allowed, for the newest 5,000. If you search before it is done, the newest photos show up first.
+  Photos is allowed, for the newest 5,000, beginning with those from the camera. If you search before it is done, you get what it has seen so far, and more appears as it goes on.
 - It can't do things that need a sideways swipe, a long press or dragging, or things that are only a picture.
 - Google Play does not allow autonomous agents to use the accessibility API, so the app is installed directly.
 - Android 14 and later can hide sensitive switches, such as Wi-Fi and Airplane mode, from apps like ours. KaryaAI can

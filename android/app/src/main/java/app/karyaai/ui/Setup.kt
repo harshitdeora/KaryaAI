@@ -136,7 +136,9 @@ private fun Permissions(app: KaryaApp, onDone: () -> Unit) {
             }
         }
         Permission(R.string.size_title, R.string.size_why, hasSize) { actions.askToChangeSettings() }
-        Permission(R.string.photos_title, R.string.photos_why, hasPhotos) { asker.launch(PhotoFinder.permissions) }
+        val ready by app.photos.ready.collectAsStateWithLifecycle()
+        val progress = ready?.let { stringResource(R.string.photos_preparing, it.done, it.total) }
+        Permission(R.string.photos_title, R.string.photos_why, hasPhotos, progress = progress) { asker.launch(PhotoFinder.permissions) }
     }
     Text(stringResource(R.string.privacy_title), Modifier.padding(top = 28.dp), color = palette.ink, style = Type.strong)
     Text(stringResource(R.string.privacy_body), Modifier.padding(top = 4.dp, bottom = 28.dp), color = palette.soft, style = Type.body)
@@ -144,7 +146,7 @@ private fun Permissions(app: KaryaApp, onDone: () -> Unit) {
 }
 
 @Composable
-private fun Permission(@StringRes title: Int, @StringRes why: Int, on: Boolean, @StringRes steps: Int? = null, onTurnOn: () -> Unit) {
+private fun Permission(@StringRes title: Int, @StringRes why: Int, on: Boolean, @StringRes steps: Int? = null, progress: String? = null, onTurnOn: () -> Unit) {
     Group {
         Column(Modifier.padding(18.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -152,6 +154,7 @@ private fun Permission(@StringRes title: Int, @StringRes why: Int, on: Boolean, 
                 if (on) Tag(stringResource(R.string.is_on), palette.go) else SmallButton(stringResource(R.string.turn_on), onTurnOn)
             }
             Text(stringResource(why), Modifier.padding(top = 4.dp), color = palette.soft, style = Type.small)
+            if (progress != null) Text(progress, Modifier.padding(top = 10.dp), color = palette.ink, style = Type.small)
             if (!on && steps != null) Text(stringResource(steps), Modifier.padding(top = 10.dp), color = palette.ink, style = Type.small)
         }
     }

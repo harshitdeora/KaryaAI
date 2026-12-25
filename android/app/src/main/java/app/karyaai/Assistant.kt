@@ -381,7 +381,7 @@ class Assistant(
                 return Outcome.failed("the user must first turn on screen access for KaryaAI, on the screen now open")
             }
             photoProblem()?.let { return it }
-            val photo = app.photos.find(action.photoQuery()).firstOrNull()
+            val photo = app.photos.find(action.photoQuery(), patienceMs = 15_000).firstOrNull() // only one can be sent, so look longer
             waitingPhoto = (photo ?: return noPhoto()).uri
         }
         waiting = action
@@ -405,7 +405,7 @@ class Assistant(
         }
         "find_photo" -> photoProblem() ?: run {
             app.navigator.open(app, Route.Photos)
-            val found = app.photos.find(action.photoQuery())
+            val found = app.photos.find(action.photoQuery(), patienceMs = 5_000)
             val more = if (app.photos.state.value.searching) " so far. Older photos are still being looked at, and more may appear on the screen" else ""
             if (found.isEmpty()) noPhoto() else Outcome.shown("${found.size} matching photos$more")
         }

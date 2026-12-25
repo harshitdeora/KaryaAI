@@ -78,6 +78,7 @@
     <string name="permission_hidden">Only you can answer what is on the screen now. Tap your answer, and I will carry on.</string>
     <string name="photos_heading">Photos</string>
     <string name="photos_looking">Looking at your photos: %1$d of %2$d</string>
+    <string name="photos_preparing">Getting your photos ready on this phone: %1$d of %2$d. This happens once, and you can already search.</string>
     <string name="photos_searching">Searching</string>
     <string name="photos_none">No photo matched. Try describing it another way.</string>
     <string name="photos_for">For “%1$s”</string>

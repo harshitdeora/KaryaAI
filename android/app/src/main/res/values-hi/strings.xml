@@ -76,6 +76,7 @@
     <string name="permission_hidden">स्क्रीन पर जो पूछा गया है, उसका जवाब सिर्फ़ आप दे सकते हैं। अपना जवाब दबाइए, फिर मैं आगे बढ़ूँगी।</string>
     <string name="photos_heading">फ़ोटो</string>
     <string name="photos_looking">फ़ोटो देख रही हूँ: %2$d में से %1$d</string>
+    <string name="photos_preparing">आपकी फ़ोटो इसी फ़ोन में तैयार हो रही हैं: %2$d में से %1$d। यह सिर्फ़ एक बार होता है। आप अभी से फ़ोटो ढूँढ सकते हैं।</string>
     <string name="photos_searching">ढूँढ रही हूँ</string>
     <string name="photos_none">ऐसी फ़ोटो नहीं मिली। दूसरे शब्दों में बताकर देखिए।</string>
     <string name="photos_for">“%1$s” के लिए</string>

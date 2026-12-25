@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.BatteryManager
 import android.os.Build
 import android.os.PowerManager
 import android.provider.MediaStore
@@ -15,6 +16,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
@@ -80,6 +82,8 @@ data class PhotoQuery(val about: String, val from: LocalDate? = null, val to: Lo
     }
 }
 
+data class Ready(val done: Int, val total: Int)
+
 data class PhotoSearch(val query: String = "", val done: Int = 0, val total: Int = 0, val results: List<Photo> = emptyList(), val searching: Boolean = false)
 
 /**
@@ -89,9 +93,13 @@ data class PhotoSearch(val query: String = "", val done: Int = 0, val total: Int
 class PhotoFinder(private val context: Context) {
     private val _state = MutableStateFlow(PhotoSearch())
     val state: StateFlow<PhotoSearch> = _state
+    private val _ready = MutableStateFlow<Ready?>(null)
+
+    /** How far getting the photos ready is, or null when it is not going on. */
+    val ready: StateFlow<Ready?> = _ready
     private val file = File(context.filesDir, "photo_index")
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private var running: Deferred<Unit>? = null
+    @Volatile private var running: Deferred<Unit>? = null
 
     init {
         // An earlier version kept descriptions made by a server.
@@ -106,10 +114,10 @@ class PhotoFinder(private val context: Context) {
         get() = allowed && context.checkSelfPermission(permissions.first()) != PackageManager.PERMISSION_GRANTED
 
     /**
-     * The first search has to look at every photo, which can take minutes. So this returns what it has after a
-     * while, and goes on in the background: [state] has the rest.
+     * Looking at every photo for the first time takes minutes. So this returns what it has after [patienceMs], as soon
+     * as there is something, and goes on in the background: [state] has the rest.
      */
-    suspend fun find(query: PhotoQuery): List<Photo> {
+    suspend fun find(query: PhotoQuery, patienceMs: Long): List<Photo> {
         running?.cancelAndJoin()
         _state.value = PhotoSearch(query.about, searching = true)
         val search = scope.async {
@@ -120,8 +128,10 @@ class PhotoFinder(private val context: Context) {
             }
         }
         running = search
+        // A search may have looked at one day only. Go on with the rest.
+        search.invokeOnCompletion { problem -> if (problem == null) prepare() }
         try {
-            if (withTimeoutOrNull(PATIENCE_MS) { search.await() } == null) {
+            if (withTimeoutOrNull(patienceMs) { search.await() } == null) {
                 state.first { it.results.isNotEmpty() || !it.searching }
                 if (!state.value.searching) search.await()
             }
@@ -139,18 +149,36 @@ class PhotoFinder(private val context: Context) {
     }
 
     /**
-     * Look at new photos ahead of time, so that the user does not have to wait when they ask. It leaves most of the
-     * phone's power alone, and a search takes over from it.
+     * Look at new photos ahead of time, so that the user does not have to wait when they ask. A search takes over
+     * from it. Returns the work, or null if there is none to do now.
      */
-    fun prepare() {
+    fun prepare(fullPower: Boolean = false): Job? {
+        running?.takeIf { it.isActive }?.let { return it }
         val saving = context.getSystemService(PowerManager::class.java).isPowerSaveMode
-        if (!allowed || saving || running?.isActive == true) return
-        running = scope.async {
+        if (!allowed || saving) return null
+        val charging = context.getSystemService(BatteryManager::class.java).isCharging
+        return scope.async {
             val index = load()
-            val missing = photos(PhotoQuery("")).take(MAX_PHOTOS).filter { it.id !in index }
-            if (missing.isNotEmpty()) PhotoModel(context).use { lookAt(missing, it, index, workers = 2) {} }
-        }
+            val missing = toLookAt(photos(PhotoQuery("")).take(MAX_PHOTOS), index)
+            if (missing.isEmpty()) return@async
+            if (!fullPower) PhotoJob.schedule(context)
+            _ready.value = Ready(index.size, index.size + missing.size)
+            try {
+                PhotoModel(context).use { model ->
+                    lookAt(missing, model, index, if (fullPower || charging) MOST else MOST.coerceAtMost(4)) { _ready.update { it?.copy(done = it.done + 1) } }
+                }
+            } finally {
+                _ready.value = null
+            }
+        }.also { running = it }
     }
+
+    fun pause() {
+        running?.cancel()
+    }
+
+    /** What the user took comes first: they ask for that most. Then screenshots and saved pictures. Newest first. */
+    private fun toLookAt(photos: List<Photo>, index: Map<Long, FloatArray>) = photos.filter { it.id !in index }.sortedByDescending { it.fromCamera }
 
     private suspend fun search(query: PhotoQuery) {
         val photos = photos(query)
@@ -158,7 +186,7 @@ class PhotoFinder(private val context: Context) {
         if (photos.isEmpty()) return
         val start = System.nanoTime()
         val index = load()
-        val missing = photos.filter { it.id !in index }
+        val missing = toLookAt(photos, index)
         PhotoModel(context).use { model ->
             val wanted = model.read(query.about)
             val scores = HashMap<Photo, Double>()
@@ -167,7 +195,7 @@ class PhotoFinder(private val context: Context) {
             photos.forEach(::score)
             _state.update { it.copy(total = missing.size) }
             showBest()
-            lookAt(missing, model, index, (Runtime.getRuntime().availableProcessors() - 2).coerceAtLeast(1)) { photo ->
+            lookAt(missing, model, index, MOST) { photo ->
                 score(photo)
                 val done = _state.updateAndGet { it.copy(done = it.done + 1) }.done
                 if (done % 25 == 0) showBest()
@@ -277,7 +305,7 @@ class PhotoFinder(private val context: Context) {
         private const val MAX_PHOTOS = 5000
         private const val MAX_RESULTS = 12
         private const val MAX_BY_DATE = 60
-        private const val PATIENCE_MS = 15_000L
+        private val MOST = (Runtime.getRuntime().availableProcessors() - 2).coerceAtLeast(1)
 
         // Chosen on the test searches in server/evals/photos.py, which must use the same two numbers.
         private const val MATCH = 0.05
