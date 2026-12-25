@@ -41,6 +41,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Also after the user has just allowed photos. */
+    override fun onResume() {
+        super.onResume()
+        app.photos.prepare()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         takeShared(intent)

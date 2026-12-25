@@ -68,13 +68,12 @@
     <string name="size_title">अक्षर बड़े करना</string>
     <string name="size_why">आपके कहने पर अक्षर बड़े-छोटे करने के लिए।</string>
     <string name="photos_title">फ़ोटो</string>
-    <string name="photos_why">आपके कहने पर फ़ोटो ढूँढने या भेजने के लिए।</string>
+    <string name="photos_why">आपके कहने पर फ़ोटो ढूँढने या भेजने के लिए। फ़ोटो आपके फ़ोन में ही ढूँढी जाती हैं, किसी सर्वर को नहीं जातीं।</string>
     <string name="privacy_title">फ़ोन से बाहर क्या जाता है</string>
-    <string name="privacy_body">आप जो बोलते या लिखते हैं, वह समझने के लिए KaryaAI के सर्वर और Sarvam AI को जाता है। काम करते समय स्क्रीन पर लिखे शब्द भी जाते हैं, जिनमें दिख रहे मैसेज और नाम शामिल हैं, और सिखाते समय बटनों के नाम। पिन, ओटीपी या पासवर्ड वाली स्क्रीन, और जो पेमेंट ऐप यह पहचानता है, नहीं पढ़े जाते।</string>
+    <string name="privacy_body">आप जो बोलते या लिखते हैं, वह समझने के लिए KaryaAI के सर्वर और Sarvam AI को जाता है। काम करते समय स्क्रीन पर लिखे शब्द भी जाते हैं, जिनमें दिख रहे मैसेज और नाम शामिल हैं, और सिखाते समय बटनों के नाम। पिन, ओटीपी या पासवर्ड वाली स्क्रीन, और जो पेमेंट ऐप यह पहचानता है, नहीं पढ़े जाते।\n\nफ़ोटो आपके फ़ोन में ही ढूँढी जाती हैं। कोई फ़ोटो फ़ोन से बाहर तभी जाती है, जब आप उसे किसी को भेजने के लिए हाँ कहते हैं।</string>
 
     <string name="permission_yours">Android पूछ रहा है: “%1$s” यह फ़ैसला आपका है। स्क्रीन पर अपना जवाब दबाइए।</string>
     <string name="permission_hidden">स्क्रीन पर जो पूछा गया है, उसका जवाब सिर्फ़ आप दे सकते हैं। अपना जवाब दबाइए, फिर मैं आगे बढ़ूँगी।</string>
-    <string name="photo_consent">फ़ोटो ढूँढने के लिए आपके कैमरे की आख़िरी 120 फ़ोटो की छोटी कॉपी एक बार Sarvam AI को जाएगी। ठीक है?</string>
     <string name="photos_heading">फ़ोटो</string>
     <string name="photos_looking">फ़ोटो देख रही हूँ: %2$d में से %1$d</string>
     <string name="photos_searching">ढूँढ रही हूँ</string>
@@ -139,7 +138,7 @@
     <string name="settings_mic">तैरता माइक</string>
     <string name="settings_mic_hint">दूसरे ऐप के ऊपर माइक दिखता है</string>
     <string name="settings_permissions">इजाज़तें</string>
-    <string name="settings_forget">फ़ोटो की जानकारी मिटाइए</string>
+    <string name="settings_forget">फ़ोटो खोज का डेटा मिटाइए</string>
     <string name="settings_forgotten">मिट गई</string>
     <string name="settings_server">सर्वर का पता</string>
     <string name="settings_token">सर्वर का पासवर्ड</string>

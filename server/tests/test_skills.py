@@ -1,8 +1,8 @@
-"""Teach mode, the message check and photo search."""
+"""Teach mode and the message check."""
 
 import pytest
 
-from karya import guide, photos, safety
+from karya import guide, safety
 from karya.phrases import PHRASES
 from karya.sarvam import SarvamError
 from karya.voices import SUPPORTED_LANGUAGES
@@ -296,17 +296,3 @@ def test_bad_link_is_danger_even_when_prism_is_down():
     assert safety.check_message(s, "http://sbi-kyc.xyz", "hi-IN").verdict == "danger"
     with pytest.raises(SarvamError):
         safety.check_message(ScriptedSarvam(decisions=[SarvamError("down", 503)]), "hello", "hi-IN")
-
-
-def test_photo_captions_must_match_one_to_one():
-    assert photos.describe(ScriptedSarvam(['```json\n["a", "b"]\n```']), [b"1", b"2"]) == ["a", "b"]
-    for bad in ('["only one"]', "sorry", '["a", "b"'):
-        with pytest.raises(SarvamError):
-            photos.describe(ScriptedSarvam([bad]), [b"1", b"2"])
-
-
-def test_photo_search_ranks_and_filters():
-    s = ScriptedSarvam(decisions=[{"p0": noul(0.6), "p1": noul(0.1), "p2": noul(0.9)}])
-    items = [{"id": i, "caption": i, "taken": ""} for i in "abc"]
-    assert photos.search(s, "temple", items, "") == ["c", "a"]
-    assert photos.search(s, "temple", [], "") == []

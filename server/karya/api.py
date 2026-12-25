@@ -22,7 +22,7 @@ from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, Respon
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from . import guide, operate, photos, safety
+from . import guide, operate, safety
 from .agent import Agent, TurnResult, failure_reply
 from .config import Settings, load_settings
 from .sarvam import Sarvam, SarvamError
@@ -31,7 +31,6 @@ from .voices import DEFAULT_LANGUAGE, normalize_language, typed_language
 log = logging.getLogger("karya")
 
 MAX_AUDIO_BYTES = 1_200_000  # 30 s of 16 kHz mono WAV, with room to spare
-MAX_IMAGE_BYTES = 600_000
 SESSION_TTL = 30 * 60
 MAX_SESSIONS = 500
 MAX_CLIPS = 300
@@ -227,19 +226,6 @@ class CheckOut(BaseModel):
     speech: str | None = None
 
 
-class PhotoIn(BaseModel):
-    id: str = Field(max_length=40)
-    caption: str = Field(max_length=300)
-    taken: str = Field("", max_length=40)
-
-
-class SearchIn(BaseModel):
-    session: SessionId
-    query: str = Field(min_length=1, max_length=300)
-    today: str = Field("", max_length=40)
-    photos: list[PhotoIn] = Field(max_length=photos.MAX_SEARCH)
-
-
 class SpeakIn(BaseModel):
     session: SessionId
     text: str = Field(min_length=1, max_length=1000)
@@ -415,20 +401,6 @@ def create_app(settings: Settings, make_sarvam: Callable[[], Sarvam] | None = No
         language = normalize_language(body.language)
         v = safety.check_message(s.sarvam, body.text, language)
         return CheckOut(**asdict(v), speech=store.say(s.sarvam, v.say, language))
-
-    @app.post("/v1/photos/describe", dependencies=secured)
-    def describe(session: Annotated[SessionId, Form()], images: Annotated[list[UploadFile], File()]) -> dict[str, list[str]]:
-        if not 1 <= len(images) <= photos.MAX_PER_REQUEST:
-            raise HTTPException(422, f"send 1 to {photos.MAX_PER_REQUEST} photos")
-        data = [i.file.read(MAX_IMAGE_BYTES + 1) for i in images]
-        if any(len(d) > MAX_IMAGE_BYTES for d in data):
-            raise HTTPException(413, "photo is too large")
-        return {"captions": photos.describe(store.session(session).sarvam, data)}
-
-    @app.post("/v1/photos/search", dependencies=secured)
-    def search(body: SearchIn) -> dict[str, list[str]]:
-        s = store.session(body.session)
-        return {"ids": photos.search(s.sarvam, body.query, [p.model_dump() for p in body.photos], body.today)}
 
     @app.post("/v1/speak", dependencies=secured)
     def speak(body: SpeakIn) -> dict[str, str | None]:

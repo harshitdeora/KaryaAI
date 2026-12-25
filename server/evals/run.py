@@ -10,23 +10,24 @@
   python -m evals.run spoken       requests as speech, in 11 languages
   python -m evals.run noisy        the same with noise behind the voice
   python -m evals.run answers      a spoken yes or no, in 11 languages
-  python -m evals.run photos       describing photos and searching them
+  python -m evals.run dates        which photo is meant: what is in it and when it was taken
+  python -m evals.run photos       photo search with the model in the app; free, see evals/photos.py
 """
 
 from __future__ import annotations
 
+import re
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from evals.cases import AGAIN, MESSAGES, REQUESTS
+from evals.cases import AGAIN, MESSAGES, PHOTO_DATES, REQUESTS
 from evals.lessons import ENDINGS, LESSONS, teach
-from evals.photos import SEARCHES, TODAY, describe_all
 from evals.screens import SCREENS, parse
 from evals.spoken import ANSWERS, ASKED, SPOKEN, record
-from karya import operate, photos, safety
+from karya import operate, safety
 from karya.agent import Agent, TurnResult
-from karya.config import load_settings
+from karya.config import REPO_ROOT, load_settings
 from karya.sarvam import Sarvam
 from karya.voices import typed_language
 
@@ -69,17 +70,21 @@ def check_request(settings, case) -> tuple[bool, str]:
 
 
 def check_again(settings, case) -> tuple[bool, str]:
-    text, language, failure, wanted = case
+    text, language, failure, wanted, *later = case
     agent = Agent(Sarvam(settings))
     first = agent.handle(text, language, NOW)
     if first.confirm:
         first = agent.confirm(first.confirm.id, True, language)
     if not first.action:
         return False, f"{text!r}: did not act the first time"
-    agent.complete(first.action.id, {"status": "error", "reason": failure})
-    r = agent.handle(text, language, NOW)
+    told = agent.complete(first.action.id, {"status": "error", "reason": failure}).reply
+    for said in later[:-1]:
+        agent.handle(said, language, NOW)
+    r = agent.handle(later[-1] if later else text, language, NOW)
     got = outcome(r)
-    return got.startswith(wanted), f"{text!r} again -> {got}, wanted {wanted}\n      {r.reply}"
+    # It must not blame screen access when that was not the reason.
+    blames = re.search(r"screen access|स्क्रीन एक्सेस|स्क्रीन नहीं देख", told, re.IGNORECASE) and "screen access" not in failure
+    return got.startswith(wanted) and not blames, f"{text!r} again -> {got}, wanted {wanted}\n      first: {told}\n      then: {r.reply}"
 
 
 def check_message(settings, case) -> tuple[bool, str]:
@@ -134,20 +139,34 @@ def check_answer(settings, case) -> tuple[bool, str]:
     return ok, f"{language} noise {noise}: {text!r} heard {heard.language} {heard.text!r} -> {got}, wanted {wanted}"
 
 
-def check_search(settings, case) -> tuple[bool, str]:
-    notes, (query, must, may) = case
-    found = [int(i) for i in photos.search(Sarvam(settings), query, notes, TODAY.strftime("%a %d %b %Y"))]
-    missed, extra = must - set(found), set(found) - must - may
-    said = "".join(f"\n      {n['id']}: {n['caption']}" for n in notes if int(n["id"]) in missed | extra)
-    return not missed and not extra, f"{query!r} -> {found}, best first, missed {sorted(missed)}, wrong {sorted(extra)}{said}"
+def check_dates(settings, case) -> tuple[bool, str]:
+    text, language, tool, about, first, last = case
+    r = Agent(Sarvam(settings)).handle(text, language, NOW)
+    a = r.action or r.confirm
+    args = a.args if a else {}
+    said = args.get("photo_in_english", "")
+    ok = bool(a) and a.tool == tool and re.search(about, said, re.IGNORECASE) is not None
+    ok = ok and (args.get("taken_from", "any"), args.get("taken_to", "any")) == (first, last)
+    return ok, f"{text!r} -> {a.tool if a else r.reply} {args}, wanted {about} from {first} to {last}"
 
 
-def searches() -> list[tuple]:
-    settings = load_settings()
+def check_photos(settings) -> bool:
+    from evals.photos import SEARCHES, Model, load, search
+
     start = time.perf_counter()
-    notes = describe_all(Sarvam(settings), settings.cache_dir)
-    print(f"described {len(notes)} photos in {time.perf_counter() - start:.0f} s")
-    return [(notes, search) for search in SEARCHES]
+    model = Model(REPO_ROOT / "android" / "photo-model")
+    seen = {n: model.look(jpeg) for n, jpeg in load(settings.cache_dir).items()}
+    first = having = exact = 0
+    for query, must, may in SEARCHES:
+        found = search(model, seen, query)
+        missed, extra = must - set(found), set(found) - must - may
+        exact += not missed and not extra
+        having += bool(must)
+        first += bool(must and found and found[0] in must)
+        if show_all or missed or extra:
+            print(f"  {'MISS' if missed or extra else 'ok  '} {query!r} -> {found}, best first, missed {sorted(missed)}, wrong {sorted(extra)}")
+    print(f"photos: first one right in {first} of {having} searches that have a match; exactly right in {exact} of {len(SEARCHES)}, {time.perf_counter() - start:.0f} s\n")
+    return first >= having - 2
 
 
 def aloud(cases: dict, *noises: float) -> list[tuple]:
@@ -181,7 +200,9 @@ if __name__ == "__main__":
     show_all = "-v" in args
     good = [
         run(n, check, cases, show_all)
-        for n, check, cases in (*((("photos", check_search, searches()),) if "photos" in wanted else ()), ("requests", check_request, REQUESTS), ("again", check_again, AGAIN), ("messages", check_message, MESSAGES), ("screens", check_screen, SCREENS), ("lessons", check_lesson, LESSONS), ("endings", check_ending, ENDINGS), ("spoken", check_spoken, aloud(SPOKEN, 0.0)), ("noisy", check_spoken, aloud(SPOKEN, 0.3)), ("answers", check_answer, aloud(ANSWERS, 0.0, 0.3)))
+        for n, check, cases in (("requests", check_request, REQUESTS), ("again", check_again, AGAIN), ("dates", check_dates, PHOTO_DATES), ("messages", check_message, MESSAGES), ("screens", check_screen, SCREENS), ("lessons", check_lesson, LESSONS), ("endings", check_ending, ENDINGS), ("spoken", check_spoken, aloud(SPOKEN, 0.0)), ("noisy", check_spoken, aloud(SPOKEN, 0.3)), ("answers", check_answer, aloud(ANSWERS, 0.0, 0.3)))
         if n in wanted
     ]
+    if "photos" in wanted:
+        good.append(check_photos(load_settings()))
     sys.exit(0 if all(good) else 1)

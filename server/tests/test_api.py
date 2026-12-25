@@ -110,11 +110,9 @@ def test_check(api):
     assert r["verdict"] == "danger"
 
 
-def test_photos(api):
-    r = api.post("/v1/photos/describe", data={"session": SID}, files=[("images", ("a.jpg", b"x")), ("images", ("b.jpg", b"y"))])
-    captions = r.json()["captions"]
-    items = [{"id": str(i), "caption": c, "taken": ""} for i, c in enumerate(captions)]
-    assert api.post("/v1/photos/search", json={"session": SID, "query": "temple", "photos": items}).json()["ids"] == ["0"]
+def test_the_server_takes_no_photos(api):
+    paths = str(api.get("/openapi.json").json()["paths"]) if api.get("/openapi.json").status_code == 200 else str([r.path for r in api.app.routes])
+    assert "photo" not in paths and "image" not in paths
 
 
 def test_token_is_required_when_set():

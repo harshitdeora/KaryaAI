@@ -11,7 +11,7 @@ from karya.tools import TOOLS
 from karya.voices import pick_voice, typed_language
 from tests.fakes import noul, ScriptedSarvam, prism, reply_check, text_msg, tool_call
 
-SEND = tool_call("send_whatsapp_photo", {"contact_name": "Rahul", "photo": "latest"})
+SEND = tool_call("send_whatsapp_photo", {"contact_name": "Rahul", "photo_in_english": "latest"})
 BIGGER = tool_call("set_text_size", {"level": "larger"})
 
 
@@ -261,12 +261,46 @@ def test_bad_tool_calls_never_reach_the_phone(call):
 
 
 def test_the_other_spelling_of_a_name_goes_to_the_phone_but_not_into_the_question():
-    both = tool_call("send_whatsapp_photo", {"contact_name": "Rahul", "other_spelling": "राहुल", "photo": "latest"})
+    both = tool_call("send_whatsapp_photo", {"contact_name": "Rahul", "other_spelling": "राहुल", "photo_in_english": "latest"})
     agent = make([both, text_msg("Bhej doon?")], [prism("do")])
     assert agent.handle("Rahul ko photo bhejo", "hi-IN").confirm.args["other_spelling"] == "राहुल"
     assert "other_spelling" not in str(agent.sarvam.chat_calls[-1][0][-1]["content"])
     # Leaving it out is no reason to fail.
     assert "other_spelling" not in asked_to_send()[1].confirm.args
+
+
+def test_dates_of_a_photo_go_to_the_phone_and_can_be_left_out():
+    dates = {"taken_from": "2026-12-24", "taken_to": "2026-12-24"}
+    call = tool_call("send_whatsapp_photo", {"contact_name": "Rahul", "photo_in_english": "any", **dates})
+    agent = make([call, text_msg("Kal wali photo bhej doon?")], [prism("do")])
+    assert dates.items() <= agent.handle("Rahul ko kal wali photo bhejo", "hi-IN").confirm.args.items()
+    asked = str(agent.sarvam.chat_calls[-1][0][-1]["content"])
+    assert "2026-12-24" in asked and '"any"' not in asked
+    r = make([tool_call("find_photo", {"photo_in_english": "temple"})], [prism("do")]).handle("mandir ki photo dikhao", "hi-IN")
+    assert r.action.args == {"photo_in_english": "temple"}
+
+
+def test_language_and_time_are_not_read_aloud():
+    agent = make([text_msg("[en-IN, Fri 25 Dec 2026 18:59] I am *fine*.")])
+    assert agent.handle("how are you", "en-IN").reply == "I am fine."
+
+
+def test_an_old_failure_is_forgotten_also_after_a_yes():
+    agent, asked = asked_to_send(replies=("Anumati chahiye.",))
+    agent.confirm(asked.confirm.id, True, "hi-IN")
+    agent.complete(asked.confirm.id, {"status": "error", "reason": "photos are not allowed yet"})
+    assert "photos are not allowed yet" not in str(agent.turns)
+
+
+def test_the_day_of_an_earlier_search_is_not_kept_for_a_new_photo():
+    day = {"taken_from": "2026-12-23", "taken_to": "2026-12-23"}
+    find = lambda what: tool_call("find_photo", {"photo_in_english": what, **day})
+    for again, kept in ((0.1, {}), (0.9, day)):
+        agent = make([find("any"), text_msg("Yeh lijiye."), find("temple")], [prism("do"), {"when": noul(0.1), "again": noul(again)}, prism("do")])
+        first = agent.handle("parso ki photo dikhao", "hi-IN")
+        assert day.items() <= first.action.args.items()
+        agent.complete(first.action.id, {"status": "shown", "detail": "5 matching photos"})
+        assert agent.handle("mandir wali photo dikhao", "hi-IN").action.args == {"photo_in_english": "temple", **kept}
 
 
 def test_never_calls_a_link_safe():

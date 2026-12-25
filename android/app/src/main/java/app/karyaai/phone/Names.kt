@@ -22,6 +22,21 @@ object Names {
         }
     }
 
+    /**
+     * Whether two spellings can be one name: Deepak and दीपक, but not राहुल and Ravi, which the model has offered as
+     * a second spelling. A photo must not go to someone else because of that. Vowels are written in too many ways to count.
+     */
+    fun sameSound(one: String, other: String, latin: (String) -> String = ::latin): Boolean {
+        val a = consonants(latin(one))
+        return a.isNotEmpty() && a == consonants(latin(other))
+    }
+
+    private fun consonants(text: String): String = text.lowercase()
+        .replace("ph", "f").replace("x", "ks").replace(Regex("[^b-df-gj-np-tvwz]"), "").replace(Regex("(.)\\1+"), "$1")
+        .map { ALIKE[it] ?: it }.joinToString("")
+
+    private val ALIKE = mapOf('w' to 'v', 'z' to 'j', 'q' to 'k', 'c' to 'k')
+
     private fun latin(text: String): String = toLatin?.transliterate(text) ?: text
 
     /**

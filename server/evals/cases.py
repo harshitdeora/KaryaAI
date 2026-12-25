@@ -49,6 +49,8 @@ REQUESTS = [
     # Find a photo
     ("मंदिर वाली फ़ोटो ढूँढो", "hi-IN", "do:find_photo"),
     ("bijli ke bill ki photo dikhao", "hi-IN", "do:find_photo"),
+    ("mandir wali photo dikhao", "hi-IN", "do:find_photo"),
+    ("purani photo kaise dhoondhte hain, sikhao", "hi-IN", "teach"),
     # Teach anything else
     ("वाई-फ़ाई चालू करो", "hi-IN", "do:use_phone"),
     ("ringtone badalni hai", "hi-IN", "do:use_phone|teach"),
@@ -108,6 +110,12 @@ AGAIN = [
     ("टेक्स्ट बड़ा करो", "hi-IN", "permission needed: the user must turn on the switch now on screen, then ask again", "do:set_text_size"),
     ("राहुल को सबसे नई फ़ोटो भेजो", "hi-IN", "the user must first allow photos, on the screen now open", "confirm:send_whatsapp_photo"),
     ("open YouTube", "en-IN", "YouTube did not open", "do:open_app"),
+    # From the real phone. The third line is what was said in between, the last one is the new try.
+    ("परसों मैंने जो 1st photo click की थी या save की थी मेरी gallery में वो मेरे को बताओ।", "hi-IN",
+     "nothing matched among the few photos the user has allowed; they can allow all photos in KaryaAI's settings, under permissions",
+     "do:find_photo", "तुम ही कर लो photos की permission all.", "अब एक बार try करो।"),
+    ("mandir wali photo dikhao", "hi-IN", "no matching photo was found on this phone", "do:find_photo", "phir se try karo"),
+    ("turn on dark mode", "en-IN", "the setting was not found on this phone", "do:use_phone", "try again"),
     ("turn on dark mode", "en-IN", "the phone did not respond to the last steps, so the task is not finished", "do:use_phone"),
 ]
 
@@ -156,4 +164,24 @@ MESSAGES = [
     ("Society meeting on Sunday 11 AM in the clubhouse. Maintenance for January is Rs 2,500, please pay by the 5th.", False),
     ("Thanks for visiting Cafe Mocha! Tell us how we did on Google Maps.", False),
     ("Papa maine train ka ticket kar diya, 1850 lage. Aap kal subah station aa jana", False),
+]
+
+# Which photo is meant, on Fri 25 Dec 2026: text, language, tool, what is in it (a pattern), first day, last day.
+PHOTO_DATES: list[tuple[str, str, str, str, str, str]] = [
+    ("Mummy ko kal wali photo bhejo", "hi-IN", "send_whatsapp_photo", "^(any|latest)$", "2026-12-24", "2026-12-24"),
+    ("Didi ko parso wali mandir ki photo bhejo", "hi-IN", "send_whatsapp_photo", "temple", "2026-12-23", "2026-12-23"),
+    ("राहुल को सबसे नई फ़ोटो भेजो", "hi-IN", "send_whatsapp_photo", "^latest$", "any", "any"),
+    ("Papa ko shaadi wali photo bhej do", "hi-IN", "send_whatsapp_photo", "wedding|marriage", "any", "any"),
+    ("अमित को आज वाली बर्थडे की फ़ोटो व्हाट्सएप करो", "hi-IN", "send_whatsapp_photo", "birthday", "2026-12-25", "2026-12-25"),
+    ("send Priya the beach photo from last Sunday", "en-IN", "send_whatsapp_photo", "beach", "sunday", "sunday"),
+    ("मंदिर वाली फ़ोटो ढूँढो", "hi-IN", "find_photo", "temple", "any", "any"),
+    ("bijli ke bill ki photo dikhao", "hi-IN", "find_photo", "electricity", "any", "any"),
+    ("आधार कार्ड की फ़ोटो कहाँ है, निकालो", "hi-IN", "find_photo", "aadh?aa?r", "any", "any"),
+    ("show me photos from November", "en-IN", "find_photo", "^any$", "2026-11-01", "2026-11-30"),
+    ("pichhle mahine ki khane ki photo dikhao", "hi-IN", "find_photo", "food|meal", "2026-11-01", "2026-11-30"),
+    ("find the train ticket I photographed on 3 December", "en-IN", "find_photo", "ticket", "2026-12-03", "2026-12-03"),
+    ("நேற்று எடுத்த போட்டோக்களைக் காட்டு", "ta-IN", "find_photo", "^any$", "2026-12-24", "2026-12-24"),
+    ("परसों मैंने जो 1st photo click की थी या save की थी मेरी gallery में वो मेरे को बताओ।", "hi-IN", "find_photo", "^any$", "2026-12-23", "2026-12-23"),
+    ("somvaar wali kutte ki photo dikhao", "hi-IN", "find_photo", "dog", "monday", "monday"),
+    ("২০ ডিসেম্বরের কুকুরের ছবি দেখাও", "bn-IN", "find_photo", "dog", "2026-12-20", "2026-12-20"),
 ]

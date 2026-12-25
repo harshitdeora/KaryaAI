@@ -22,7 +22,6 @@ class Settings:
     stt_mode: str
     tts_model: str
     decision_model: str
-    vision_model: str
     app_token: str | None
     cache_dir: Path
 
@@ -43,7 +42,6 @@ def load_settings() -> Settings:
         stt_mode=os.getenv("STT_MODE", "codemix"),
         tts_model=os.getenv("TTS_MODEL", "bulbul:v4-flash"),
         decision_model=os.getenv("DECISION_MODEL", "sarvam-prism"),
-        vision_model=os.getenv("VISION_MODEL", "gemma4"),
         app_token=os.getenv("APP_TOKEN", "").strip() or None,
         cache_dir=Path(os.getenv("CACHE_DIR", REPO_ROOT / ".cache")),
     )

@@ -28,7 +28,7 @@ The real WhatsApp has not been tried. Understanding speech was checked on the re
 | Teach a task step by step on screen | Works in Settings, but it sometimes looks in a wrong page first. Android hides some switches from us (see Limits) |
 | Check a message for fraud | Works, by sharing or pasting the message |
 | UPI practice with pretend money | Works |
-| Find a camera photo by describing it | Works. On the real models, the right photo came first in all 17 test searches that had one, sometimes with a wrong one after it |
+| Find a photo by describing it or saying when it was taken | Works, on the phone itself: no photo is sent to a server. In a test with 38 photos, the first one shown was right in 31 of 33 searches, sometimes with a wrong one after it |
 | Send a WhatsApp photo, after a yes | Works with a stand-in app, not tried with the real WhatsApp |
 
 ## How it works
@@ -38,11 +38,14 @@ The real WhatsApp has not been tried. Understanding speech was checked on the re
 | Listen | Saaras v4 (speech to text) |
 | Understand, and pick one tool from a fixed list | Sarvam 105B |
 | Work out the next step of a task or a lesson from what is on the screen | Sarvam 105B, with thinking |
-| Do, teach or stop; checking each step; signs of fraud; matching photos | Prism |
-| Describe photos | Gemma 4 on Token Factory |
+| Do, teach or stop; checking each step; signs of fraud | Prism |
 | Speak | Bulbul v4 Flash |
 
 The phone talks only to our server, and the server talks to Sarvam. The Sarvam key is never in the app.
+
+Photos are searched on the phone by a model inside the app, [SigLIP](https://huggingface.co/google/siglip-base-patch16-224)
+by Google (Apache 2.0, [converted](https://huggingface.co/Xenova/siglip-base-patch16-224) by Xenova). Only your words go to
+the server, to work out what to look for. A photo leaves the phone only if you say yes to sending it to someone.
 
 Some rules are plain code, so they hold whatever a model says:
 
@@ -120,7 +123,8 @@ cd android
 .\gradlew installDebug
 ```
 
-The first time takes several minutes. When it says `BUILD SUCCESSFUL`, KaryaAI is on your phone.
+The first time takes several minutes, because it also downloads the model for photo search (205 MB). The app takes about
+260 MB on the phone. When it says `BUILD SUCCESSFUL`, KaryaAI is on your phone.
 
 ### 5. Open KaryaAI for the first time
 
@@ -208,6 +212,8 @@ cd android
 - Speech is processed on Sarvam's servers, not on the phone. So is the screen: the title and names of buttons while
   teaching, and **all the words on the screen while it does a task**. Text already typed in boxes is left out,
   and numbers that look like card numbers or codes are hidden.
+- Each photo has to be looked at once before it can be found, about 11 a second on our phone. KaryaAI starts on this by itself once
+  Photos is allowed, for the newest 5,000. If you search before it is done, the newest photos show up first.
 - It can't do things that need a sideways swipe, a long press or dragging, or things that are only a picture.
 - Google Play does not allow autonomous agents to use the accessibility API, so the app is installed directly.
 - Android 14 and later can hide sensitive switches, such as Wi-Fi and Airplane mode, from apps like ours. KaryaAI can

@@ -111,7 +111,7 @@ private fun Permissions(app: KaryaApp, onDone: () -> Unit) {
     val hasMic = remember(look) { app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED }
     val hasAccess = remember(look) { KaryaService.isEnabled(app) }
     val hasSize = remember(look) { actions.canChangeSettings }
-    val hasPhotos = remember(look) { app.photos.allowed }
+    val hasPhotos = remember(look) { app.photos.allowed && !app.photos.onlySome }
 
     fun appInfo() = context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${app.packageName}")))
     val asker = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { answers ->

@@ -24,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,11 +38,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.karyaai.KaryaApp
 import app.karyaai.R
 import app.karyaai.Route
+import kotlinx.coroutines.launch
 
 @Composable
 fun Settings(app: KaryaApp, go: (Route) -> Unit) {
     val mic by app.prefs.floatingMic.collectAsStateWithLifecycle()
     val aloud by app.prefs.speakAll.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
     var forgotten by remember { mutableStateOf(false) }
     var server by remember { mutableStateOf(app.prefs.server) }
     var token by remember { mutableStateOf(app.prefs.token) }
@@ -59,7 +62,7 @@ fun Settings(app: KaryaApp, go: (Route) -> Unit) {
                 Line(stringResource(R.string.settings_permissions)) { go(Route.Setup) }
                 Rule(Modifier.padding(horizontal = 18.dp))
                 Line(stringResource(if (forgotten) R.string.settings_forgotten else R.string.settings_forget)) {
-                    app.photos.forget()
+                    scope.launch { app.photos.forget() }
                     forgotten = true
                 }
             }

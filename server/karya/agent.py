@@ -28,6 +28,12 @@ from .voices import typed_language
 
 log = logging.getLogger(__name__)
 
+# Only sent when it is true. In the system prompt, it made the model tell people that screen access was off when it was on.
+_EXPLAIN = """\
+You cannot see their screen, because screen access for KaryaAI is off. In two or three short sentences, say where \
+this usually is, going by usually_found_under, and that the names can differ on their phone. Do not name any other place. Then say that if they turn on \
+screen access in KaryaAI's settings, you can show them each step on their own screen."""
+
 SYSTEM_PROMPT = """\
 You are KaryaAI, a voice helper on the user's Android phone. Users are everyday people in India: \
 students, shop owners, office workers and seniors. Many are new to smartphones.
@@ -46,7 +52,10 @@ It finds the photo itself, so never call find_photo first.
 - If the user asks how to do something, still call the matching tool at once, without asking anything first. The system decides \
 whether to do it or show the steps on screen.
 - If something needed is missing, such as who to send to, ask one short question, and end your reply with it. If nothing is missing, use the tool at once; do not ask whether to go ahead.
-- If something failed earlier and the user asks again, call the tool again at once. They may have turned on a permission since, so do not ask them about it. Never answer from the old failure.
+- If something failed earlier and the user asks again, call the tool again at once. They may have turned on a permission since, so do not ask them about it. Never answer from the old failure. \
+"Try again" means what they first asked for, with the tool that fits it, not the last thing that went wrong.
+- If they ask you to turn on one of KaryaAI's own permissions for them, use no tool: say that only they can, with the settings button \
+at the top right of KaryaAI, then Permissions. Never bring up permissions otherwise. The tool itself reports a missing one.
 - If no tool can do it, say so plainly and offer to explain the steps. Never pretend you did something.
 - Never ask for or enter a PIN, password, OTP or card number, and never make a payment. \
 If asked, say you won't do that for their safety, and offer the UPI practice screen if they want to learn.
@@ -56,9 +65,7 @@ After a tool runs you get its result. Say what happened in one sentence, in the 
 - "done": confirm it is done. If the detail holds an answer the user wanted, tell them the answer.
 - "shown": say what is now on the screen. But if the result says to have the user check something, \
 say only that you asked for it and they should check it. Do not say it is done or on the screen.
-- "explain": you cannot see their screen, because screen access for KaryaAI is off. In two or three short sentences, say where \
-this usually is, going by usually_found_under, and that the names can differ on their phone. Do not name any other place. Then say that if they turn on \
-screen access in KaryaAI's settings, you can show them each step on their own screen.
+- "explain": do what how_to_reply in the result says.
 - "needs_confirmation": ask one clear yes/no question that names who and what.
 - "refused": say briefly that it is risky, so you won't do it.
 - "cancelled": confirm you did not do it.
@@ -206,7 +213,9 @@ class Agent:
             return self._failed(e, pending.language)
         if result.get("status") == "error":
             # The reason may be gone by the next try, e.g. a permission that is now on. The model would go on repeating it.
-            self._remember([pending.turn[0], {"role": "assistant", "content": "That did not work this time."}])
+            # After a yes, the reason is also part of the user's message.
+            said = {"role": "user", "content": pending.turn[0]["content"].split("\n(Result of ")[0]}
+            self._remember([said, {"role": "assistant", "content": "That did not work this time."}])
         else:
             self._remember(pending.turn)
         return TurnResult(reply=reply, language=pending.language, tool=pending.action.tool, mode=pending.action.mode)
@@ -263,6 +272,10 @@ class Agent:
             name, tool, args = "use_phone", TOOLS["use_phone"], {"goal": text[:300], "app": args["app_name"]}
             notes.append("open_app became use_phone")
 
+        if self.turns and args.get("taken_from", "any") != "any" and not self._says_when(text):
+            args = {k: v for k, v in args.items() if k not in {"taken_from", "taken_to", "order"}}
+            notes.append("dropped the dates of an earlier request")
+
         # Someone who asked for a real payment must not take the practice screen for one.
         if name == "practice_upi" and self._pays(text):
             return self._refuse(turn[:1], language, name, notes)
@@ -279,14 +292,14 @@ class Agent:
             goal, app = tool.lesson(args) if tool.lesson else (name, "")
             if not can_guide:
                 known = guide.start(self.sarvam, goal, text)
-                return finish({"status": "explain", "task": known.wants or goal, "usually_found_under": known.places}, mode)
+                return finish({"status": "explain", "task": known.wants or goal, "usually_found_under": known.places, "how_to_reply": _EXPLAIN}, mode)
             action = Action(action_id, "guide", {"goal": goal, "app": app}, "teach")
         else:
             action = Action(action_id, name, args)
 
         # use_phone asks at the step that matters, when the screen shows exactly what will happen.
         if mode == "do" and (tool.needs_yes or (risky and name != "use_phone")):
-            about_to = {k: v for k, v in args.items() if k not in tool.optional}
+            about_to = {k: v for k, v in args.items() if k != "other_spelling" and v != "any"}
             result = {"status": "needs_confirmation", "about_to": {"action": name, **about_to}}
             reply = self._reply_with_result(turn, call.id, name, result)
             self._remember(turn)
@@ -334,6 +347,25 @@ class Agent:
             log.warning("prism unavailable, so the reply was not checked: %s", e)
             return False, False, False
 
+    def _says_when(self, text: str) -> bool:
+        """The model keeps the day of an earlier photo search in a new one, which then finds nothing."""
+        questions = {
+            "when": {"type": "noul", "instructions": "Is there a word for a time in this message, such as today, yesterday, a weekday, a date, a month or a season?"},
+            "again": {
+                "type": "noul",
+                "instructions": (
+                    "Does this message ask to repeat the last request, with words such as 'again', 'phir se', 'dobara' or 'try karo', "
+                    "or refer to photos already shown, with 'unme se' or 'wahi'?"
+                ),
+            },
+        }
+        try:
+            answers = self.sarvam.decide({"user_said": text}, questions)
+            return max(answers["when"].noul, answers["again"].noul) >= 0.6
+        except (SarvamError, KeyError, AttributeError, TypeError) as e:
+            log.warning("prism unavailable, so the dates are kept: %s", e)
+            return True
+
     def _wants_more(self, text: str) -> bool:
         question = {
             "type": "noul",
@@ -363,7 +395,7 @@ class Agent:
                     "do": (
                         "The user tells the assistant to get it done, or says what they want or what bothers them. "
                         "Also when they say they can't do it themselves and the assistant should, "
-                        "or only want an app opened, whichever app it is."
+                        "or only want an app opened, whichever app it is, or want to see a photo or some information: 'photo dikhao', 'फ़ोटो दिखाओ'."
                     ),
                     "teach": (
                         "The user asks how it is done, or to be taught or shown the steps, "
@@ -517,7 +549,9 @@ def _normalize(text: str) -> str:
 
 
 def _clean(content: str | None, language: str) -> str:
-    return re.sub(r"[*_#`]", "", (content or "").strip()) or phrase("failed", language)
+    # The model sometimes starts like the user's messages do: "[en-IN, Fri 25 Dec 2026 18:59]".
+    text = re.sub(r"^\s*(\[[a-z]{2}-IN\b[^\]]*\]\s*)+", "", content or "")
+    return re.sub(r"[*_#`]", "", text.strip()) or phrase("failed", language)
 
 
 def _no_safe_claim(reply: str, asked: str, language: str) -> str:

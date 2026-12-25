@@ -109,6 +109,14 @@ class ConversationTest {
 }
 
 class NamesTest {
+    @Test fun `a second spelling must be the same name`() {
+        // What Android makes of these names in English letters.
+        val latin = mapOf("राहुल" to "rahula", "रवि" to "ravi", "दीपक" to "dipaka", "सीता" to "sita", "विजय" to "vijaya", "शीतल" to "sitala")
+        fun same(a: String, b: String) = Names.sameSound(a, b) { latin[it] ?: it }
+        for ((a, b) in listOf("राहुल" to "Rahul", "Deepak" to "दीपक", "सीता" to "Seeta", "Vijay" to "विजय", "Sheetal" to "शीतल")) assertTrue(a, same(a, b))
+        for ((a, b) in listOf("राहुल" to "Ravi", "राहुल" to "रवि", "Rahul" to "", "Sita" to "राहुल")) assertFalse(a, same(a, b))
+    }
+
     private val plain: (String) -> String = { it }
     private fun match(a: String, b: String) = Names.compare(a, b, plain)
 

@@ -11,6 +11,8 @@ import app.karyaai.net.KaryaApi
 import app.karyaai.net.Outcome
 import app.karyaai.net.Turn
 import app.karyaai.phone.PhoneActions
+import app.karyaai.phone.PhotoQuery
+import app.karyaai.phone.Names
 import app.karyaai.phone.WhatsAppSender
 import app.karyaai.screen.Guide
 import app.karyaai.screen.Answer
@@ -82,7 +84,6 @@ class Assistant(
     private var job: Job? = null
     private var waiting: Action? = null
     private var waitingPhoto: Uri? = null
-    private var localAnswer: CompletableDeferred<Boolean>? = null
 
     /** What the user typed, until the server has it. */
     private var unsent: String? = null
@@ -129,10 +130,8 @@ class Assistant(
     fun submit(text: String) {
         val words = text.trim().ifEmpty { return }
         val asked = question
-        val local = localAnswer
         when {
             asked != null -> typedAnswer(words, asked.text, asked.confirm) { asked.answer.complete(it) }
-            local != null -> typedAnswer(words, _state.value.reply, confirm = true) { local.complete(it.yes == true) }
             else -> begin {
                 spoken = false
                 chat.said(words)
@@ -210,10 +209,6 @@ class Assistant(
             if (it.answer.complete(Answer(if (yes) "yes" else "no", yes))) chat.said(word)
             return
         }
-        localAnswer?.let {
-            if (it.complete(yes)) chat.said(word)
-            return
-        }
         val action = waiting ?: return
         chat.said(word)
         begin(keepWaiting = true) {
@@ -241,7 +236,6 @@ class Assistant(
     private fun begin(keepWaiting: Boolean = false, block: suspend () -> Unit) {
         _reading.value = null
         job?.cancel()
-        localAnswer = null
         unsent = null
         chat.endTask(Entry.Status.Stopped)
         _state.update { it.copy(phase = Phase.Thinking, notice = null, reply = "", heard = "", card = if (keepWaiting) it.card else null) }
@@ -291,7 +285,6 @@ class Assistant(
     private fun forgetQuestion() {
         waiting = null
         waitingPhoto = null
-        localAnswer = null
     }
 
     private suspend fun listenAndAnswer() {
@@ -387,10 +380,9 @@ class Assistant(
                 app.navigator.open(app, Route.Setup)
                 return Outcome.failed("the user must first turn on screen access for KaryaAI, on the screen now open")
             }
-            val wanted = action.text("photo")
-            photoProblem(needsDescriptions = wanted != "latest")?.let { return it }
-            val photo = if (wanted == "latest") app.photos.latest() else app.photos.find(wanted).firstOrNull()
-            waitingPhoto = (photo ?: return Outcome.failed("no matching photo was found in the camera folder")).uri
+            photoProblem()?.let { return it }
+            val photo = app.photos.find(action.photoQuery()).firstOrNull()
+            waitingPhoto = (photo ?: return noPhoto()).uri
         }
         waiting = action
         chat.reply(turn.reply, turn.language, waitingPhoto)
@@ -406,13 +398,16 @@ class Assistant(
             val service = KaryaService.running.value
             val photo = waitingPhoto
             if (service == null || photo == null) Outcome.failed("screen access is off") else {
-                whatsApp.send(service, photo, listOf(action.text("contact_name"), action.text("other_spelling")).filter { it.isNotBlank() }.distinct())
+                val name = action.text("contact_name")
+                val other = action.text("other_spelling").takeIf { Names.sameSound(name, it) }
+                whatsApp.send(service, photo, listOfNotNull(name, other).distinct())
             }
         }
-        "find_photo" -> photoProblem(needsDescriptions = true) ?: run {
+        "find_photo" -> photoProblem() ?: run {
             app.navigator.open(app, Route.Photos)
-            val found = app.photos.find(action.text("description"))
-            if (found.isEmpty()) Outcome.failed("no matching photo was found in the camera folder") else Outcome.shown("${found.size} matching photos")
+            val found = app.photos.find(action.photoQuery())
+            val more = if (app.photos.state.value.searching) " so far. Older photos are still being looked at, and more may appear on the screen" else ""
+            if (found.isEmpty()) noPhoto() else Outcome.shown("${found.size} matching photos$more")
         }
         "practice_upi" -> {
             app.navigator.open(app, Route.Practice)
@@ -548,36 +543,18 @@ class Assistant(
         return null
     }
 
-    private suspend fun photoProblem(needsDescriptions: Boolean): Outcome? {
-        if (!app.photos.allowed) {
-            app.navigator.open(app, Route.Setup)
-            return Outcome.failed("the user must first allow photos, on the screen now open")
-        }
-        if (needsDescriptions && !prefs.photosAllowed) {
-            if (!askLocally(Card(words().getString(R.string.photo_consent)))) {
-                return Outcome.failed("the user did not want their photos looked at")
-            }
-            prefs.photosAllowed = true
-        }
-        return null
+    private fun photoProblem(): Outcome? {
+        if (app.photos.allowed) return null
+        app.navigator.open(app, Route.Setup)
+        return Outcome.failed("the user must first allow photos, on the screen now open")
     }
 
-    /** Ask something that is only between the app and the user. */
-    private suspend fun askLocally(card: Card): Boolean {
-        val answer = CompletableDeferred<Boolean>()
-        localAnswer = answer
-        val phase = _state.value.phase
-        _state.update { it.copy(phase = Phase.Speaking, card = card, reply = card.question) }
-        chat.reply(card.question, prefs.language.value.speech)
-        val voice = scope.launch { if (aloud) speaker.say(card.question, prefs.language.value.speech) }
-        try {
-            return answer.await()
-        } finally {
-            voice.cancel()
-            localAnswer = null
-            _state.update { it.copy(phase = phase, card = null, reply = "") }
-        }
-    }
+    private fun Action.photoQuery() = PhotoQuery.of(text("photo_in_english"), text("taken_from"), text("taken_to"), text("order"))
+
+    private fun noPhoto() = Outcome.failed(
+        if (app.photos.onlySome) "nothing matched among the few photos the user has allowed; they can allow all photos in KaryaAI's settings, under permissions"
+        else "no matching photo was found on this phone",
+    )
 }
 
 private val YES_NO = mapOf("yes" to true, "no" to false)

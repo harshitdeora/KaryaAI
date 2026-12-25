@@ -85,9 +85,6 @@ data class Heard(val heard: String, val answer: String = "other")
 data class CheckResult(val verdict: String, val reasons: List<String>, val say: String, val speech: String? = null)
 
 @Serializable
-data class PhotoNote(val id: String, val caption: String, val taken: String)
-
-@Serializable
 private data class ConfirmBody(val session: String, val actionId: String, val yes: Boolean)
 
 @Serializable
@@ -123,16 +120,7 @@ private data class ActBody(
 private data class CheckBody(val session: String, val text: String, val language: String)
 
 @Serializable
-private data class SearchBody(val session: String, val query: String, val today: String, val photos: List<PhotoNote>)
-
-@Serializable
 private data class SpeakBody(val session: String, val text: String, val language: String)
-
-@Serializable
-private data class Captions(val captions: List<String>)
-
-@Serializable
-private data class Ids(val ids: List<String>)
 
 @Serializable
 private data class Speech(val speech: String? = null)
@@ -197,15 +185,6 @@ class KaryaApi(private val prefs: Prefs) {
 
     suspend fun check(text: String, language: String): CheckResult =
         decode(post("/v1/check", encode(CheckBody(prefs.session, text, language))))
-
-    suspend fun describe(jpegs: List<ByteArray>): List<String> {
-        val body = MultipartBody.Builder().setType(MultipartBody.FORM).addFormDataPart("session", prefs.session)
-        jpegs.forEachIndexed { i, jpeg -> body.addFormDataPart("images", "$i.jpg", jpeg.toRequestBody("image/jpeg".toMediaType())) }
-        return decode<Captions>(post("/v1/photos/describe", body.build())).captions
-    }
-
-    suspend fun search(query: String, today: String, photos: List<PhotoNote>): List<String> =
-        decode<Ids>(post("/v1/photos/search", encode(SearchBody(prefs.session, query, today, photos)))).ids
 
     suspend fun speak(text: String, language: String): String? =
         decode<Speech>(post("/v1/speak", encode(SpeakBody(prefs.session, text.take(1000), language)))).speech

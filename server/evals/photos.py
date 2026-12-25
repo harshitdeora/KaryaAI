@@ -1,4 +1,7 @@
-"""Photo search on real photos, the way the phone does it: describe each photo once, then search the descriptions.
+"""Photo search on real photos, with the same model as the Android app. It runs on this computer and spends no credits.
+
+It needs the model, which the first build of the app downloads to android/photo-model, and:
+  pip install onnxruntime pillow "tokenizers<1"
 
 The photos are freely licensed (CC BY, CC0) and come from Openverse. They are downloaded once into the git-ignored
 cache and are not part of this repo.
@@ -6,17 +9,20 @@ cache and are not part of this repo.
 
 from __future__ import annotations
 
+import re
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date, timedelta
+from io import BytesIO
 from pathlib import Path
 
 import httpx
+import numpy as np
+from PIL import Image
 
-from karya import photos
+# The same as in PhotoFinder.kt.
+MATCH = 0.05
+NEAR_BEST = 0.6
 
-TODAY = date(2026, 12, 25)
-
-# Number: Openverse ID. Photo n was "taken" 3 x n days ago.
+# Number: Openverse ID.
 PHOTOS = {
     0: "12ec9457-6a16-4d12-bee6-f14450c987eb",
     1: "091695df-e0e6-4e88-955d-b8719d38d971",
@@ -71,8 +77,6 @@ SEARCHES: list[tuple[str, set[int], set[int]]] = [
     ("auto rickshaw", {24, 25, 26, 27}, set()),
     ("pink auto rickshaw", {25}, set()),
     ("food served on a banana leaf", {28, 29, 30, 31}, set()),
-    ("food on a banana leaf, taken in September 2026", {29, 30, 31}, set()),
-    ("temple photo taken today", {0}, set()),
     ("a bride", {32, 35}, {34}),
     ("group photo at a wedding", {35}, set()),
     ("strip of medicine tablets", {38, 39}, set()),
@@ -80,11 +84,38 @@ SEARCHES: list[tuple[str, set[int], set[int]]] = [
     ("an elephant", set(), set()),
     ("Aadhaar card", set(), set()),
     ("children playing cricket", set(), set()),
+    # Not used to choose the two numbers above.
+    ("a car", {3}, {24, 25, 26, 27}),
+    ("food", {28, 29, 30, 31}, {5, 6, 7, 36, 37}),
+    ("candles", {4, 5, 6}, {7}),
+    ("the sea", {8, 9, 10, 11}, set()),
+    ("railway station", {16}, {18}),
+    ("airport", {18}, {16}),
+    ("dog on a treadmill", {22}, set()),
+    ("rice and curry", {28, 29, 30, 31}, set()),
+    ("yellow auto", {26, 27}, {3, 24, 25}),
+    ("a doctor", {37}, {36}),
+    ("cake", {5, 6}, {36, 37}),
+    ("wedding", {35}, {32, 34}),
+    ("woman in a saree", {32}, {34, 35}),
+    ("a photographer taking a picture", {34}, set()),
+    ("family", {35}, {23}),
+    ("a receipt", {15}, {17, 19}),
+    ("medicine", {38, 39}, {36, 37}),
+    ("a baby", {23}, set()),
+    ("a cat", set(), set()),
+    ("mountains with snow", set(), set()),
+    ("a motorcycle", set(), {24, 25, 26, 27}),
+    ("electricity bill", set(), {15, 17, 19}),
+    ("passport", set(), {14}),
+    ("a bicycle", set(), {25}),
+    ("school classroom", set(), set()),
+    ("a parrot", set(), set()),
+    ("PAN card", set(), {14}),
+    ("whiteboard with notes", set(), set()),
+    ("flowers", set(), {25, 35}),
+    ("a selfie", set(), {35}),
 ]
-
-
-def day(n: int) -> str:
-    return (TODAY - timedelta(days=3 * n)).strftime("%a %d %b %Y")
 
 
 def load(cache: Path) -> dict[int, bytes]:
@@ -102,11 +133,36 @@ def load(cache: Path) -> dict[int, bytes]:
         return dict(zip(PHOTOS, pool.map(one, PHOTOS)))
 
 
-def describe_all(sarvam, cache: Path) -> list[dict]:
-    """Eight photos in a request and two requests at a time, like the phone."""
-    images = load(cache)
-    numbers = list(images)
-    batches = [numbers[i : i + photos.MAX_PER_REQUEST] for i in range(0, len(numbers), photos.MAX_PER_REQUEST)]
-    with ThreadPoolExecutor(2) as pool:
-        captions = pool.map(lambda batch: photos.describe(sarvam, [images[n] for n in batch]), batches)
-        return [{"id": str(n), "caption": c, "taken": day(n)} for batch, found in zip(batches, captions) for n, c in zip(batch, found)]
+class Model:
+    """The model in the Android app, run the same way as in PhotoModel.kt."""
+
+    def __init__(self, folder: Path) -> None:
+        import onnxruntime
+        from tokenizers import Tokenizer
+
+        self.eyes, self.words = (
+            onnxruntime.InferenceSession(str(folder / f"{n}_model_int8.onnx"), providers=["CPUExecutionProvider"]) for n in ("vision", "text")
+        )
+        self.tokenizer = Tokenizer.from_file(str(folder / "tokenizer.json"))
+
+    def look(self, jpeg: bytes) -> np.ndarray:
+        image = Image.open(BytesIO(jpeg)).convert("RGB")
+        for side in (448, 224):
+            image = image.resize((side, side), Image.BILINEAR)
+        pixels = np.asarray(image, np.float32) / 127.5 - 1
+        return self._unit(self.eyes.run(["pooler_output"], {"pixel_values": pixels.transpose(2, 0, 1)[None]}))
+
+    def read(self, description: str) -> np.ndarray:
+        ids = self.tokenizer.encode(re.sub(r"[^\w\s]", "", f"a photo of {description}").lower()).ids
+        return self._unit(self.words.run(["pooler_output"], {"input_ids": np.array([(ids + [1] * 64)[:64]], np.int64)}))
+
+    @staticmethod
+    def _unit(output: list) -> np.ndarray:
+        return output[0][0] / np.linalg.norm(output[0][0])
+
+
+def search(model: Model, seen: dict[int, np.ndarray], query: str) -> list[int]:
+    wanted = model.read(query)
+    scores = {n: float(v @ wanted) for n, v in seen.items()}
+    least = max(MATCH, NEAR_BEST * max(scores.values()))
+    return sorted((n for n, s in scores.items() if s >= least), key=lambda n: -scores[n])[:12]

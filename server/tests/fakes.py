@@ -83,8 +83,6 @@ class ScriptedSarvam:
     def transcribe(self, wav, language=None):
         return Transcript("text bada karo", "hi-IN")
 
-    def look(self, messages):
-        return self._next(self.chats)
 
     def speak(self, text, language, codec="mp3"):
         return silence()
@@ -100,8 +98,8 @@ class KeywordSarvam(ScriptedSarvam):
         (r"upi|यूपीआई", "practice_upi", {}),
         (r"check|चेक|जाँच|asli|असली", "check_message", {}),
         (r"alarm|अलार्म", "set_alarm", {"hour": 6, "minute": 0, "label": "सुबह"}),
-        (r"(bhej|भेज|send).*|(photo|फोटो|फ़ोटो).*(bhej|भेज)", "send_whatsapp_photo", {"contact_name": "Rahul", "photo": "latest"}),
-        (r"photo|फोटो|फ़ोटो", "find_photo", {"description": "temple"}),
+        (r"(bhej|भेज|send).*|(photo|फोटो|फ़ोटो).*(bhej|भेज)", "send_whatsapp_photo", {"contact_name": "Rahul", "photo_in_english": "latest"}),
+        (r"photo|फोटो|फ़ोटो", "find_photo", {"photo_in_english": "temple"}),
         (r"ringtone|रिंगटोन", "show_me_how", {"goal": "Change the ringtone", "app": "Settings"}),
         (r"(sikha|सिखा).*(wi-?fi|वाई)|(wi-?fi|वाई).*(sikha|सिखा)", "show_me_how", {"goal": "Turn Wi-Fi on or off", "app": "Settings"}),
         (r"dark|डार्क", "use_phone", {"goal": "Turn on dark theme", "app": "Settings"}),
@@ -160,8 +158,6 @@ class KeywordSarvam(ScriptedSarvam):
             elif q["type"] == "noul":
                 words = {w for w in re.findall(r"\w+", json.dumps(state, ensure_ascii=False).lower()) if len(w) > 3}
                 hit = bool(words & {"blocked", "otp", "lottery", "prize", "urgent", "arrest", "winner"})
-                if "looking for" in q["instructions"]:
-                    hit = str(state["looking_for"]).lower() in q["instructions"].lower()
                 answers[key] = noul(0.95 if hit and key not in {"done", "risky", "new_request", "claims_done", "asks", "pays"} else 0.05)
         return answers
 
@@ -179,7 +175,3 @@ class KeywordSarvam(ScriptedSarvam):
             if found and f"tapped {found[2].strip()}" not in done:
                 return tool_call("show_item", {"item": int(found[1])})
         return tool_call("scroll", {"direction": "down"}) if "more below: yes" in screen else tool_call("go_back", {})
-
-    def look(self, messages):
-        n = sum(1 for part in messages[0]["content"] if part["type"] == "image_url")
-        return json.dumps([f"Photo {i}: a temple with a red flag" if i % 2 == 0 else f"Photo {i}: a paper bill" for i in range(n)])

@@ -1,9 +1,8 @@
 """Thin wrapper around the Sarvam products KaryaAI uses.
 
-Saaras (speech to text), Sarvam 105B (tool calling), Prism (decisions), Bulbul
-(text to speech) and a Token Factory vision model for photos. Everything that
-talks to Sarvam goes through here, so retries, timing and error handling live
-in one place.
+Saaras (speech to text), Sarvam 105B (tool calling), Prism (decisions) and Bulbul
+(text to speech). Everything that talks to Sarvam goes through here, so retries,
+timing and error handling live in one place.
 """
 
 from __future__ import annotations
@@ -158,17 +157,6 @@ class Sarvam:
         if s.operate_model == "sarvam-105b":
             kwargs["reasoning_effort"] = s.reasoning_effort
         return self._call("operate", lambda: self.client.chat.completions(**kwargs)).choices[0].message
-
-    # -- Token Factory: looking at photos ----------------------------------
-
-    def look(self, messages: list[dict[str, Any]]) -> str:
-        r = self._call(
-            "vision",
-            lambda: self.client.chat.completions_v2(
-                model=self.settings.vision_model, messages=messages, max_tokens=1500, temperature=0.2
-            ),
-        )
-        return r.choices[0].message.content or ""
 
     # -- Prism: decisions -------------------------------------------------
 

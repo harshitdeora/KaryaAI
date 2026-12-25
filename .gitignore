@@ -12,6 +12,7 @@ __pycache__/
 build/
 local.properties
 *.apk
+android/photo-model/
 *.keystore
 *.jks
 .idea/

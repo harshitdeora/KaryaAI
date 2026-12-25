@@ -41,10 +41,6 @@ class Prefs(context: Context) {
         get() = store.getBoolean("welcomed", false)
         set(value) = store.edit { putBoolean("welcomed", value) }
 
-    var photosAllowed: Boolean
-        get() = store.getBoolean("photos_allowed", false)
-        set(value) = store.edit { putBoolean("photos_allowed", value) }
-
     /** The clock app that last took an alarm from us. */
     var clockApp: String?
         get() = store.getString("clock_app", null)

@@ -55,7 +55,7 @@ class Tool:
                     raise ValueError(f"{key} is out of range")
             else:
                 value = str(value).strip() if value is not None else ""
-                if key in self.optional and (not value or len(value) > 300):
+                if key in self.optional and (not value or len(value) > 300 or value not in spec.get("enum", [value])):
                     continue
                 if not value or len(value) > 300:
                     raise ValueError(f"{key} is missing or too long")
@@ -67,6 +67,18 @@ class Tool:
 
 def _text(description: str, **extra: Any) -> dict[str, Any]:
     return {"type": "string", "description": description, **extra}
+
+
+# The phone searches the photos itself, so it needs the dates apart from the words.
+_TAKEN = {
+    "taken_from": _text(
+        "First day the photo may have been taken, as YYYY-MM-DD, worked out from the date in the user's message. Photos are from the past: "
+        "'kal' is yesterday and 'parso' the day before yesterday. On 25 Dec 2026, last month is 2026-11-01 to 2026-11-30. "
+        "If they named a weekday, give only its English name, e.g. sunday, and do not work out the date. 'any' if they did not say when."
+    ),
+    "taken_to": _text("Last day it may have been taken, as YYYY-MM-DD. The same as taken_from for a single day or a weekday. 'any' if they did not say when."),
+    "order": _text("'oldest' if they want the first or earliest one taken, e.g. pehli photo. Else 'newest'.", enum=["newest", "oldest"]),
+}
 
 
 TOOLS: dict[str, Tool] = {
@@ -110,24 +122,32 @@ TOOLS: dict[str, Tool] = {
                     "If it is in English letters, write it in the script of the message's language code: Ravi is ਰਵੀ for pa-IN, ரவி for ta-IN, "
                     "and रवि for hi-IN and en-IN."
                 ),
-                "photo": _text("'latest' for the newest photo, else a short English description of the photo, with any date the user gave, e.g. photo from yesterday."),
+                "photo_in_english": _text(
+                    "'latest' for the newest photo, else what can be seen in it, in a few ENGLISH words. The search knows only English, so translate Hindi words even when they are typed in English letters: mandir is temple, shaadi is wedding. "
+                    "No date and no names here. 'any' if they only said when it was taken."
+                ),
+                **_TAKEN,
             },
             lesson=lambda a: (f"Send a photo to {a['contact_name']} on WhatsApp", "WhatsApp"),
-            optional=frozenset({"other_spelling"}),
+            optional=frozenset({"other_spelling", *_TAKEN}),
             needs_yes=True,
         ),
         Tool(
             name="find_photo",
-            description="Find photos on this phone from a description, only to show them to the user. If they named someone to send it to, this is the wrong tool: use send_whatsapp_photo.",
-            properties={"description": _text("What is in the photo, in English, with any date the user gave.")},
-            lesson=lambda a: (f"Find a photo of {a['description']} using search", "Photos"),
+            description="Find photos or saved pictures on this phone, from what is in them or when they were taken, only to show them to the user. The gallery does not need to be opened. If they named someone to send it to, this is the wrong tool: use send_whatsapp_photo.",
+            properties={
+                "photo_in_english": _text("What can be seen in the photo, in a few ENGLISH words. The search knows only English, so translate Hindi words even when they are typed in English letters: mandir is temple, khana is food, आधार कार्ड is Aadhaar card. No date here. 'any' if they only said when it was taken."),
+                **_TAKEN,
+            },
+            lesson=lambda a: ("Find a photo using search" if a["photo_in_english"] == "any" else f"Find a photo of {a['photo_in_english']} using search", "Photos"),
+            optional=frozenset(_TAKEN),
         ),
         Tool(
             name="use_phone",
             description=(
                 "Do any other task on the phone by reading the screen and tapping through apps, step by step: change a "
                 "setting, look something up on the phone, send a text message, make a call, block a number. It asks the "
-                "user before anything is sent, called or deleted. Never for payments, banking, PINs, passwords or OTPs."
+                "user before anything is sent, called or deleted. Never to find or show photos: find_photo does that. Never for payments, banking, PINs, passwords or OTPs."
             ),
             properties={
                 "goal": _text(

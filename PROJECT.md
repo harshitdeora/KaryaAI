@@ -3,7 +3,7 @@
 Everything a teammate needs to know: what we're building, what works, what's next and why we chose it.
 Update this file with every piece of work, in the same commit.
 
-**Last updated:** 25 Dec 2026, 6:45 PM IST
+**Last updated:** 25 Dec 2026, 7:30 PM IST
 
 ## Where we are
 
@@ -22,7 +22,7 @@ task have not been tried yet.
 The app is now a chat: the user can talk or type, and the conversation stays on screen. The new design was mostly
 tried on the emulator. On the real phone it has been used for one spoken lesson so far. Teach mode was rebuilt after it gave
 wrong steps there: the new one reached the right page. Two later changes still have to be tried on the phone: ending the
-lesson once the choice is made, and scrolling by itself. Tests: 159 for the server and 26 for the app, all passing.
+lesson once the choice is made, and scrolling by itself. Tests: 161 for the server and 31 for the app, all passing.
 
 **Next up:** try the screen timer lesson and one that needs scrolling on the real phone, then tasks in other apps, by voice, starting with WhatsApp.
 
@@ -41,7 +41,7 @@ The aim is an app people can really use, not only a demo.
 ### Features in the first version
 
 1. **Screen tasks:** make text bigger, set an alarm, send a WhatsApp photo, and other tasks inside apps, step by step
-2. **Find a photo** by describing it, in one folder
+2. **Find a photo** by describing it, or by when it was taken, in all folders
 3. **Safety check** for a message or link shared to the app
 4. **UPI practice** on our own dummy screen, clearly marked as practice
 
@@ -55,6 +55,7 @@ Not now: usage analysis, app suggestions, a PC version.
 - Never call a link "safe". Say "khatra hai" or "confirm nahi hua".
 - If it can't do something, say so and offer to explain. Never guess a tap.
 - No real bank or app branding on the practice screen.
+- Never send the user's photos to a server. Searching them happens on the phone.
 - The Sarvam key stays on the server. It never goes in the Android app or this public repo.
 
 ## How it works
@@ -63,9 +64,9 @@ Not now: usage analysis, app suggestions, a PC version.
 |---|---|---|
 | Listen | Speech becomes text and the language is detected | Saaras v4 |
 | Think | The model picks one tool from a fixed list | Sarvam 105B |
-| Decide | Do, teach or stop; checking each step; signs of fraud; matching photos | Prism |
+| Decide | Do, teach or stop; checking each step; signs of fraud | Prism |
 | Act | The phone does the task, or marks what to tap | none |
-| See photos | Each camera photo is described once | Gemma 4 (Token Factory) |
+| Find photos | A model inside the app compares each photo with the words, on the phone | none (SigLIP, open source) |
 | Speak | A short reply in the user's language | Bulbul v4 Flash |
 
 The phone sends one request per step. The server answers with something to say and, if needed, one action. The phone
@@ -80,6 +81,11 @@ tap this, choose one of these, scroll, go back, finished, or this phone does not
 - If the phone does not offer exactly what was asked, it says so and shows the closest thing.
 - If 105B gets stuck, Prism chooses alone. Below 50% we say "not sure" instead of guessing.
 - As before, only the title and the names of buttons are sent, and the user does every tap. KaryaAI only scrolls the page, by itself.
+
+**Photo search:** 105B turns the request into a few English words and dates, such as "temple, 24 December". The phone does the
+rest. SigLIP turns each photo and the words into lists of numbers, and the closest photos win. Each photo is looked at once,
+and its numbers are kept in the app's own storage (Settings can delete them). The model is not in this repo: the first
+build downloads it to `android/photo-model` and checks it.
 
 **Doing a task in an app:** the phone sends every word on the screen, with a number for each thing that can be tapped.
 105B picks one step: tap, type, scroll, go back, ask the user, or finish. The phone marks the item, taps it, reads the
@@ -103,16 +109,16 @@ screen again, and repeats, up to 30 steps. Before a step is accepted:
 | `server/karya/agent.py` | One conversation: the safety rules and the yes/no confirmation |
 | `server/karya/tools.py` | The tools the model can pick |
 | `server/karya/operate.py` | Doing a task in an app: picks and checks the next step |
-| `server/karya/guide.py`, `safety.py`, `photos.py` | Teach mode, message check, photo search |
+| `server/karya/guide.py`, `safety.py` | Teach mode, message check |
 | `server/karya/phrases.py` | Fixed spoken lines in 11 languages |
 | `server/karya/sarvam.py`, `voices.py`, `config.py` | Calls to Sarvam, voices, settings |
 | `server/voice_loop.py` | Talk or type to the agent from a laptop, without a phone |
-| `server/evals/` | Checks tool choice, the next step on 48 screens, 30 whole lessons, the scam check, speech in 11 languages, and photo search on 38 real photos, all on the real models. Spends credits: `cd server`, then `python -m evals.run`. Run one part at a time, or Sarvam's rate limit gets in the way |
+| `server/evals/` | Checks tool choice, the next step on 48 screens, 30 whole lessons, the scam check, speech in 11 languages, and which photo is meant, all on the real models. Spends credits, except `photos`, which runs the app's photo model on 38 real photos: `cd server`, then `python -m evals.run`. Run one part at a time, or Sarvam's rate limit gets in the way |
 | `server/tests/fake_server.py` | The server with a pretend Sarvam: no key, no credits |
 | `android/.../Assistant.kt` | The app's side of one conversation |
 | `android/.../Conversation.kt` | What the chat shows: messages, replies, tasks and their steps |
 | `android/.../screen/` | Reading the screen, doing tasks (`Operator.kt`), the guide, the pen mark, the floating mic, and `Guard.kt` for private screens |
-| `android/.../phone/` | Text size, alarm, apps, photos, WhatsApp |
+| `android/.../phone/` | Text size, alarm, apps, WhatsApp, and photo search (`PhotoFinder.kt`, `PhotoModel.kt`) |
 | `android/.../ui/` | The screens. Colours and type are in `Theme.kt` |
 
 **Payments, PINs and OTPs:** the refusal is a fixed line in each language, not written by the model. Besides the do / teach / stop
@@ -155,8 +161,8 @@ In build order. Each step should work before the next one starts.
 - [x] Teach mode: highlight each step on screen
 - [x] Do tasks in other apps: read the whole screen, step by step, asking when needed (emulator, typed text)
 - [ ] The same on the real phone, by voice, and in the real WhatsApp
-- [x] Photo search on the real models, with 38 freely licensed photos
-- [ ] Photo search on the real phone, with the user's own photos
+- [x] Photo search on the phone itself, with 38 freely licensed photos (emulator)
+- [ ] Photo search on the real phone, with the user's own photos (runs; how well it finds them is still to be judged)
 - [x] Tune the message check on example scam and ordinary messages (42 of 42 right). Real forwarded messages are still worth adding
 - [x] Measure tool choice on the real models (76 of 76 right in the last two runs)
 - [x] UPI practice screen
@@ -171,7 +177,8 @@ In build order. Each step should work before the next one starts.
 ### Known gaps in the current code
 
 - The speech check uses made voices, which are clearer than people. With noise, one Odia sentence was once heard as Gujarati, though the action was still right.
-- Photo search puts the right photo first, but sometimes adds a wrong one: "Aadhaar card" once found a wallet, and "birthday cake" a wedding cake. Rarely it misses one. Before sending, the user sees the photo.
+- Photo search: in 48 test searches the first photo was right in 31 of the 33 that had a match. 37 were exactly right; the others missed a photo or added a wrong one. It is weak on documents: "passport" found other papers. It cannot tell people apart by name. Before sending, the user sees the photo.
+- Each photo has to be looked at once: 86 ms a photo on the OnePlus, so about 5 minutes for 3,600. This starts by itself, more slowly, once photos are allowed and the app is opened. A search before that shows the newest matches first, after 10 to 20 seconds. A lighter model (CLIP B/32) was clearly worse: 26 of 33 first results right, against 31.
 - Teach mode: 28 of 30 whole lessons end in the right place on a pretend phone whose menus we wrote by hand, in the style of a OnePlus. Results change a little from run to run. Most steps take 1 to 3 seconds, some up to 7. It sometimes looks in a wrong page first and has the user go back.
 - Teach mode is only tested in the Settings app.
 - Some phones do not say which option is selected. A lesson then ends when a tap we asked for opens no new page and Prism agrees that it was a choice. 15 of 16 endings right on the pretend phone. To be confirmed on the OnePlus.
@@ -181,11 +188,11 @@ In build order. Each step should work before the next one starts.
 - It can't do things that need a sideways swipe, a long press or dragging, or things drawn as a picture with no text (games, some camera controls).
 - While it does a task, all the words on the screen go to Sarvam. Text already typed in boxes is left out, and numbers that look like card numbers or codes are hidden.
 - 105B sometimes says it did something without using a tool. Prism now catches this, and the model must then use the tool or say it failed. If Prism is down, the reply is not checked.
-- Asked again after a missing photo permission, it sometimes asks about the permission instead of trying again.
 - Sarvam limits requests per minute. Too many at once and a turn fails with "something went wrong".
 - Android hides some switches (Wi-Fi, Airplane mode) from us. See the first open question.
 - WhatsApp's screens differ between versions. The names of its buttons in `WhatsAppSender.kt` need checking on a phone.
 - Names in the other script are found if the model spells them the way they were saved. For a full name in English letters it sometimes gives no second spelling.
+- "How do I set an alarm for 7?" in Tamil sometimes gets an offer to set it, instead of a lesson (4 of 28 tries).
 - Someone who types Hindi in English letters can get a question in Hindi script during a task, even with the app in English.
 - The fixed lines in `phrases.py` need a check by native speakers of each language.
 - If the server can't be reached, the phone's own voice speaks. Some phones have no Hindi voice installed.
@@ -214,6 +221,7 @@ In build order. Each step should work before the next one starts.
 
 | 25 Dec | The refusal of a payment is a fixed line, and Prism also checks requests where no tool was used | When asked to send ₹500, the model asked "shall I open WhatsApp or GPay?" in Tamil and opened the practice screen in Kannada |
 | 25 Dec | One spoken word does not change the language of the conversation | A lone "no" in Odia is heard as Bengali, and in Malayalam as English |
+| 25 Dec | Photos are searched on the phone, with SigLIP inside the app. This replaces Gemma 4 on the server | People don't want their photos sent anywhere, even as small copies. It finds them about as well. The app grows from 16 MB to about 260 MB |
 | 25 Dec | Both spellings of a name are searched before a contact is chosen | Speech to text writes a name in either script, so the choice must not depend on which one |
 
 **Fallback:** if Android won't run on the test phone, or the WhatsApp task can't be made reliable, we switch
@@ -238,7 +246,7 @@ what they got right and missed.
 | Leaderboard item | Points | Status |
 |---|---|---|
 | Progress updates | 25 | Not started |
-| Three Sarvam products in the code | 30 | Four in the code, plus Gemma 4 on Token Factory |
+| Three Sarvam products in the code | 30 | Four in the code: Saaras, 105B, Prism and Bulbul |
 | Commits on five days (25 to 29 Dec) | 15 | 1 of 5 |
 | Two social posts, tagging @SarvamAI and @SarvamForDevs with #SarvamYearEndHackathon | 20 | 0 of 2 |
 | Feedback form | 10 | Not started |
@@ -255,6 +263,13 @@ what they got right and missed.
 Newest first.
 
 ### 25 Dec
+- First photo searches on the real phone, by voice. "The first photo I took the day before yesterday" failed there for four reasons, all fixed: "try again" went tapping through the Gallery app instead of searching again, it said that screen access was off when it was on, only the Camera folder was searched, and it could not start from the oldest photo.
+- After a yes, the reason of an old failure was kept as if the user had said it, so the next try was refused. The day of one photo search was also kept for the next, unrelated one. Both fixed.
+- Looking at photos is twice as fast, and is done ahead of time. Once that was finished on the phone (4,654 pictures), a search took 1.3 to 2 seconds up to the reply.
+- For a WhatsApp photo to राहुल, the model sometimes gave "Ravi" as the second spelling, which could have led to the wrong person. The app now drops a second spelling that does not sound like the same name.
+- Photo search now happens entirely on the phone. Before, small copies of the last 120 photos went to Sarvam to be described. The server can no longer receive photos at all. Tried on the emulator with 38 photos: temple, wedding, one day in December, and an elephant that is in none of them.
+- "Kal", "last month" and weekdays are now real dates, so photos from one day are found without looking at the rest. A request to see a photo ("dikhao") is no longer taken for a request to be taught.
+- Replies no longer start with the language and time, which would have been read aloud.
 - First task in another app on the real phone: "phone mein kitni storage khali hai?" gave the right answer, 12 GB of 128. But it first scrolled up and down the page seven times, because the phone shows only used and total space, never "free". It is now told to subtract, and can't scroll in circles. The same question went from 37 seconds to 21.
 - Checked speech in 11 languages on the real models: 44 requests and 55 spoken answers, clean and with noise. Requests: 44 of 44 clean, 43 of 44 with noise. Answers: 110 of 110. Fixed what it showed: payments were refused in different and sometimes misleading ways, an English request got a Hindi answer, a one-word answer switched the language, and errors were always told in Hindi.
 - Checked photo search with 38 real photos: in the 17 searches that had a matching photo, the first result was right every time.
