@@ -3,6 +3,7 @@ package app.karyaai.screen
 import android.graphics.Rect
 import android.view.accessibility.AccessibilityNodeInfo
 import app.karyaai.net.ScreenElement
+import app.karyaai.net.ScreenBounds
 import kotlin.math.roundToInt
 
 /** One thing on the screen that the user can tap, slide or type in. */
@@ -21,7 +22,13 @@ class Item(
 ) {
     val name: String get() = label.lineSequence().first().take(100)
     val bounds: Rect get() = Rect().also(node::getBoundsInScreen)
-    fun forServer() = ScreenElement(id, label.take(120), if (isOption) "option" else kind, on.takeIf { kind == "switch" })
+    fun forServer() = element(label.take(120), if (isOption) "option" else kind, on.takeIf { kind == "switch" })
+    fun element(text: String, type: String = kind, state: Boolean? = on): ScreenElement {
+        val rect = bounds
+        return ScreenElement(id, text, type, state, node.viewIdResourceName.orEmpty().take(200),
+            node.className?.toString().orEmpty().take(200), node.isClickable,
+            ScreenBounds(rect.left, rect.top, rect.right, rect.bottom))
+    }
 }
 
 /** One readable thing in reading order: plain text, or something to act on. */
@@ -58,8 +65,21 @@ class Screen(
         return (0 until node.childCount).mapNotNull { i -> node.getChild(i)?.let { lowestEdge(it, depth + 1) } }.maxOrNull()
     }
 
-    /** Like [signature], but over every word on the screen. */
-    val fullSignature: Int = parts.map { Triple(it.text, it.item?.on, it.item?.words) }.hashCode() * 31 + (packageName + title).hashCode()
+    /** Stable-tree comparison includes control identity and geometry, not only visible labels. */
+    val settleSignature: Int = items.map {
+        listOf(it.node.viewIdResourceName, it.node.className?.toString(), it.label, it.kind, it.on, it.bounds.toShortString())
+    }.hashCode() * 31 + (packageName + title).hashCode()
+
+    private val controls = items.map {
+        ControlStamp(it.node.viewIdResourceName.orEmpty(), it.label, it.node.className?.toString().orEmpty(),
+            it.bounds.toShortString(), "${it.on}\u0000${it.words}")
+    }
+
+    /** Content identifies the visible controls without their positions. */
+    val contentSignature: Int = contentSignature(controls)
+
+    /** Verification includes geometry, state and the foreground window. */
+    val fullSignature: Int = fullSignature(controls, parts.map { it.text }, packageName + title)
 
     /** The biggest list that can still move that way, and the action that moves it. */
     fun scroller(down: Boolean): Pair<AccessibilityNodeInfo, Int>? {
@@ -88,7 +108,7 @@ internal fun mostlySame(before: List<String>, now: List<String>): Boolean {
 object ScreenReader {
     private const val MAX_NODES = 1500
 
-    fun read(root: AccessibilityNodeInfo, title: String): Screen {
+    fun read(root: AccessibilityNodeInfo, title: String, display: Rect): Screen {
         val packageName = root.packageName?.toString().orEmpty()
         val facts = mutableListOf<Guard.Facts>()
         val items = mutableListOf<Item>()
@@ -99,7 +119,8 @@ object ScreenReader {
 
         fun walk(node: AccessibilityNodeInfo, insideItem: Boolean) {
             if (seen++ > MAX_NODES) return
-            if (!node.isVisibleToUser) {
+            val frame = Rect().also(node::getBoundsInScreen)
+            if (!node.isVisibleToUser || !overlapsDisplay(frame.left, frame.top, frame.right, frame.bottom, display.left, display.top, display.right, display.bottom)) {
                 // Some apps call the frame around a text box invisible while the box itself is on the screen.
                 for (i in 0 until node.childCount) node.getChild(i)?.let { walk(it, insideItem) }
                 return

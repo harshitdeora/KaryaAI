@@ -415,6 +415,9 @@ class Assistant(
     private suspend fun run(action: Action): Outcome = when (action.tool) {
         "set_text_size" -> actions.setTextSize(action.text("level"))
         "set_alarm" -> actions.setAlarm(action.number("hour") ?: -1, action.number("minute") ?: -1, action.text("label"))
+        "set_timer" -> actions.setTimer(action.number("seconds") ?: -1)
+        "open_system_setting" -> actions.openSystemSetting(action.text("setting"), action.text("direction"))
+        "set_brightness" -> actions.setBrightness(action.number("percent") ?: -1)
         "open_app" -> actions.openApp(action.text("app_name"))
         "send_whatsapp_photo" -> {
             val service = KaryaService.running.value

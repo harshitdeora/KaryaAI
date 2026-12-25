@@ -1,5 +1,10 @@
 package app.karyaai.screen
 
+import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
+import android.graphics.Path
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.view.accessibility.AccessibilityNodeInfo
@@ -7,6 +12,8 @@ import app.karyaai.net.ActStep
 import app.karyaai.net.KaryaApi
 import app.karyaai.net.Outcome
 import app.karyaai.net.ScreenElement
+import app.karyaai.net.TaskStep
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -31,6 +38,7 @@ class Operator(
 ) {
     private val taken = mutableListOf<String>()
     private val seen = LinkedHashSet<String>()
+    private val history = mutableListOf<TaskStep>()
 
     /** What we typed ourselves, by box. Anything else in a text box stays on the phone. */
     private val typed = mutableMapOf<String, String>()
@@ -39,9 +47,9 @@ class Operator(
         start?.let { taken += it }
         service.awaitOtherApp()
         var withoutChange = 0
-        val scrollVisits = mutableMapOf<Pair<Int, String>, Int>()
+        val loops = LoopDetector()
         try {
-            repeat(MAX_STEPS) {
+            repeat(TASK_STEP_BUDGET) {
                 val screen = service.settledScreen()
                 if (screen == null) {
                     if (!service.isScreenHidden) return Outcome.failed("could not read the screen")
@@ -49,6 +57,7 @@ class Operator(
                     return@repeat
                 }
                 if (screen.isPrivate) return stopped("this screen is for payment or private details, so you do not look at it and the user must do this part")
+                if (loops.observe(screen.contentSignature)) return Outcome.failed("the same screen kept appearing, so the task was stopped")
                 if (screen.packageName == service.packageName) {
                     // The other app may only be slow to open, for example after a permission box.
                     service.awaitOtherApp()
@@ -69,8 +78,9 @@ class Operator(
                 }
 
                 val step = api.act(
-                    goal, screen.packageName, screen.title, screen.lines(typed).take(MAX_LINES), taken.takeLast(40),
-                    (seen - screen.fullLabels.toSet()).toList().takeLast(60), screen.canScrollDown, screen.canScrollUp,
+                    goal, screen.packageName, screen.title, budgetScreen(screen.lines(typed)), taken.takeLast(40),
+                    (seen - screen.fullLabels.toSet()).toList().takeLast(60), history.takeLast(5), screen.fullSignature.toString(),
+                    screen.canScrollDown, screen.canScrollUp,
                 )
                 when (step.status) {
                     "done" -> return Outcome.done(step.detail)
@@ -104,13 +114,6 @@ class Operator(
                 val now = service.screen()
                 if (now == null || now.isPrivate || !stillFits(screen, now, item, step.confirm)) return@repeat
 
-                if (step.status.startsWith("scroll")) {
-                    val visit = screen.fullSignature to step.status
-                    scrollVisits[visit] = (scrollVisits[visit] ?: 0) + 1
-                    if (scrollVisits.getValue(visit) > 2) return Outcome.failed("you kept returning to the same screen, so the task is not finished; offer to show the user how instead")
-                } else {
-                    scrollVisits.clear()
-                }
                 val what = describe(step, item)
                 onStep(what)
                 if (item != null) {
@@ -118,10 +121,31 @@ class Operator(
                     delay(350) // long enough to see what is being pressed
                     service.overlayState?.clear()
                 }
+                // The screen can change while the mark is shown. Check again immediately before acting.
+                val beforeAct = service.screen()
+                if (beforeAct == null || beforeAct.isPrivate || !stillFits(screen, beforeAct, item, step.confirm)) return@repeat
                 service.expectChange()
-                val problem = perform(step, item, now)
-                val after = if (problem == null) waitForChange(now) else now
-                val changed = after == null || after.fullSignature != now.fullSignature
+                var problem = perform(step, item, beforeAct)
+                var after = if (problem == null || step.status == "tap") waitForChange(beforeAct, if (step.status == "tap") 800 else 1500) else service.screen()
+                var changed = after != null && after.fullSignature != beforeAct.fullSignature
+                if (!changed && after != null && item != null && !isSystemPackage(beforeAct.packageName) && !isSystemDialogPackage(beforeAct.packageName) && mayOfferGesture(step.status, step.confirm, beforeAct.asksPermission, beforeAct.isPrivate, item.fullLabel)) {
+                    // A click may have succeeded without a visible change. Never silently repeat it.
+                    val question = if (step.language.startsWith("hi"))
+                        "स्क्रीन नहीं बदली। क्या मैं “${item.name}” फिर दबाने की कोशिश करूँ? इससे वही काम दोबारा हो सकता है।"
+                    else "The screen did not change. Try tapping “${item.name}” again? This may repeat the action."
+                    val answer = ask(step.copy(status = "ask", say = question, confirm = true))
+                    if (answer?.yes == true) {
+                        val fresh = service.screen()
+                        if (fresh != null && !fresh.isPrivate && !fresh.asksPermission && !isSystemPackage(fresh.packageName) && !isSystemDialogPackage(fresh.packageName) && stillFits(beforeAct, fresh, item, true)) {
+                            val sent = gestureTap(item)
+                            after = if (sent) waitForChange(fresh) else fresh
+                            changed = after != null && after.fullSignature != fresh.fullSignature
+                            problem = if (sent && changed) null else "gesture retry did not produce a visible change"
+                        } else problem = "the screen changed before the gesture retry"
+                    } else {
+                        return Outcome("cancelled", reason = "the user did not approve a gesture retry")
+                    }
+                }
                 val scrolled = step.status.startsWith("scroll")
                 if (scrolled) seen += screen.fullLabels.map { it.replace('\n', ' ').take(100) } else if (changed) seen.clear()
                 taken += when {
@@ -130,6 +154,12 @@ class Operator(
                     !changed && step.status != "type" -> "$what, but nothing on the screen changed"
                     else -> what + switched(item, after)
                 }
+                val outcome = when {
+                    problem != null -> "failed"
+                    !changed && step.status != "type" -> "unchanged"
+                    else -> "changed"
+                }
+                history += TaskStep(history.size + 1, beforeAct.fullSignature.toString(), step.status, step.item, outcome, after?.fullSignature?.toString().orEmpty())
                 withoutChange = if (problem == null && (changed || step.status == "type")) 0 else withoutChange + 1
                 if (withoutChange >= MAX_STUCK) return Outcome.failed("the phone did not respond to the last steps, so the task is not finished; offer to show the user how instead")
             }
@@ -194,6 +224,33 @@ class Operator(
         return false
     }
 
+    /** Fail closed for system apps and packages Android will not identify, including vendor permission UIs. */
+    private fun isSystemPackage(name: String): Boolean = try {
+        val info = service.packageManager.getApplicationInfo(name, 0)
+        info.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
+    } catch (_: PackageManager.NameNotFoundException) {
+        true
+    } catch (_: SecurityException) {
+        true
+    }
+
+    /** The caller checks the current screen and asks before dispatching this tap. */
+    private suspend fun gestureTap(item: Item): Boolean {
+        if (!item.node.refresh() || !item.node.isVisibleToUser) return false
+        val bounds = item.bounds
+        if (bounds.isEmpty) return false
+        val metrics = service.resources.displayMetrics
+        if (bounds.centerX() !in 0 until metrics.widthPixels || bounds.centerY() !in 0 until metrics.heightPixels) return false
+        val path = Path().apply { moveTo(bounds.exactCenterX(), bounds.exactCenterY()) }
+        val gesture = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, 80)).build()
+        val result = CompletableDeferred<Boolean>()
+        val dispatched = service.dispatchGesture(gesture, object : AccessibilityService.GestureResultCallback() {
+            override fun onCompleted(gestureDescription: GestureDescription) { result.complete(true) }
+            override fun onCancelled(gestureDescription: GestureDescription) { result.complete(false) }
+        }, null)
+        return dispatched && (withTimeoutOrNull(2000) { result.await() } == true)
+    }
+
     private suspend fun type(item: Item, text: String, enter: Boolean): String? {
         val node = item.node
         if (!node.isFocused) {
@@ -203,9 +260,12 @@ class Operator(
         }
         val words = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) }
         if (!node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, words)) return "this box does not accept typing"
+        delay(300)
+        if (!node.refresh()) return "text was entered, but the field could not be checked"
+        val actual = node.text?.toString()
+        if (actual == null || actual != text) return "text was entered, but the field did not confirm the expected text"
         typed[item.label] = text
         if (!enter) return null
-        delay(300)
         if (Build.VERSION.SDK_INT < 30) return "typed, but this phone does not let you press Enter; use a button or a result on the screen"
         node.refresh()
         val pressed = node.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
@@ -230,11 +290,11 @@ class Operator(
     }.take(380)
 
     /** Slow pages need a moment. Returns the last thing seen, changed or not. */
-    private suspend fun waitForChange(before: Screen): Screen? {
-        var now = service.settledScreen()
-        withTimeoutOrNull(1500) {
+    private suspend fun waitForChange(before: Screen, timeoutMs: Long = 1500): Screen? {
+        var now = service.screen()
+        withTimeoutOrNull(timeoutMs) {
             while (now != null && now?.fullSignature == before.fullSignature) {
-                delay(150)
+                delay(100)
                 now = service.screen()
             }
         }
@@ -255,9 +315,7 @@ class Operator(
     }
 
     private companion object {
-        const val MAX_STEPS = 30
         const val MAX_STUCK = 4
-        const val MAX_LINES = 220
     }
 }
 
@@ -276,7 +334,23 @@ internal fun Screen.lines(typed: Map<String, String>): List<ScreenElement> = par
     } else {
         item.fullLabel
     }
-    ScreenElement(item.id, Guard.mask(label).take(MAX_LABEL), item.kind, item.on)
+    item.element(Guard.mask(label).take(MAX_LABEL))
 }
 
 private const val MAX_LABEL = 300
+
+/** Keep actionable controls first when the screen exceeds the estimated input budget. */
+internal fun budgetScreen(lines: List<ScreenElement>, maxTokens: Int = 3800): List<ScreenElement> {
+    var remaining = maxTokens.coerceAtLeast(0) * 4
+    val selected = mutableListOf<Pair<Int, ScreenElement>>()
+    val ordered = lines.withIndex().sortedBy { if (it.value.kind == "text") 1 else 0 }
+    for ((index, element) in ordered) {
+        // Allow for ids, types, JSON keys and formatting, as well as the label itself.
+        val cost = element.label.length + element.kind.length + element.viewIdResourceName.length + element.className.length + 128
+        if (selected.size < 220 && cost <= remaining) {
+            selected += index to element
+            remaining -= cost
+        }
+    }
+    return selected.sortedBy { it.first }.map { it.second }
+}

@@ -29,6 +29,22 @@ log = logging.getLogger(__name__)
 T = TypeVar("T")
 
 RETRYABLE = {429, 500, 502, 503, 504}
+STT_KEYTERMS = ["dark mode", "alarm", "timer", "wifi", "bluetooth", "brightness", "volume", "ringtone", "wallpaper"]
+
+ACTION_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "action": {"type": "string", "enum": ["click", "long_click", "scroll", "set_text", "back", "open_app", "done", "ask_user"]},
+        "node_id": {"type": ["integer", "null"]},
+        "text": {"type": ["string", "null"]},
+        "reason": {"type": "string"},
+        "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+    },
+    "required": ["action", "node_id", "text", "reason", "confidence"],
+    "additionalProperties": False,
+}
+EMIT_ACTION = {"type": "function", "function": {"name": "emit_action", "description": "Return the proposed action in the required schema.", "parameters": ACTION_SCHEMA}}
+
 
 
 class SarvamError(RuntimeError):
@@ -69,6 +85,7 @@ class Sarvam:
         self.settings = settings
         self.client = client or SarvamAI(api_subscription_key=settings.api_key, timeout=30)
         self.timings = Timings()
+        self.audit: list[dict[str, Any]] | None = None
 
     # -- plumbing ---------------------------------------------------------
 
@@ -87,7 +104,12 @@ class Sarvam:
                     time.sleep(wait)
                     delay *= 2
                     continue
-                raise SarvamError(f"{stage} failed: HTTP {status}: {e.body}", status) from e
+                # Provider error bodies can echo request data; never include the configured key.
+                body = str(e.body)
+                key = getattr(self.settings, "api_key", "")
+                if key:
+                    body = body.replace(key, "[redacted]")
+                raise SarvamError(f"{stage} failed: HTTP {status}: {body}", status) from e
             except httpx.TransportError as e:
                 if attempt < attempts and not isinstance(e, httpx.ReadTimeout):
                     time.sleep(delay)
@@ -100,16 +122,28 @@ class Sarvam:
 
     # -- Saaras: speech to text ------------------------------------------
 
-    def transcribe(self, wav: bytes, language: str | None = None) -> Transcript:
+    def transcribe(self, wav: bytes, language: str | None = None, app_terms: list[str] | None = None) -> Transcript:
         s = self.settings
 
         def run():
-            return self.client.speech_to_text.transcribe(
-                file=("speech.wav", wav, "audio/wav"),
-                model=s.stt_model,
-                mode=s.stt_mode,
-                language_code=language or "unknown",
-            )
+            kwargs = {
+                "file": ("speech.wav", wav, "audio/wav"),
+                "model": s.stt_model,
+                "mode": s.stt_mode,
+                "language_code": language or "unknown",
+            }
+            if s.stt_model == "saaras:v4":
+                terms = list(STT_KEYTERMS)
+                known = {term.casefold() for term in terms}
+                for term in app_terms or []:
+                    term = term.strip()[:64]
+                    if term and term.casefold() not in known:
+                        known.add(term.casefold())
+                        terms.append(term)
+                    if len(terms) >= 50:
+                        break
+                kwargs["keyterms"] = terms[:50]
+            return self.client.speech_to_text.transcribe(**kwargs)
 
         r = self._call("stt", run)
         return Transcript(text=(r.transcript or "").strip(), language=normalize_language(r.language_code))
@@ -151,13 +185,45 @@ class Sarvam:
             quick = {"model": s.chat_model, "messages": messages, "tools": tools, "tool_choice": "required", "max_tokens": 600, "temperature": 0.1}
             if s.chat_model == "sarvam-105b":
                 quick["reasoning_effort"] = None
-            return self._call("operate", lambda: self.client.chat.completions(**quick)).choices[0].message
+            return self._operate_call(messages, quick)
         kwargs: dict[str, Any] = {
             "model": s.operate_model, "messages": messages, "tools": tools, "tool_choice": "auto", "max_tokens": room, "temperature": 0.1,
         }
         if s.operate_model == "sarvam-105b":
             kwargs["reasoning_effort"] = s.reasoning_effort
-        return self._call("operate", lambda: self.client.chat.completions(**kwargs)).choices[0].message
+        return self._operate_call(messages, kwargs)
+
+    def _operate_call(self, messages: list[dict[str, Any]], kwargs: dict[str, Any]):
+        response = None
+        try:
+            response = self._call("operate", lambda: self.client.chat.completions(**kwargs))
+            return response.choices[0].message
+        finally:
+            if self.audit is not None:
+                try:
+                    raw = response.model_dump(mode="json") if response is not None and hasattr(response, "model_dump") else str(response) if response is not None else None
+                except (TypeError, ValueError):
+                    raw = "[response could not be serialized]"
+                self.audit.append({"prompt": messages.copy(), "raw_response": raw})
+
+    def emit_action(self, draft: dict[str, Any]) -> str:
+        """Force a schema-only final call; its input contains no screen labels or message text."""
+        import json
+        messages = [
+            {"role": "system", "content": "Return the given action unchanged using emit_action. Add a short reason and confidence. Do not invent target ids or text."},
+            {"role": "user", "content": json.dumps(draft)},
+        ]
+        base = {"model": self.settings.chat_model, "messages": messages, "max_tokens": 600, "temperature": 0.1}
+        if self.settings.chat_model == "sarvam-105b":
+            base["reasoning_effort"] = None
+        try:
+            msg = self._operate_call(messages, {**base, "tools": [EMIT_ACTION], "tool_choice": {"type": "function", "function": {"name": "emit_action"}}})
+            calls = msg.tool_calls or []
+            return calls[0].function.arguments if len(calls) == 1 and calls[0].function.name == "emit_action" else ""
+        except SarvamError:
+            schema = {"type": "json_schema", "json_schema": {"name": "emit_action", "schema": ACTION_SCHEMA, "strict": True}}
+            msg = self._operate_call(messages, {**base, "response_format": schema})
+            return msg.content or ""
 
     # -- Token Factory: looking at photos ----------------------------------
 

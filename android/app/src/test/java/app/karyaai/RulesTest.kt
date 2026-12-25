@@ -218,3 +218,95 @@ class ClockTest {
 
     @Test fun `a single clock needs no choice`() = assertEquals(two[0], pickClock(two.take(1), "android", null, null))
 }
+
+
+class ScreenSettlingTest {
+    @Test fun `settling waits for two equal fresh trees`() = kotlinx.coroutines.runBlocking {
+        val snapshots = ArrayDeque(listOf("loading", "ready", "ready"))
+        var pauses = 0
+        val result = app.karyaai.screen.awaitStableTree("start", { snapshots.removeFirstOrNull() }, { it }, { pauses++ })
+        assertEquals("ready", result)
+        assertEquals(3, pauses)
+    }
+
+    @Test fun `missing capture does not count as a stable comparison`() = kotlinx.coroutines.runBlocking {
+        val snapshots = mutableListOf<String?>(null, "start", "ready")
+        val result = app.karyaai.screen.awaitStableTree("start", { snapshots.removeAt(0) }, { it }, {})
+        assertEquals("ready", result)
+    }
+
+    @Test fun `settling returns the last capture after bounded retries`() = kotlinx.coroutines.runBlocking {
+        val snapshots = ArrayDeque(listOf("a", "b", "c"))
+        val result = app.karyaai.screen.awaitStableTree("start", { snapshots.removeFirstOrNull() }, { it }, {})
+        assertEquals("c", result)
+    }
+}
+
+
+class ScreenBudgetTest {
+    @Test fun `budget keeps actions before descriptive text`() {
+        val text = app.karyaai.net.ScreenElement(-1, "x".repeat(100), "text")
+        val action = app.karyaai.net.ScreenElement(1, "Send", "button")
+        val kept = app.karyaai.screen.budgetScreen(listOf(text, action), maxTokens = 40)
+        assertEquals(listOf(action), kept)
+    }
+
+    @Test fun `budget drops elements that do not fit`() {
+        val action = app.karyaai.net.ScreenElement(1, "x".repeat(100), "button")
+        assertTrue(app.karyaai.screen.budgetScreen(listOf(action), maxTokens = 10).isEmpty())
+    }
+}
+
+
+class LoopDetectorTest {
+    @Test fun `three successive identical signatures stop`() {
+        val detector = app.karyaai.screen.LoopDetector()
+        assertFalse(detector.observe(7))
+        assertFalse(detector.observe(7))
+        assertTrue(detector.observe(7))
+    }
+
+    @Test fun `a different signature restarts the count`() {
+        val detector = app.karyaai.screen.LoopDetector()
+        detector.observe(7)
+        detector.observe(7)
+        assertFalse(detector.observe(8))
+        assertFalse(detector.observe(7))
+    }
+}
+
+
+class ScreenSignatureTest {
+    @Test fun `moving the same visible controls changes only the full signature`() {
+        val one = app.karyaai.screen.ControlStamp("id/row", "Sound", "Row", "[0,0][100,50]", "off")
+        val two = one.copy(bounds = "[0,40][100,90]")
+        assertEquals(app.karyaai.screen.contentSignature(listOf(one)), app.karyaai.screen.contentSignature(listOf(two)))
+        assertNotEquals(app.karyaai.screen.fullSignature(listOf(one), listOf("Sound"), "settings"),
+            app.karyaai.screen.fullSignature(listOf(two), listOf("Sound"), "settings"))
+    }
+}
+
+
+class GestureEligibilityTest {
+    @Test fun `gesture retry excludes confirmed consequential and protected screens`() {
+        assertTrue(app.karyaai.screen.mayOfferGesture("tap", false, false, false, "Display"))
+        assertFalse(app.karyaai.screen.mayOfferGesture("tap", true, false, false, "Display"))
+        assertFalse(app.karyaai.screen.mayOfferGesture("tap", false, true, false, "Allow"))
+        assertFalse(app.karyaai.screen.mayOfferGesture("tap", false, false, true, "Display"))
+        assertFalse(app.karyaai.screen.mayOfferGesture("tap", false, false, false, "Send"))
+        assertFalse(app.karyaai.screen.mayOfferGesture("tap", false, false, false, "Pay now"))
+        assertFalse(app.karyaai.screen.mayOfferGesture("type", false, false, false, "Display"))
+        assertTrue(app.karyaai.screen.isSystemDialogPackage("com.google.android.permissioncontroller"))
+        assertTrue(app.karyaai.screen.isSystemDialogPackage("com.lbe.security.miui"))
+        assertFalse(app.karyaai.screen.isSystemDialogPackage("com.android.settings"))
+    }
+}
+
+
+class DisplayBoundsTest {
+    @Test fun `offscreen and empty nodes do not overlap display`() {
+        assertFalse(app.karyaai.screen.overlapsDisplay(100, 10, 120, 30, 0, 0, 100, 100))
+        assertFalse(app.karyaai.screen.overlapsDisplay(20, 20, 20, 30, 0, 0, 100, 100))
+        assertTrue(app.karyaai.screen.overlapsDisplay(90, 10, 120, 30, 0, 0, 100, 100))
+    }
+}

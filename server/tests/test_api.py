@@ -28,8 +28,10 @@ def say(api, text, **extra):
 
 def test_a_task_from_speech_to_spoken_reply(api, monkeypatch):
     monkeypatch.setattr(KeywordSarvam, "transcribe", ScriptedSarvam.transcribe)
-    r = api.post("/v1/turn", data={"session": SID}, files={"audio": ("s.wav", silence(), "audio/wav")}).json()
-    assert r["heard"] == "text bada karo" and r["action"]["tool"] == "set_text_size"
+    heard = api.post("/v1/turn", data={"session": SID}, files={"audio": ("s.wav", silence(), "audio/wav")}).json()
+    assert heard["heard"] == "text bada karo" and heard["confirm"]["tool"] == "confirm_transcript"
+    r = api.post("/v1/confirm", json={"session": SID, "action_id": heard["confirm"]["id"], "yes": True}).json()
+    assert r["action"]["tool"] == "set_text_size"
     done = api.post("/v1/result", json={"session": SID, "action_id": r["action"]["id"], "status": "done"}).json()
     assert done["reply"] == "हो गया।"
     clip = api.get(f"/v1/speech/{done['speech']}")
@@ -138,3 +140,65 @@ def test_mode_and_lesson_question_keep_lesson_active(api, monkeypatch):
     answer = api.post("/v1/guide/question", data={"session": SID, "goal": body["goal"], "instruction": "Tap Network", "text": "Why?"})
     assert answer.json() == {"heard": "Why?", "reply": "This opens network settings."}
     assert api.post("/v1/guide/question", data={"session": SID, "goal": body["goal"], "instruction": "Tap Network", "text": "What is this?"}).status_code == 200
+
+
+def test_screen_metadata_is_accepted_on_both_endpoints(api):
+    element = {"id": 3, "label": "Display", "kind": "item", "view_id_resource_name": "app:id/row", "class_name": "android.view.View", "is_clickable": True, "bounds": {"left": 0, "top": 1, "right": 100, "bottom": 40}}
+    assert api.post("/v1/guide", json={"session": SID, "goal": "Change display", "elements": [element]}).status_code == 200
+    assert api.post("/v1/act", json={"session": SID, "goal": "Change display", "lines": [element]}).status_code == 200
+
+
+def test_declining_spoken_transcript_does_not_start_a_task(api, monkeypatch):
+    monkeypatch.setattr(KeywordSarvam, "transcribe", ScriptedSarvam.transcribe)
+    response = api.post("/v1/turn", data={"session": SID}, files={"audio": ("s.wav", silence(), "audio/wav")}).json()
+    action = response["confirm"]
+    declined = api.post("/v1/confirm", json={"session": SID, "action_id": action["id"], "yes": False}).json()
+    assert declined["action"] is None and declined["confirm"] is None
+    assert api.post("/v1/confirm", json={"session": SID, "action_id": action["id"], "yes": True}).json()["action"] is None
+
+
+def test_app_names_are_received_for_voice_keyterms(api, monkeypatch):
+    seen = []
+    def transcribe(self, wav, language=None, app_terms=None):
+        seen.append(app_terms)
+        return SimpleNamespace(text="hello", language="en-IN")
+    monkeypatch.setattr(KeywordSarvam, "transcribe", transcribe)
+    response = api.post("/v1/turn", data={"session": SID, "app_label": ["WhatsApp", "Camera"]}, files={"audio": ("s.wav", silence(), "audio/wav")})
+    assert response.status_code == 200 and seen == [["WhatsApp", "Camera"]]
+
+
+def test_spoken_yes_confirms_transcript_without_skipping_action_confirmation(api, monkeypatch):
+    heard = iter(["Rahul ko photo bhejo", "yes"])
+    def transcribe(self, wav, language=None, app_terms=None):
+        return SimpleNamespace(text=next(heard), language="hi-IN")
+    monkeypatch.setattr(KeywordSarvam, "transcribe", transcribe)
+    first = api.post("/v1/turn", data={"session": SID}, files={"audio": ("s.wav", silence(), "audio/wav")}).json()
+    assert first["confirm"]["tool"] == "confirm_transcript"
+    second = api.post("/v1/turn", data={"session": SID}, files={"audio": ("s.wav", silence(), "audio/wav")}).json()
+    assert second["action"] is None and second["confirm"]["tool"] == "send_whatsapp_photo"
+
+
+def test_numeric_routed_voice_has_one_confirmation(api, monkeypatch):
+    def transcribe(self, wav, language=None, app_terms=None):
+        return SimpleNamespace(text="set an alarm for 7am", language="en-IN")
+    monkeypatch.setattr(KeywordSarvam, "transcribe", transcribe)
+    first = api.post("/v1/turn", data={"session": SID, "language": "en-IN"}, files={"audio": ("s.wav", silence(), "audio/wav")}).json()
+    assert first["confirm"]["tool"] == "set_alarm" and first["action"] is None
+
+
+def test_act_records_local_diagnostics(api, monkeypatch, tmp_path):
+    import json
+    from karya import runlog
+    saved = []
+    original = runlog.append_run
+    def write(root, session, record, secrets=()):
+        path = original(tmp_path, session, record, secrets)
+        saved.append(path)
+        return path
+    monkeypatch.setattr(runlog, "append_run", write)
+    monkeypatch.setattr(runlog, "save_candidate", lambda root, previous: None)
+    response = api.post("/v1/act", json={"session": SID, "goal": "turn on dark theme", "screen_sig": "123", "lines": [{"id": 3, "label": "Dark mode", "kind": "switch", "on": False}]})
+    assert response.status_code == 200 and len(saved) == 1
+    entry = json.loads(saved[0].read_text(encoding="utf-8"))
+    assert entry["screen_sig"] == "123" and entry["parsed_action"]["status"] == response.json()["status"]
+    assert all(k in entry for k in ("prompt", "raw_response", "outcome", "sig_before", "sig_after", "latency_ms"))

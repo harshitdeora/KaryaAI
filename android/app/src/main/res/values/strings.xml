@@ -71,7 +71,7 @@
     <string name="photos_title">Photos</string>
     <string name="photos_why">To find or send a photo when you ask.</string>
     <string name="privacy_title">What leaves your phone</string>
-    <string name="privacy_body">What you say or type goes to KaryaAI\'s server and to Sarvam AI to be understood. So do the words on the screen while KaryaAI does a task, including messages and names that are showing, and the names of buttons while it teaches you. Screens that ask for a PIN, OTP or password, and payment apps it knows, are not read.</string>
+    <string name="privacy_body">What you say or type goes to KaryaAI\'s server and to Sarvam AI to be understood. When you speak, names of up to 41 launchable apps also go to Sarvam to help recognise them. So do the words on the screen while KaryaAI does a task, including messages and names that are showing, and the names of buttons while it teaches you. Screens that ask for a PIN, OTP or password, and payment apps it knows, are not read.</string>
 
     <string name="permission_yours">Android asks: “%1$s” This is your decision. Tap your answer on the screen.</string>
     <string name="permission_hidden">Only you can answer what is on the screen now. Tap your answer, and I will carry on.</string>

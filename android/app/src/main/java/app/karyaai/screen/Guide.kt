@@ -26,13 +26,15 @@ class Guide(
         val taken = mutableListOf<String>()
         if (app.isNotEmpty()) taken += "opened $app"
         var lostInARow = 0
+        val loops = LoopDetector()
         service.awaitOtherApp()
         try {
-            repeat(MAX_STEPS) {
+            repeat(TASK_STEP_BUDGET) {
                 val screen = service.settledScreen() ?: return@coroutineScope Outcome.failed("could not read the screen")
                 if (screen.isPrivate) {
                     return@coroutineScope Outcome("stopped", reason = "this screen asks for private or payment details, so you do not look at it")
                 }
+                if (loops.observe(screen.contentSignature)) return@coroutineScope Outcome.failed("the same screen kept appearing, so the lesson was stopped")
                 onThink()
                 service.lastTapped = null
                 val step = api.guide(
@@ -139,7 +141,4 @@ class Guide(
         }
     }
 
-    private companion object {
-        const val MAX_STEPS = 40
-    }
 }

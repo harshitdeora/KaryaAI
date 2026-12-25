@@ -82,13 +82,15 @@ def test_it_leaves_the_wrong_chat_if_the_model_has_no_better_idea():
     assert (m.status, m.item, m.confirm) == ("back", None, False)
 
 
-def test_a_doubt_about_a_harmless_step_is_only_advice():
+def test_doubtful_step_is_never_executed_after_retries():
     tap = tool_call("tap", {"item": 3})
-    assert move([tap, tap], [ok(fits=0.1), ok(fits=0.1)])[0].status == "tap"  # it insists
-    assert move([tap, *[text_msg("hmm")] * 3], [ok(fits=0.1)])[0].item == 3  # nothing better
+    m, _ = move([tap] * operate.MAX_TRIES, [ok(fits=0.1)] * operate.MAX_TRIES)
+    assert m.status == "ask" and m.item is None and m.say.endswith("?")
+    m, _ = move([tap, *[text_msg("hmm")] * 3], [ok(fits=0.1)])
+    assert m.status == "ask" and m.item is None
     send = tool_call("tap", {"item": 1})
     m, _ = move([send] * operate.MAX_TRIES, [ok(fits=0.1, commits=0.9)] * operate.MAX_TRIES)
-    assert m.status == "stop"  # but never for a lasting one
+    assert m.status == "ask" and m.item is None and not m.confirm
 
 
 def test_its_own_work_is_not_called_already_done():
@@ -151,10 +153,78 @@ def test_a_single_choice_is_not_offered():
 )
 def test_impossible_steps_never_reach_the_phone(bad):
     m, _ = move([bad] * operate.MAX_TRIES)
-    assert m.status == "stop" and m.item is None
+    assert m.status == "ask" and m.item is None
 
 
 def test_finished_only_when_the_screen_agrees():
     assert move([tool_call("finish", {"result": "sent"})], [{"finished": noul(0.9)}])[0].status == "done"
     assert move([tool_call("finish", {"result": "sent"})], [{"finished": noul(0.1)}])[0].status == "unsure"
     assert move([tool_call("finish", {"result": "sent"})], [SarvamError("down", 503)])[0].status == "unsure"
+
+
+def test_describe_renders_actionable_metadata():
+    lines = [{"id": 12, "label": "Send", "kind": "button", "view_id_resource_name": "app:id/send", "class_name": "android.widget.Button", "is_clickable": True, "bounds": {"left": 10, "top": 20, "right": 50, "bottom": 70}}]
+    shown = operate.describe("app", "Chat", lines, [], (False, False))
+    assert "[12] button: Send" in shown
+    assert "id=app:id/send" in shown and "class=android.widget.Button" in shown
+    assert "clickable=true" in shown and "bounds=10,20,50,70" in shown
+
+
+def test_fuzzy_resolver_requires_a_close_unique_safe_target():
+    controls = {
+        1: {"id": 1, "label": "Brightness", "kind": "item", "is_clickable": True},
+        2: {"id": 2, "label": "Search", "kind": "field", "is_clickable": False},
+        3: {"id": 3, "label": "Send", "kind": "button", "is_clickable": True},
+    }
+    assert operate.fuzzy_resolve("tap", "Brightnes", "adjust display", controls) == 1
+    assert operate.fuzzy_resolve("tap", "Brigh", "adjust display", controls) is None
+    assert operate.fuzzy_resolve("tap", "Send", "write a message", controls) is None
+    assert operate.fuzzy_resolve("tap", "Brightnes", "send a message", controls) is None
+    assert operate.fuzzy_resolve("type_text", "Search", "look up weather", controls) == 2
+    assert operate.fuzzy_resolve("tap", "Search", "look up weather", controls) is None
+    assert operate.fuzzy_resolve("tap", "Brightness", "adjust display", {1: controls[1], 4: controls[1]}) is None
+
+
+def test_fuzzy_match_requires_user_confirmation_and_bad_ids_are_rejected():
+    controls = [{"id": 1, "label": "Brightness", "kind": "item", "is_clickable": True}]
+    s = ScriptedSarvam([tool_call("tap", {"item": 99, "target_hint": "Brightnes"})], [ok()])
+    result = operate.next_move(s, "adjust display", "en-IN", "app", "Display", controls, [], [], (False, False))
+    assert result.status == "tap" and result.item == 1 and result.confirm
+    assert operate._to_move("tap", {"item": True}, {1: controls[0]}, (False, False), "display")[0] is None
+
+
+def test_failed_structured_step_is_not_repeated():
+    failed = [{"step": 1, "screen_sig": "abc", "action": "tap", "node_id": 3, "outcome": "failed"}]
+    s = ScriptedSarvam([tool_call("tap", {"item": 3}), tool_call("go_back", {})])
+    result = operate.next_move(s, "turn on dark mode", "en-IN", "app", "Display", LINES, [], [], (False, False), structured=failed, screen_sig="abc")
+    assert result.status == "back"
+    prompt = str(s.chat_calls[-1][0])
+    assert "RECENT STEPS" in prompt and "already failed" in prompt
+
+
+def test_fuzzy_threshold_is_inclusive():
+    control = {1: {"id": 1, "label": "a" * 25, "kind": "item", "is_clickable": True}}
+    assert operate.fuzzy_resolve("tap", "a" * 22 + "bbb", "adjust display", control) == 1
+    assert operate.fuzzy_resolve("tap", "a" * 21 + "bbbb", "adjust display", control) is None
+
+
+def test_fuzzy_does_not_execute_when_safety_check_requires_confirmation(monkeypatch):
+    controls = [{"id": 1, "label": "Brightness", "kind": "item", "is_clickable": True}]
+    call = tool_call("tap", {"item": 99, "target_hint": "Brightnes"})
+    def needs_confirmation(sarvam, move, *args):
+        move.confirm = True
+        return ""
+    monkeypatch.setattr(operate, "_check", needs_confirmation)
+    model = ScriptedSarvam([call] * operate.MAX_TRIES)
+    result = operate.next_move(model, "adjust display", "en-IN", "app", "Display", controls, [], [], (False, False))
+    assert result.status == "ask" and result.item is None
+
+
+def test_an_earlier_failed_structured_step_is_not_repeated():
+    history = [
+        {"step": 1, "screen_sig": "abc", "action": "tap", "node_id": 3, "outcome": "failed"},
+        {"step": 2, "screen_sig": "xyz", "action": "back", "node_id": None, "outcome": "changed"},
+    ]
+    sarvam = ScriptedSarvam([tool_call("tap", {"item": 3}), tool_call("go_back", {})])
+    result = operate.next_move(sarvam, "turn on dark mode", "en-IN", "app", "Display", LINES, [], [], (False, False), structured=history, screen_sig="abc")
+    assert result.status == "back" and any("already failed" in note for note in result.notes)

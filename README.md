@@ -205,9 +205,10 @@ cd android
 
 ## Limits
 
-- Speech is processed on Sarvam's servers, not on the phone. So is the screen: the title and names of buttons while
+- Speech is processed on Sarvam's servers, not on the phone. When you speak, names of up to 41 launchable apps are also sent to Sarvam to help recognise them. The screen is also processed there: the title and names of buttons while
   teaching, and **all the words on the screen while it does a task**. Text already typed in boxes is left out,
   and numbers that look like card numbers or codes are hidden.
+- Do-mode diagnostic logs are stored locally in `server/logs/` and can contain screen text, messages and model responses. The folder is ignored by Git; delete it when the records are no longer needed.
 - It can't do things that need a sideways swipe, a long press or dragging, or things that are only a picture.
 - Google Play does not allow autonomous agents to use the accessibility API, so the app is installed directly.
 - Android 14 and later can hide sensitive switches, such as Wi-Fi and Airplane mode, from apps like ours. KaryaAI can

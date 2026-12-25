@@ -236,6 +236,13 @@ what they got right and missed.
 
 ## Work log
 
+### Precision checklist: in progress
+- Screen capture compares successive accessibility snapshots, and Do mode rechecks the target just before acting. Off-screen nodes are filtered and the Do-mode screen payload uses an estimated character budget that prioritises controls.
+- Added a richer phone/server screen payload, content/full signatures, a shared loop guard and step budget, confirmation-first English routing, Saaras v4 app/settings keyterms, transcript confirmation, and rejection of previously doubted Do-mode steps. Wi-Fi, Bluetooth and dark-mode routes open settings for the user; they do not claim to toggle them.
+- The requested work remains incomplete: the existing server sends screen labels to Sarvam, while the requirement says screen text stays on the local server. Remote LLM grounding requires that text. Do not assume the current implementation meets the privacy rule. Screen details still leave the local server on the existing path.
+- Added structured recent-step history, a forced schema-only final action call with local validation, local fuzzy recovery requiring confirmation, guarded gesture retry, timer routing, spoken-transcript confirmation, and local redacted JSONL task diagnostics with a non-replaying candidate-cache scaffold. Final formatting calls receive an abstract draft, not screen labels. The existing remote-model screen-text conflict remains unresolved.
+- Android build and unit tests and server tests pass. Real-device settling, filtering, signatures, gesture dispatch and loop behaviour have not been measured. The loop guard can stop on legitimate repeated content; gesture retry requires fresh user approval and is excluded for confirmed or consequential actions, system apps and known system permission windows. The 220-element cap remains; the privacy requirement is not satisfied by the current remote screen-walking architecture.
+
 ### Mode and lesson improvements (branch work)
 - Added explicit Do and Teach choices to the chat and floating panel. Safety decisions still take precedence, and a failed safety check falls back to teaching.
 - During a lesson, questions can be typed or spoken from the floating panel. The guide pauses while it answers and then checks the screen again.

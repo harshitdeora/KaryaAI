@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+from difflib import SequenceMatcher
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -83,11 +84,13 @@ _CONFIRM = {
     "in their language, that names exactly what will happen, to whom, and any message text.",
 }
 TOOLS = [
-    tool("tap", "Tap one item.", ["item"], item=_ITEM, confirm_question=_CONFIRM),
+    tool("tap", "Tap one item.", ["item"], item=_ITEM, confirm_question=_CONFIRM,
+         target_hint={"type": "string", "description": "The target label, for recovery only."}),
     tool(
         "type_text", "Replace the text in a text box.", ["item", "text"], item=_ITEM,
         text={"type": "string", "description": "Exactly what to type."},
         enter={"type": "boolean", "description": "Also press Enter afterwards. Only for search boxes."},
+        target_hint={"type": "string", "description": "The text box label, for recovery only."},
     ),
     tool("set_slider", "Move a slider.", ["item", "percent"], item=_ITEM, percent={"type": "integer", "minimum": 0, "maximum": 100}),
     tool("scroll", "Scroll to see more of this screen.", ["direction"], direction={"type": "string", "enum": ["down", "up"]}),
@@ -165,31 +168,47 @@ def next_move(
     seen: list[str],
     can_scroll: tuple[bool, bool],
     said: str = "",
+    structured: list[dict[str, Any]] | None = None,
+    screen_sig: str = "",
 ) -> Move:
     """One step. `said` is the user's own sentence. Raises SarvamError if the model cannot be reached."""
     lines = lines[:MAX_LINES]
     items = {e["id"]: e for e in lines if e["kind"] != "text"}
     screen = describe(app, title, lines, seen, can_scroll)
     own_words = f"THE USER'S OWN WORDS: {said[:500]}\n" if said else ""
+    recent = (structured or [{"step": i + 1, "screen_sig": "", "action": "previous", "node_id": None, "outcome": value} for i, value in enumerate(taken[-5:])])[-5:]
     messages = [
         {"role": "system", "content": PROMPT.format(language=language)},
-        {"role": "user", "content": f"TASK: {goal}\n{own_words}\nSO FAR:\n{history(taken)}\n\nSCREEN NOW:\n{screen}"},
+        {"role": "user", "content": f"TASK: {goal}\n{own_words}\nRECENT STEPS: {json.dumps(recent, ensure_ascii=False)}\n\nSCREEN NOW:\n{screen}"},
     ]
     notes: list[str] = []
     think = True
-    doubted: Move | None = None
     wrong_place = reworded = False
     for _ in range(MAX_TRIES):
         name, args = _propose(sarvam, messages, think)
+        fuzzy = False
+        if name in {"tap", "type_text"} and not _valid_item_id(args.get("item"), items):
+            candidate = fuzzy_resolve(name, str(args.get("target_hint") or ""), goal, items)
+            if candidate is not None:
+                args = {**args, "item": candidate}
+                fuzzy = True
         move, problem = _to_move(name, args, items, can_scroll, goal)
+        if move and not problem and screen_sig and recent:
+            if any(previous.get("screen_sig") == screen_sig and previous.get("outcome") in {"failed", "unchanged"}
+                   and previous.get("action") == move.status and previous.get("node_id") == move.item for previous in recent):
+                problem = "this action already failed on this screen; choose another step or ask the user"
         if move and not problem:
             problem = _check(sarvam, move, goal, language, screen, taken, items, args)
-        if move and problem == _DOUBTFUL:
-            # Looking in the wrong place can be undone, so a doubt is only advice. If the model insists, let it look.
-            if doubted and (doubted.status, doubted.item) == (move.status, move.item):
-                problem = ""
+        if move and not problem and fuzzy and move.status in {"tap", "type"}:
+            if move.confirm:
+                # Prism found a consequential or unchecked step. Approximate grounding is never enough.
+                problem = "a consequential or unchecked step needs the exact item number"
             else:
-                doubted = doubted or move
+                # Even a close match is not an exact instruction. The user must approve it.
+                target = items[move.item]["label"].split("\n")[0][:40].replace("{", "").replace("}", "")
+                move.confirm = True
+                move.say = (phrase("may_i", language, x=target) if move.status == "tap" else
+                            phrase("may_type", language, x=target, y=move.text[:80].replace("{", "").replace("}", "")))
         if move and not problem and not reworded and _reworded(move, said, taken):
             # Asked once. A message the user wanted written for them ("wish her a happy birthday") passes the second time.
             reworded = True
@@ -205,13 +224,13 @@ def next_move(
         notes.append(f"rejected {name} {args}: {problem}")
         if name == "nothing":
             think = False  # It thought until it ran out of room. Make it choose.
-        messages.append({"role": "user", "content": f"You chose {name} {json.dumps(args, ensure_ascii=False)}. Not possible: {problem}. Choose again."})
+        candidates = ""
+        if "no item with that number" in problem:
+            candidates = "; visible targets: " + "; ".join(f"[{n}] {e['kind']}: {e['label'].splitlines()[0][:60]}" for n, e in list(items.items())[:30])
+        messages.append({"role": "user", "content": f"You chose {name} {json.dumps(args, ensure_ascii=False)}. Not possible: {problem}{candidates}. Choose again."})
     if wrong_place:  # Someone else's chat or page. Leave it rather than tap around in it.
         return Move("back", notes=[*notes, "wrong person or thing on screen, so going back"])
-    if doubted:
-        doubted.notes = [*notes, "nothing better, so taking the doubtful step"]
-        return doubted
-    return Move("stop", detail="you could not work out the next step on this screen", notes=notes)
+    return Move("ask", say=phrase("next_step_uncertain", language), notes=[*notes, "no sufficiently grounded next step"])
 
 
 def describe(app: str, title: str, lines: list[dict[str, Any]], seen: list[str], can_scroll: tuple[bool, bool]) -> str:
@@ -228,7 +247,18 @@ def describe(app: str, title: str, lines: list[dict[str, Any]], seen: list[str],
         state = "" if e.get("on") is None else " (on)" if e["on"] else " (off)"
         if kind == "option":
             state = " (selected now)" if e.get("on") else ""
-        out.append(f"[{e['id']}] {kind}: {words}{state}")
+        metadata = []
+        if e.get("view_id_resource_name"):
+            metadata.append(f"id={e['view_id_resource_name']}")
+        if e.get("class_name"):
+            metadata.append(f"class={e['class_name']}")
+        if e.get("is_clickable") is not None:
+            metadata.append(f"clickable={str(e['is_clickable']).lower()}")
+        if e.get("bounds"):
+            b = e["bounds"]
+            metadata.append(f"bounds={b['left']},{b['top']},{b['right']},{b['bottom']}")
+        suffix = " [" + " ".join(metadata) + "]" if metadata else ""
+        out.append(f"[{e['id']}] {kind}: {words}{state}{suffix}")
     down, up = can_scroll
     out.append(f"(More below: {'yes' if down else 'no'}. More above: {'yes' if up else 'no'}.)")
     return "\n".join(out)
@@ -239,7 +269,38 @@ def history(taken: list[str]) -> str:
 
 
 def _propose(sarvam: Sarvam, messages: list[dict[str, Any]], think: bool) -> tuple[str, dict[str, Any]]:
-    return read_call(sarvam.operate(messages, TOOLS, think))
+    name, args = read_call(sarvam.operate(messages, TOOLS, think))
+    emit = getattr(sarvam, "emit_action", None)
+    mapping = {"tap": "click", "type_text": "set_text", "set_slider": "set_text", "scroll": "scroll",
+               "go_back": "back", "open_app": "open_app", "finish": "done", "give_up": "ask_user", "ask_user": "ask_user"}
+    if emit is None or name not in mapping:
+        return name, args
+    node_id = args.get("item") if name in {"tap", "type_text", "set_slider"} else None
+    if node_id is not None and (not isinstance(node_id, int) or isinstance(node_id, bool)):
+        return "invalid_emit", {"error": "node id must be an integer"}
+    # The second call must not receive screen labels or the message to be typed.
+    text = args.get("direction") if name == "scroll" else "[local value]" if name in {"type_text", "set_slider", "open_app", "finish", "give_up", "ask_user"} else None
+    if name == "scroll" and (not isinstance(text, str) or text not in {"up", "down"}):
+        return "invalid_emit", {"error": "scroll direction is invalid"}
+    draft = {"action": mapping[name], "node_id": node_id, "text": text}
+    try:
+        data = json.loads(emit(draft))
+        if not isinstance(data, dict) or set(data) != {"action", "node_id", "text", "reason", "confidence"}:
+            raise ValueError("wrong fields")
+        if data["node_id"] is not None and (not isinstance(data["node_id"], int) or isinstance(data["node_id"], bool)):
+            raise ValueError("node id is invalid")
+        if data["text"] is not None and not isinstance(data["text"], str):
+            raise ValueError("text is invalid")
+        if data["action"] != draft["action"] or data["node_id"] != draft["node_id"] or data["text"] != draft["text"]:
+            raise ValueError("action differs from the grounded draft")
+        if not isinstance(data["reason"], str) or not data["reason"].strip():
+            raise ValueError("reason is missing")
+        confidence = data["confidence"]
+        if isinstance(confidence, bool) or not isinstance(confidence, (int, float)) or not 0 <= confidence <= 1:
+            raise ValueError("confidence is invalid")
+    except (TypeError, ValueError, KeyError, json.JSONDecodeError):
+        return "invalid_emit", {"error": "the final action failed schema validation"}
+    return name, args
 
 
 def read_call(msg: Any) -> tuple[str, dict[str, Any]]:
@@ -253,6 +314,44 @@ def read_call(msg: Any) -> tuple[str, dict[str, Any]]:
     return call.name, args if isinstance(args, dict) else {}
 
 
+_CONSEQUENTIAL_HINT = re.compile(
+    r"\b(send|call|delete|erase|share|post|install|uninstall|submit|order|pay|payment|buy|transfer|recharge|purchase|remove|reset|message|sms|email|whatsapp)\b|भेज|कॉल|फोन|मैसेज|संदेश|हटा|मिटा|भुगतान",
+    re.IGNORECASE,
+)
+
+
+def _valid_item_id(value: Any, items: dict[int, dict]) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value in items
+
+
+def fuzzy_resolve(name: str, hint: str, goal: str, items: dict[int, dict], threshold: int = 88) -> int | None:
+    """Resolve an unambiguous safe target locally, never a consequential step."""
+    hint = " ".join(hint.casefold().split())
+    if not hint or name not in {"tap", "type_text"} or _CONSEQUENTIAL_HINT.search(goal + " " + hint):
+        return None
+    threshold = max(88, threshold)
+    ranked: list[tuple[float, int]] = []
+    for item_id, item in items.items():
+        label = item.get("label", "").split("\n")[0]
+        metadata = " ".join((label, item.get("view_id_resource_name", "").replace("_", " "), item.get("class_name", "")))
+        if PAYS.search(label) or _CONSEQUENTIAL_HINT.search(metadata):
+            continue
+        if name == "tap" and (item.get("is_clickable") is not True or item.get("kind") == "slider icon"):
+            continue
+        if name == "type_text" and item.get("kind") != "field":
+            continue
+        rid = item.get("view_id_resource_name", "").split("/")[-1].replace("_", " ")
+        cls = item.get("class_name", "").split(".")[-1]
+        choices = [" ".join(x.casefold().split()) for x in (label, rid, cls) if x]
+        score = max((SequenceMatcher(None, hint, choice).ratio() * 100 for choice in choices), default=0.0)
+        if score >= threshold:
+            ranked.append((score, item_id))
+    ranked.sort(reverse=True)
+    if not ranked or (len(ranked) > 1 and ranked[0][0] - ranked[1][0] < 5):
+        return None
+    return ranked[0][1]
+
+
 def _to_move(name: str, args: dict[str, Any], items: dict[int, dict], can_scroll: tuple[bool, bool], goal: str) -> tuple[Move | None, str]:
     """Turn the model's call into a move, or say why it cannot be one."""
 
@@ -260,10 +359,9 @@ def _to_move(name: str, args: dict[str, Any], items: dict[int, dict], can_scroll
         return str(args.get(key) or "").strip()[:limit]
 
     if name in {"tap", "type_text", "set_slider"}:
-        try:
-            item = items[int(args["item"])]
-        except (KeyError, TypeError, ValueError):
+        if not _valid_item_id(args.get("item"), items):
             return None, "there is no item with that number on the screen"
+        item = items[args["item"]]
         if name == "tap":
             if item["kind"] == "slider icon" and not _ABOUT_VOLUME.search(goal):
                 return None, "that is only the mute button of a volume slider, not the setting with that name; the setting is elsewhere"
@@ -292,7 +390,7 @@ def _to_move(name: str, args: dict[str, Any], items: dict[int, dict], can_scroll
     if name == "ask_user" and text("question"):
         # The names come from the screen, not from the model, which sometimes respells or invents them.
         picked = args.get("options") if isinstance(args.get("options"), list) else []
-        labels = [_choice(items[n]["label"]) for n in picked if isinstance(n, int) and n in items]
+        labels = [_choice(items[n]["label"]) for n in picked if isinstance(n, int) and not isinstance(n, bool) and n in items]
         options = list(dict.fromkeys(labels))[:6]
         # One button alone would look like the only answer.
         return Move("ask", say=text("question"), options=options if len(options) > 1 else []), ""
@@ -300,6 +398,8 @@ def _to_move(name: str, args: dict[str, Any], items: dict[int, dict], can_scroll
         return Move("done", detail=text("result") or "finished"), ""
     if name == "give_up":
         return Move("stop", detail=text("reason") or "this could not be done"), ""
+    if name == "invalid_emit":
+        return None, "the final action failed schema validation; propose a valid action"
     return None, "call one of the tools"
 
 

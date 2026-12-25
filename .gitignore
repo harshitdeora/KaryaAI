@@ -2,6 +2,7 @@
 .env
 HANDOFF.md
 .cache/
+server/logs/
 __pycache__/
 .venv/
 *.wav

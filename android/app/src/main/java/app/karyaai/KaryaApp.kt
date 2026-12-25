@@ -9,7 +9,7 @@ import app.karyaai.voice.Speaker
 /** Holds the few objects the whole app shares. */
 class KaryaApp : Application() {
     val prefs by lazy { Prefs(this) }
-    val api by lazy { KaryaApi(prefs) }
+    val api by lazy { KaryaApi(prefs, this) }
     val speaker by lazy { Speaker(this, api) }
     val photos by lazy { PhotoFinder(this, api) }
     val navigator = Navigator()
