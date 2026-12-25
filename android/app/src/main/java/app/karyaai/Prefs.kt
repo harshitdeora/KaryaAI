@@ -34,6 +34,11 @@ class Prefs(context: Context) {
         get() = store.getBoolean("photos_allowed", false)
         set(value) = store.edit { putBoolean("photos_allowed", value) }
 
+    /** The clock app that last took an alarm from us. */
+    var clockApp: String?
+        get() = store.getString("clock_app", null)
+        set(value) = store.edit { putString("clock_app", value) }
+
     var server: String
         get() = store.getString("server", null) ?: BuildConfig.SERVER
         set(value) = store.edit { putString("server", value.trim().trimEnd('/').ifEmpty { null }) }

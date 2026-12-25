@@ -3,15 +3,16 @@
 Everything a teammate needs to know: what we're building, what works, what's next and why we chose it.
 Update this file with every piece of work, in the same commit.
 
-**Last updated:** 25 Dec 2026, 1:05 PM IST
+**Last updated:** 25 Dec 2026, 1:27 PM IST
 
 ## Where we are
 
-The first version of the server and the Android app is written. They work together on an Android 16 emulator, using a
-pretend Sarvam that returns fixed answers. **Nothing has been run against the real Sarvam API, on a real phone, or
-with the real WhatsApp yet.** Tests: 67 for the server and 15 for the app, all passing.
+The first version of the server and the Android app is written. It runs on a real phone (OnePlus Nord CE5, Android 16)
+with the real Sarvam API and real speech. **Only the alarm has been checked fully on that phone.** The other tasks are
+checked on an emulator with a pretend Sarvam, and the real WhatsApp has not been tried. Tests: 67 for the server and 18
+for the app, all passing.
 
-**Next up:** put a real key in `.env`, run the typed loop, then install the app on a phone and try each task.
+**Next up:** try each of the other tasks on the phone, and fix what breaks.
 
 ## What we're building
 
@@ -99,7 +100,7 @@ In build order. Each step should work before the next one starts.
 - [x] Repo connected, `.env` ignored
 - [x] Voice loop on the laptop with a simulated phone
 - [ ] Run the loop with a real key: first typed, then spoken. Note the time each step takes
-- [ ] Run the app on the test phone
+- [x] Run the app on the test phone
 - [x] Server that the phone can call (FastAPI)
 - [x] Android app: mic button, reading the screen, connection to the server
 - [ ] Make text bigger by voice, with real speech (works from text on the emulator)
@@ -118,7 +119,8 @@ In build order. Each step should work before the next one starts.
 
 ### Known gaps in the current code
 
-- All prompts and thresholds are untested on the real models, so expect to tune them.
+- Apart from setting an alarm, the prompts and thresholds are untested on the real models, so expect to tune them.
+- 105B sometimes answers without picking a tool: 1 of 48 tries of "set an alarm for 6". We need to check that it never claims to have done something then.
 - Android hides some switches (Wi-Fi, Airplane mode) from us. See the first open question.
 - WhatsApp's screens differ between versions. The names of its buttons in `WhatsAppSender.kt` need checking on a phone.
 - A contact saved in Hindi is not found when the name is searched in English letters.
@@ -147,7 +149,6 @@ what they got right and missed.
 
 - What does **#rules** on the Sarvam Discord say? Nobody has read it yet.
 - **Should we declare the app an accessibility tool?** It would let us mark switches like Wi-Fi. But that label is meant for apps made for people with disabilities, and it turns off a protection that hides sensitive views. It is off for now.
-- Does the app run on the test phone?
 - Which phones can we test on? We need two brands.
 - What is our team name? Both of us must use the same one in progress updates.
 
@@ -179,6 +180,7 @@ what they got right and missed.
 Newest first.
 
 ### 25 Dec
+- First run on a real phone, with real speech and the real Sarvam API. Fixed the first bug: the alarm was set, but KaryaAI said it wasn't. The phone has two clock apps, so Android asked which one to use, and we gave up after 3 seconds. Now we use the clock app the user already uses, wait if they have to choose, don't add the same alarm twice, and never say it failed when we only couldn't confirm it.
 - Rewrote the README's setup as numbered steps for using the app on a phone, with fixes for common problems. Not yet followed on a real phone.
 - Built the server for the phone, and the first version of the Android app: voice, floating mic, teach mode, text size, alarm, opening apps, WhatsApp photo, photo search, message check, UPI practice, onboarding and settings.
 - Tried each task on an Android 16 emulator with a pretend Sarvam. Fixed what broke: a crash when screen access was switched off and on, the yes/no card vanishing after background noise, and a scroll arrow that pointed the wrong way.

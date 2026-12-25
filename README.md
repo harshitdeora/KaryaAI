@@ -13,14 +13,14 @@ Built for the Sarvam Year-End Hackathon.
 
 ## Status
 
-This is an early version. The Android app and the server run together on an Android 16 emulator, using a **pretend
-Sarvam** that returns fixed answers. It has **not yet been run with the real Sarvam models, on a real phone, or with
-the real WhatsApp**.
+This is an early version. It now runs on a real phone (OnePlus, Android 16) with the real Sarvam models, but only
+**setting an alarm by voice** has been checked there. The rest of this table was tested on an emulator with a **pretend
+Sarvam** that returns fixed answers. The real WhatsApp has not been tried.
 
 | Feature | On the emulator, with the pretend Sarvam |
 |---|---|
 | Make text bigger or smaller | Works |
-| Set an alarm | Works, and checks that Android has it |
+| Set an alarm | Works, and checks that Android has it. Also checked on the real phone |
 | Teach a task step by step on screen | Works in Settings. Android hides some switches from us (see Limits) |
 | Check a message for fraud | Works, by sharing or pasting the message |
 | UPI practice with pretend money | Works |
@@ -50,7 +50,7 @@ Some rules are plain code, so they hold whatever a model says:
 ## Use it on your phone
 
 There is no app to download yet. You start the server on a Windows laptop, then install the app from the laptop with a
-USB cable. The commands are for PowerShell. These steps have not been followed on a real phone yet.
+USB cable. The commands are for PowerShell.
 
 ### 1. Get these ready
 

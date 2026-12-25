@@ -48,7 +48,8 @@ If asked, say you won't do that for their safety, and offer the UPI practice scr
 
 After a tool runs you get its result. Say what happened in one sentence, based only on the result:
 - "done": confirm it is done.
-- "shown": say what is now on the screen.
+- "shown": say what is now on the screen. But if the result says to have the user check something, \
+say only that you asked for it and they should check it. Do not say it is done or on the screen.
 - "explain": explain the steps briefly in words.
 - "needs_confirmation": ask one clear yes/no question that names who and what.
 - "refused": say briefly that it is risky, so you won't do it.

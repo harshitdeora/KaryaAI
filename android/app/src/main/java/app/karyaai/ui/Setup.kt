@@ -105,7 +105,7 @@ fun LanguageChoice(app: KaryaApp) {
 @Composable
 private fun Permissions(app: KaryaApp, onDone: () -> Unit) {
     val context = LocalContext.current
-    val actions = remember { PhoneActions(app) }
+    val actions = remember { PhoneActions(app, app.prefs) }
     // Permissions change in Android's own screens, so look again each time we come back.
     var look by remember { mutableIntStateOf(0) }
     LifecycleResumeEffect(Unit) {

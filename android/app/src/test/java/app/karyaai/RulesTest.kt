@@ -3,6 +3,7 @@ package app.karyaai
 import app.karyaai.phone.Names
 import app.karyaai.phone.bestApp
 import app.karyaai.phone.nextTextSize
+import app.karyaai.phone.pickClock
 import app.karyaai.screen.Guard
 import app.karyaai.screen.Guard.Facts
 import app.karyaai.ui.Lesson
@@ -131,4 +132,22 @@ class PracticeTest {
         assertEquals(Lesson.CheckName, Lesson.Amount.typed("120"))
         assertEquals(Lesson.AmountWrong, Lesson.Amount.typed("1200"))
     }
+}
+
+class ClockTest {
+    private val two = listOf("com.oneplus.deskclock", "com.google.android.deskclock")
+
+    @Test fun `with two clocks it uses the one the user already uses`() {
+        // Android names itself as the default when the user has not chosen one.
+        assertEquals(two[1], pickClock(two, "android", two[1], null))
+        assertEquals(two[1], pickClock(two, "android", null, two[1]))
+        assertEquals(two[0], pickClock(two, two[0], two[1], two[1]))
+    }
+
+    @Test fun `it lets the user choose when it cannot tell`() {
+        assertNull(pickClock(two, "android", null, null))
+        assertNull(pickClock(two, "android", "com.example.calendar", "com.example.removed"))
+    }
+
+    @Test fun `a single clock needs no choice`() = assertEquals(two[0], pickClock(two.take(1), "android", null, null))
 }

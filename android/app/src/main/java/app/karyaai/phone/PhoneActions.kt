@@ -3,17 +3,19 @@ package app.karyaai.phone
 import android.app.AlarmManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.AlarmClock
 import android.provider.Settings
+import app.karyaai.Prefs
 import app.karyaai.net.Outcome
 import kotlinx.coroutines.delay
 import java.util.Calendar
 import kotlin.math.abs
 
 /** Things the phone can do directly, without tapping through menus. */
-class PhoneActions(private val context: Context) {
+class PhoneActions(private val context: Context, private val prefs: Prefs) {
 
     // -- text size --------------------------------------------------------
 
@@ -37,29 +39,46 @@ class PhoneActions(private val context: Context) {
 
     // -- alarm ------------------------------------------------------------
 
+    private val alarms = context.getSystemService(AlarmManager::class.java)
+
+    /** The app that set the next alarm. */
+    private val nextAlarmApp: String? get() = alarms.nextAlarmClock?.showIntent?.creatorPackage
+
     suspend fun setAlarm(hour: Int, minute: Int, label: String): Outcome {
+        val time = "%02d:%02d".format(hour, minute)
         val intent = Intent(AlarmClock.ACTION_SET_ALARM)
             .putExtra(AlarmClock.EXTRA_HOUR, hour)
             .putExtra(AlarmClock.EXTRA_MINUTES, minute)
             .putExtra(AlarmClock.EXTRA_MESSAGE, label)
             .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
-        if (!launch(intent)) return Outcome.failed("this phone has no clock app that takes alarms")
-        val time = "%02d:%02d".format(hour, minute)
+        val packages = context.packageManager
+        val clocks = packages.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY).map { it.activityInfo.packageName }.distinct()
+        if (nextAlarmApp in clocks && alarmCheck(hour, minute) == true) return Outcome.done("an alarm for $time was already set, nothing changed")
+
+        val default = packages.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
+        val clock = pickClock(clocks, default, nextAlarmApp, prefs.clockApp)
+        if (!launch(intent.setPackage(clock))) return Outcome.failed("this phone has no clock app that takes alarms")
+
+        // With no clock picked, Android is asking the user to choose one, and that takes a person some time.
         // Android only tells us the next alarm. If ours is due first, that proves it was set.
-        repeat(10) {
+        repeat(if (clock == null) 100 else 20) {
             delay(300)
             when (alarmCheck(hour, minute)) {
-                true -> return Outcome.done("alarm set for $time")
+                true -> {
+                    nextAlarmApp?.takeIf { it in clocks }?.let { prefs.clockApp = it }
+                    return Outcome.done("alarm set for $time")
+                }
                 false -> Unit
                 null -> return Outcome.shown("asked the clock app for an alarm at $time; another alarm comes first, so tell the user to check it in the clock app")
             }
         }
-        return Outcome.failed("the clock app did not confirm the alarm for $time")
+        // Not seeing it is no proof that it failed, and trying again could set it twice.
+        return Outcome.shown("asked the clock app for an alarm at $time, but could not confirm it; tell the user to check it in the clock app")
     }
 
     /** True if the next alarm is ours, null if a different one comes sooner, false if there is none before ours. */
     private fun alarmCheck(hour: Int, minute: Int): Boolean? {
-        val next = context.getSystemService(AlarmManager::class.java).nextAlarmClock?.triggerTime ?: return false
+        val next = alarms.nextAlarmClock?.triggerTime ?: return false
         val ours = Calendar.getInstance().apply {
             set(Calendar.HOUR_OF_DAY, hour)
             set(Calendar.MINUTE, minute)
@@ -109,6 +128,10 @@ fun nextTextSize(now: Float, level: String, max: Float): Float = when (level) {
     "largest" -> max
     else -> 1f
 }
+
+/** The clock app to use, or null to let the user choose. Some phones come with one clock and people add another. */
+fun pickClock(clocks: List<String>, default: String?, nextAlarmApp: String?, lastUsed: String?): String? =
+    clocks.singleOrNull() ?: listOf(default, nextAlarmApp, lastUsed).firstOrNull { it in clocks }
 
 /** Position of the app the user means, or null if nothing really matches. Pairs are (label, package). */
 fun bestApp(name: String, apps: List<Pair<String, String>>): Int? {

@@ -53,7 +53,7 @@ class Assistant(
     private val speaker: Speaker,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val actions = PhoneActions(app)
+    private val actions = PhoneActions(app, app.prefs)
     private val whatsApp = WhatsAppSender(app, actions)
 
     private val _state = MutableStateFlow(AssistantState())
