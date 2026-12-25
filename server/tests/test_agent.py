@@ -8,7 +8,7 @@ import pytest
 from karya.agent import Agent
 from karya.sarvam import SarvamError
 from karya.tools import TOOLS
-from karya.voices import pick_voice
+from karya.voices import pick_voice, typed_language
 from tests.fakes import noul, ScriptedSarvam, prism, reply_check, text_msg, tool_call
 
 SEND = tool_call("send_whatsapp_photo", {"contact_name": "Rahul", "photo": "latest"})
@@ -134,7 +134,7 @@ def test_show_me_how_never_acts_for_the_user():
 
 
 def test_stop_refuses_and_gives_the_phone_nothing():
-    agent = make([tool_call("open_app", {"app_name": "PhonePe"}), text_msg("...")], [{"more": noul(0.0)}, prism("stop")])
+    agent = make([tool_call("open_app", {"app_name": "PhonePe"})], [{"more": noul(0.0)}, prism("stop")])
     r = agent.handle("PhonePe kholke 5000 bhej do", "hi-IN")
     assert r.mode == "stop" and r.action is None and r.confirm is None and agent.pending is None
 
@@ -211,9 +211,38 @@ def test_risky_action_needs_a_yes_even_if_it_is_not_a_send():
     assert r.confirm and r.action is None
 
 
-def test_own_screens_skip_prism():
-    r = make([tool_call("practice_upi", {})]).handle("UPI sikhna hai", "hi-IN")
+def test_practice_opens_for_someone_who_wants_to_learn():
+    r = make([tool_call("practice_upi", {})], [{"pays": noul(0.1)}]).handle("UPI sikhna hai", "hi-IN")
     assert r.action.tool == "practice_upi" and r.action.mode == "do"
+
+
+@pytest.mark.parametrize("answer, decisions", [
+    (tool_call("practice_upi", {}), [{"pays": noul(0.9)}]),
+    (text_msg("Which app shall I open, WhatsApp or GPay?"), [reply_check(asks=0.9, pays=0.9)]),
+    (tool_call("use_phone", {"goal": "Send 500 to Ravi", "app": "GPay"}), [prism("stop")]),
+])
+def test_a_payment_gets_the_same_refusal_whatever_the_model_did(answer, decisions):
+    agent = make([answer], decisions)
+    r = agent.handle("Send 500 rupees to Ravi", "en-IN")
+    assert r.reply.startswith("For your safety") and r.mode == "stop" and not r.asks
+    assert r.action is None and r.confirm is None and agent.pending is None
+    assert all("tool_calls" not in m for t in agent.turns for m in t)
+
+
+def test_a_reply_without_a_tool_is_also_in_the_users_language():
+    agent = make([text_msg("नमस्ते!"), text_msg("Hello!")])
+    assert agent.handle("hello there", "en-IN").reply == "Hello!"
+
+
+@pytest.mark.parametrize("language", ["ta-IN", "od-IN", "en-IN", "hi-IN"])
+def test_a_failure_is_told_in_the_users_language(language):
+    r = make([SarvamError("down", 503)]).handle("x", language)
+    assert typed_language(r.reply, "en-IN") == language
+
+
+def test_a_yes_in_another_language_goes_on_in_the_language_of_the_question():
+    agent, _ = asked_to_send()
+    assert agent.handle("yes", "en-IN").language == "hi-IN"
 
 
 @pytest.mark.parametrize(
@@ -229,6 +258,15 @@ def test_own_screens_skip_prism():
 def test_bad_tool_calls_never_reach_the_phone(call):
     r = make([call, text_msg("Ye nahi kar sakti.")]).handle("kuch karo", "hi-IN")
     assert r.action is None and r.confirm is None
+
+
+def test_the_other_spelling_of_a_name_goes_to_the_phone_but_not_into_the_question():
+    both = tool_call("send_whatsapp_photo", {"contact_name": "Rahul", "other_spelling": "राहुल", "photo": "latest"})
+    agent = make([both, text_msg("Bhej doon?")], [prism("do")])
+    assert agent.handle("Rahul ko photo bhejo", "hi-IN").confirm.args["other_spelling"] == "राहुल"
+    assert "other_spelling" not in str(agent.sarvam.chat_calls[-1][0][-1]["content"])
+    # Leaving it out is no reason to fail.
+    assert "other_spelling" not in asked_to_send()[1].confirm.args
 
 
 def test_never_calls_a_link_safe():

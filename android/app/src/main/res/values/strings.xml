@@ -48,6 +48,7 @@
     <string name="notice_busy">Too many requests. Wait a minute, then try again.</string>
     <string name="notice_server">Something went wrong on our side. Please try again.</string>
     <string name="notice_mic">The mic is in use by another app. Close it and try again.</string>
+    <string name="notice_silent">Your phone\'s volume is at zero, so you can\'t hear me. Turn it up with the button on the side.</string>
     <string name="notice_not_heard">I didn\'t hear anything. Tap the mic and speak again, or type.</string>
 
     <string name="setup_language">Choose your language</string>

@@ -1,7 +1,9 @@
 package app.karyaai
 
+import app.karyaai.phone.Found
 import app.karyaai.phone.Names
 import app.karyaai.phone.bestApp
+import app.karyaai.phone.bestMatches
 import app.karyaai.phone.nextTextSize
 import app.karyaai.phone.pickClock
 import app.karyaai.screen.Guard
@@ -124,6 +126,16 @@ class NamesTest {
         assertEquals(Names.Match.None, match("Rahul", "Rohit"))
         assertEquals(Names.Match.None, match("Rahul", ""))
         assertNotEquals(Names.Match.Exact, match("Ram", "Ramesh"))
+    }
+
+    @Test fun `the same contact is chosen whichever spelling was heard`() {
+        val sharma = Found("Rahul Sharma", "Rahul", Names.Match.Partial)
+        val office = Found("Rahul Office", "Rahul", Names.Match.Partial)
+        val hindi = Found("राहुल", "राहुल", Names.Match.Exact)
+        assertEquals(listOf(hindi), bestMatches(listOf(sharma, office, hindi)))
+        assertEquals(listOf(hindi), bestMatches(listOf(hindi, sharma, office)))
+        assertEquals(listOf(sharma, office), bestMatches(listOf(sharma, office, sharma)))
+        assertTrue(bestMatches(emptyList()).isEmpty())
     }
 }
 

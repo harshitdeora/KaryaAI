@@ -98,6 +98,10 @@ class Assistant(
     }
     private var question: Question? = null
 
+    init {
+        speaker.onSilent = { tellProblem(R.string.notice_silent) }
+    }
+
     // -- what the user can do ----------------------------------------------
 
     /** The one button: talk, finish talking, or stop whatever is happening. */
@@ -268,7 +272,7 @@ class Assistant(
         forgetQuestion()
         _state.update { AssistantState(heard = it.heard, notice = notice) }
         chat.endTask(Entry.Status.Unfinished)
-        tellProblem(notice, retry = unsent)
+        tellProblem(notice.text(), retry = unsent)
         if (!aloud) return
         // Someone who cannot read well needs to hear this too. The server may be what is missing,
         // so the phone's own voice says it.
@@ -276,13 +280,12 @@ class Assistant(
         job = scope.launch { speaker.phoneVoice(app.localized(language).getString(notice.text()), language.speech) }
     }
 
-    private fun tellProblem(notice: Notice, retry: String? = null) =
-        chat.problem(words().getString(notice.text()), prefs.language.value.speech, retry)
+    private fun tellProblem(text: Int, retry: String? = null) = chat.problem(words().getString(text), prefs.language.value.speech, retry)
 
     private fun notHeard() {
         if (recorder.dropped) return // They turned the mic off themselves.
         _state.update { it.copy(notice = Notice.NotHeard) }
-        tellProblem(Notice.NotHeard)
+        tellProblem(Notice.NotHeard.text())
     }
 
     private fun forgetQuestion() {
@@ -402,7 +405,9 @@ class Assistant(
         "send_whatsapp_photo" -> {
             val service = KaryaService.running.value
             val photo = waitingPhoto
-            if (service == null || photo == null) Outcome.failed("screen access is off") else whatsApp.send(service, photo, action.text("contact_name"))
+            if (service == null || photo == null) Outcome.failed("screen access is off") else {
+                whatsApp.send(service, photo, listOf(action.text("contact_name"), action.text("other_spelling")).filter { it.isNotBlank() }.distinct())
+            }
         }
         "find_photo" -> photoProblem(needsDescriptions = true) ?: run {
             app.navigator.open(app, Route.Photos)

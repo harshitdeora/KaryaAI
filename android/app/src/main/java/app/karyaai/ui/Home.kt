@@ -266,8 +266,11 @@ private fun Choice(text: String, onClick: () -> Unit) {
 
 @Composable
 private fun Photo(photo: Uri, height: Int) {
-    val image = rememberPhoto(photo, 900) ?: return
-    Image(image, null, Modifier.padding(top = 12.dp).fillMaxWidth().height(height.dp).clip(Round), contentScale = ContentScale.Crop)
+    val image = rememberPhoto(photo, 900)
+    // Takes up its room before it has loaded. Otherwise it would push the yes and no buttons off the screen.
+    Box(Modifier.padding(top = 12.dp).fillMaxWidth().height(height.dp).clip(Round).background(palette.surface)) {
+        if (image != null) Image(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+    }
 }
 
 /** Loads a photo at about the size needed. Null while loading, or if it is gone. */

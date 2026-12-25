@@ -13,21 +13,22 @@ Built for the Sarvam Year-End Hackathon.
 
 ## Status
 
-This is an early version. It now runs on a real phone (OnePlus, Android 16) with the real Sarvam models, but only
-**setting an alarm by voice** has been checked there from start to finish. The rest was tested on an emulator: tasks in
+This is an early version. It now runs on a real phone (OnePlus, Android 16) with the real Sarvam models, but only two
+things have been checked there from start to finish: **setting an alarm by voice**, and **finding out how much storage is
+free**, from typed text. The rest was tested on an emulator: tasks in
 other apps with the real models and typed text, and the other rows with a **pretend Sarvam** that returns fixed answers.
-The real WhatsApp has not been tried.
+The real WhatsApp has not been tried. Understanding speech was checked on the real models in 11 languages, with made voices.
 
 | Feature | On the emulator |
 |---|---|
 | Chat by typing, in the app or in the floating panel | Works, with the pretend Sarvam. Not yet tried on the real phone |
-| Do a task in another app, step by step | Works for simple tasks: dark mode, brightness, an SMS, a call, free storage, a YouTube search. Each step takes a few seconds. Not yet tried by voice or on the real phone |
+| Do a task in another app, step by step | Works for simple tasks: dark mode, brightness, an SMS, a call, free storage, a YouTube search. Each step takes a few seconds. On the real phone only the free storage question has been tried, in Settings. Not yet tried by voice |
 | Make text bigger or smaller | Works |
 | Set an alarm | Works, and checks that Android has it. Also checked on the real phone |
 | Teach a task step by step on screen | Works in Settings, but it sometimes looks in a wrong page first. Android hides some switches from us (see Limits) |
 | Check a message for fraud | Works, by sharing or pasting the message |
 | UPI practice with pretend money | Works |
-| Find a camera photo by describing it | Works |
+| Find a camera photo by describing it | Works. On the real models, the right photo came first in all 17 test searches that had one, sometimes with a wrong one after it |
 | Send a WhatsApp photo, after a yes | Works with a stand-in app, not tried with the real WhatsApp |
 
 ## How it works
@@ -178,6 +179,7 @@ Run that command again whenever you reconnect the cable.
 | Problem | What to do |
 |---|---|
 | "KaryaAI can't be reached" | Check that the server window is open, then run the command under **Next time** again |
+| KaryaAI answers, but you hear nothing | Turn up the volume with the button on the side of the phone |
 | "I didn't hear anything" every time | The server without a key can't hear speech. Type, or tap an example |
 | The **See the screen** switch is grey | Tap it once anyway. Go back to KaryaAI, tap **Open app info**, then the three dots at the top, then **Allow restricted settings** |
 | `adb devices` shows nothing | Try another cable or USB port, and check that USB debugging is on |
@@ -210,7 +212,8 @@ cd android
 - Google Play does not allow autonomous agents to use the accessibility API, so the app is installed directly.
 - Android 14 and later can hide sensitive switches, such as Wi-Fi and Airplane mode, from apps like ours. KaryaAI can
   lead you to that screen, but cannot mark the switch.
-- The app's own text is in Hindi and English. Speech is set up for 11 languages, still to be tested.
+- The app's own text is in Hindi and English. Speech works in 11 languages: Hindi, English, Bengali, Gujarati, Kannada,
+  Malayalam, Marathi, Odia, Punjabi, Tamil and Telugu. So far they were tested with made voices, not with people.
 
 ## Font
 

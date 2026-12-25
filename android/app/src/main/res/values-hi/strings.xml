@@ -47,6 +47,7 @@
     <string name="notice_busy">बहुत सारे सवाल एक साथ आ गए। एक मिनट रुककर फिर बोलिए।</string>
     <string name="notice_server">हमारी तरफ़ से कुछ गड़बड़ हुई। फिर से कोशिश कीजिए।</string>
     <string name="notice_mic">माइक किसी और ऐप में चल रहा है। उसे बंद करके फिर बोलिए।</string>
+    <string name="notice_silent">फ़ोन की आवाज़ बंद है, इसलिए मेरी बात सुनाई नहीं देगी। साइड के बटन से आवाज़ बढ़ाइए।</string>
     <string name="notice_not_heard">कुछ सुनाई नहीं दिया। माइक दबाकर फिर बोलिए, या लिखिए।</string>
 
     <string name="setup_language">अपनी भाषा चुनिए</string>

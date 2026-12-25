@@ -44,6 +44,7 @@ everything readable on the screen now. Read all of it, work out where you are, t
 - Only use item numbers that are on the screen now. The names on screen tell you what things do; do not assume.
 - Compare similar items before choosing. A volume slider or its icon is not the menu entry with the same name.
 - Names must match in full. Rahul Sharma is not Rahul Verma. If only someone else is listed, search or start a new chat.
+- A contact may be saved in the other script. If a search for Rahul finds nobody, search for राहुल before you say that they are not there, and the other way round.
 - If the item is not listed and the screen can scroll, scroll to look for it before you go elsewhere. \
 If you are in the wrong place, go back.
 - Look at what the last step changed. If it changed nothing, do not repeat it; try another way.
@@ -182,6 +183,16 @@ def next_move(
     for _ in range(MAX_TRIES):
         name, args = _propose(sarvam, messages, think)
         move, problem = _to_move(name, args, items, can_scroll, goal)
+        if move and not problem and _scrolls_in_circles(move, taken):
+            problem = (
+                "you have already been down and up this page, so there is nothing new on it. Answer from what you have seen, working it out if "
+                "needed (free = total - used), or look on another page"
+            )
+        if move and not problem and _searched_before(move, items, taken):
+            problem = (
+                "that is already in this box or was searched here before, and it did not help. If it is a person's name, type it in the other "
+                "script, since the contact may be saved that way: सीता for Sita, Sita for सीता. Otherwise look another way, for example start a new chat"
+            )
         if move and not problem:
             problem = _check(sarvam, move, goal, language, screen, taken, items, args)
         if move and problem == _DOUBTFUL:
@@ -303,6 +314,29 @@ def _to_move(name: str, args: dict[str, Any], items: dict[int, dict], can_scroll
     return None, "call one of the tools"
 
 
+def _scrolls_in_circles(move: Move, taken: list[str]) -> bool:
+    """Down to look and up again to an item is fine. Turning round a second time shows nothing new."""
+    if move.status not in {"scroll_down", "scroll_up"}:
+        return False
+    ways = [move.status.removeprefix("scroll_")]
+    for step in reversed(taken):
+        found = re.match(r"scrolled (down|up)", step)
+        if not found:
+            break
+        ways.append(found[1])
+    return sum(a != b for a, b in zip(ways, ways[1:])) >= 2
+
+
+def _searched_before(move: Move, items: dict[int, dict], taken: list[str]) -> bool:
+    """The model can go round in circles: search, find nobody, clear the box and search for the same again."""
+    if move.status != "type":
+        return False
+    label, _, inside = items[move.item]["label"].partition("\n")
+    if inside.strip() == move.text and not move.enter:
+        return True
+    return bool(_SEARCH.search(label)) and any(t.startswith(f"typed '{move.text}' into {label}") for t in taken)
+
+
 def _reworded(move: Move, said: str, taken: list[str]) -> bool:
     """Is a message about to be typed that the user did not say? Names and searches are short, so they are left alone."""
     text = _plain(move.text)
@@ -351,7 +385,10 @@ def _check(
         move.status, move.item, move.detail = "stop", None, "the next step is a payment, which the user must do themselves"
         return ""
     questions = {
-        "fits": {"type": "noul", "instructions": "Is this step a sensible way to move the user's task forward from this screen?"},
+        "fits": {"type": "noul", "instructions": (
+            "Is this step a sensible way to move the user's task forward from this screen? If the person or thing they named is not "
+            "listed, searching or starting a new chat or call to find them is sensible. A contact can be saved in another script, so after a search that found nobody, searching for the same name in the other script is sensible: राहुल after Rahul, Rahul after राहुल."
+        )},
         "commits": {
             "type": "noul",
             "instructions": (
@@ -371,7 +408,7 @@ def _check(
             ),
             "criteria": {
                 "true": "It picks one of several people, files, sounds or options that fit equally well, or types a name, number or text the user never gave",
-                "false": "The task or an answer settles it, only one item fits, or it only opens, searches, looks around or selects a box to type in",
+                "false": "The task or an answer settles it, only one item fits, or it only opens, searches, looks around or selects a box to type in. The same name in another script, राहुल for Rahul, is not made up",
             },
         },
         "other": {

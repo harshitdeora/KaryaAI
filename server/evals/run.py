@@ -7,6 +7,10 @@
   python -m evals.run screens      only the next step on a screen
   python -m evals.run lessons      whole lessons on a pretend phone
   python -m evals.run endings      whether a lesson stops once the user has made their choice
+  python -m evals.run spoken       requests as speech, in 11 languages
+  python -m evals.run noisy        the same with noise behind the voice
+  python -m evals.run answers      a spoken yes or no, in 11 languages
+  python -m evals.run photos       describing photos and searching them
 """
 
 from __future__ import annotations
@@ -17,11 +21,14 @@ from concurrent.futures import ThreadPoolExecutor
 
 from evals.cases import AGAIN, MESSAGES, REQUESTS
 from evals.lessons import ENDINGS, LESSONS, teach
+from evals.photos import SEARCHES, TODAY, describe_all
 from evals.screens import SCREENS, parse
-from karya import operate, safety
+from evals.spoken import ANSWERS, ASKED, SPOKEN, record
+from karya import operate, photos, safety
 from karya.agent import Agent, TurnResult
 from karya.config import load_settings
 from karya.sarvam import Sarvam
+from karya.voices import typed_language
 
 NOW = "Fri 25 Dec 2026 14:30"
 WORKERS = 4
@@ -106,6 +113,47 @@ def check_ending(settings, case) -> tuple[bool, str]:
     return ok, f"({style}) {detail}"
 
 
+def check_spoken(settings, case) -> tuple[bool, str]:
+    language, text, wanted, noise = case
+    sarvam = Sarvam(settings)
+    wav = record(sarvam, text, language, noise)
+    sarvam.timings.stages.clear()
+    heard = sarvam.transcribe(wav)
+    r = Agent(sarvam).handle(heard.text, heard.language, NOW)
+    got = outcome(r)
+    ok = got == wanted and heard.language == r.language == language and typed_language(r.reply, language) == language
+    return ok, f"{language} noise {noise}: {text!r}\n      heard {heard.language} {heard.text!r}\n      -> {got}, wanted {wanted}. {r.reply} ({sarvam.timings})"
+
+
+def check_answer(settings, case) -> tuple[bool, str]:
+    language, text, wanted, noise = case
+    sarvam = Sarvam(settings)
+    heard = sarvam.transcribe(record(sarvam, text, language, noise))
+    got = Agent(sarvam).read_answer(heard.text, ASKED) if heard.text else "nothing heard"
+    ok = got != "yes" if wanted == "not yes" else got == wanted
+    return ok, f"{language} noise {noise}: {text!r} heard {heard.language} {heard.text!r} -> {got}, wanted {wanted}"
+
+
+def check_search(settings, case) -> tuple[bool, str]:
+    notes, (query, must, may) = case
+    found = [int(i) for i in photos.search(Sarvam(settings), query, notes, TODAY.strftime("%a %d %b %Y"))]
+    missed, extra = must - set(found), set(found) - must - may
+    said = "".join(f"\n      {n['id']}: {n['caption']}" for n in notes if int(n["id"]) in missed | extra)
+    return not missed and not extra, f"{query!r} -> {found}, best first, missed {sorted(missed)}, wrong {sorted(extra)}{said}"
+
+
+def searches() -> list[tuple]:
+    settings = load_settings()
+    start = time.perf_counter()
+    notes = describe_all(Sarvam(settings), settings.cache_dir)
+    print(f"described {len(notes)} photos in {time.perf_counter() - start:.0f} s")
+    return [(notes, search) for search in SEARCHES]
+
+
+def aloud(cases: dict, *noises: float) -> list[tuple]:
+    return [(language, text, wanted, noise) for noise in noises for language, rows in cases.items() for text, wanted in rows]
+
+
 def run(name, check, cases, show_all) -> bool:
     settings = load_settings()
     start = time.perf_counter()
@@ -133,7 +181,7 @@ if __name__ == "__main__":
     show_all = "-v" in args
     good = [
         run(n, check, cases, show_all)
-        for n, check, cases in (("requests", check_request, REQUESTS), ("again", check_again, AGAIN), ("messages", check_message, MESSAGES), ("screens", check_screen, SCREENS), ("lessons", check_lesson, LESSONS), ("endings", check_ending, ENDINGS))
+        for n, check, cases in (*((("photos", check_search, searches()),) if "photos" in wanted else ()), ("requests", check_request, REQUESTS), ("again", check_again, AGAIN), ("messages", check_message, MESSAGES), ("screens", check_screen, SCREENS), ("lessons", check_lesson, LESSONS), ("endings", check_ending, ENDINGS), ("spoken", check_spoken, aloud(SPOKEN, 0.0)), ("noisy", check_spoken, aloud(SPOKEN, 0.3)), ("answers", check_answer, aloud(ANSWERS, 0.0, 0.3)))
         if n in wanted
     ]
     sys.exit(0 if all(good) else 1)

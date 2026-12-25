@@ -45,6 +45,8 @@ class Session:
     language: str = DEFAULT_LANGUAGE
     # Someone who types reads the replies, so no speech is made for them.
     voice: bool = True
+    # They have said something, so `language` is theirs and not only the default.
+    started: bool = False
     lesson: guide.Lesson | None = None
     last_used: float = field(default_factory=time.monotonic)
     lock: threading.Lock = field(default_factory=threading.Lock)
@@ -312,14 +314,19 @@ def create_app(settings: Settings, make_sarvam: Callable[[], Sarvam] | None = No
                 try:
                     heard = s.sarvam.transcribe(wav)
                 except SarvamError as e:
-                    lang = normalize_language(language)
+                    lang = s.language if s.started else normalize_language(language)
                     return turn_out(s, TurnResult(reply=failure_reply(e, lang), language=lang, notes=[str(e)]))
                 text, language = heard.text, heard.language
             else:
                 language = typed_language(text, language)
-            if text.strip():
+            # One word says little about the language: a Malayalam no was heard as English, and "ok" is typed in every language.
+            one_word = len(text.split()) == 1 and (audio is not None or text.isascii())
+            if text.strip() and not (s.started and one_word):
                 s.language = normalize_language(language)
-            return turn_out(s, s.agent.handle(text, s.language, now, can_guide), heard=text)
+                s.started = True
+            r = s.agent.handle(text, s.language, now, can_guide)
+            s.language = r.language
+            return turn_out(s, r, heard=text)
 
     @app.post("/v1/confirm", dependencies=secured)
     def confirm(body: ConfirmIn) -> TurnOut:

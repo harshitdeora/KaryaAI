@@ -158,3 +158,25 @@ def test_finished_only_when_the_screen_agrees():
     assert move([tool_call("finish", {"result": "sent"})], [{"finished": noul(0.9)}])[0].status == "done"
     assert move([tool_call("finish", {"result": "sent"})], [{"finished": noul(0.1)}])[0].status == "unsure"
     assert move([tool_call("finish", {"result": "sent"})], [SarvamError("down", 503)])[0].status == "unsure"
+
+
+@pytest.mark.parametrize("box, before, first, wanted", [
+    ("Search messages\nSita", [], "Sita", "सीता"),  # still in the box
+    ("Search messages\nempty", ["typed 'Sita' into Search messages"], "Sita", "सीता"),  # searched, then cleared
+    ("Message\nempty", ["typed 'Sita' into Message"], "Sita", "Sita"),  # a message box can lose its words, so typing again is right
+])
+def test_the_same_search_is_not_made_twice(box, before, first, wanted):
+    lines = [{"id": 0, "label": box, "kind": "field", "on": None}]
+    chats = [tool_call("type_text", {"item": 0, "text": first}), tool_call("type_text", {"item": 0, "text": "सीता"})]
+    m = operate.next_move(ScriptedSarvam(chats, [ok(), ok()]), "Call Sita", "hi-IN", "app", "Search", lines, before, [], (False, False))
+    assert m.text == wanted
+
+
+@pytest.mark.parametrize("before, goes_on", [
+    ([], True), (["scrolled down", "scrolled down"], True), (["scrolled down", "scrolled up"], False),
+    (["scrolled down", "scrolled up", "tapped Apps"], True),  # another page
+])
+def test_it_does_not_scroll_up_and_down_for_ever(before, goes_on):
+    chats = [tool_call("scroll", {"direction": "down"}), tool_call("give_up", {"reason": "not here"})]
+    m = operate.next_move(ScriptedSarvam(chats), "How much is free?", "en-IN", "app", "Storage", LINES, before, [], (True, True))
+    assert m.status == ("scroll_down" if goes_on else "stop")

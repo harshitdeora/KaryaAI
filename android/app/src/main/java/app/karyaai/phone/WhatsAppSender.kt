@@ -19,7 +19,8 @@ import kotlinx.coroutines.delay
  */
 class WhatsAppSender(private val context: Context, private val actions: PhoneActions) {
 
-    suspend fun send(service: KaryaService, photo: Uri, contact: String): Outcome {
+    /** [contact] is the name in every script it may be saved in, as the user said it first. */
+    suspend fun send(service: KaryaService, photo: Uri, contact: List<String>): Outcome {
         val app = PACKAGES.firstOrNull { context.packageManager.getLaunchIntentForPackage(it) != null }
             ?: return Outcome.failed("WhatsApp is not on this phone")
         val share = Intent(Intent.ACTION_SEND)
@@ -35,8 +36,8 @@ class WhatsAppSender(private val context: Context, private val actions: PhoneAct
 
         val person = when (val pick = pick(service, ::root, contact)) {
             is Pick.One -> pick
-            is Pick.Many -> return Outcome.failed("more than one contact matches $contact: ${pick.names.joinToString()}. Ask the user which one")
-            Pick.Nobody -> return Outcome.failed("no WhatsApp contact called $contact was found")
+            is Pick.Many -> return Outcome.failed("more than one contact matches ${contact.first()}: ${pick.names.joinToString()}. Ask the user which one")
+            Pick.Nobody -> return Outcome.failed("no WhatsApp contact called ${contact.first()} was found")
         }
         if (!person.row.press()) return Outcome.failed("could not choose ${person.name}")
         delay(700)
@@ -65,20 +66,32 @@ class WhatsAppSender(private val context: Context, private val actions: PhoneAct
         data object Nobody : Pick
     }
 
-    private suspend fun pick(service: KaryaService, root: () -> AccessibilityNodeInfo?, contact: String): Pick {
-        // Search first: the visible list may show one "Rahul" while others are further down.
-        val typed = root()?.let { openSearch(it, root) }?.let { type(it, contact) } == true
-        if (typed) service.settledScreen(quietMs = 700)
-        val rows = root()?.let { matches(it, contact) }.orEmpty()
-        val exact = rows.filter { it.second == Names.Match.Exact }
-        val best = exact.ifEmpty { rows }.distinctBy { it.first.words() }
-        return when {
-            best.isEmpty() -> Pick.Nobody
-            // Without a search we have not seen everyone, so only an exact name is good enough.
-            !typed && exact.isEmpty() -> Pick.Nobody
-            best.size == 1 -> best[0].first.let { Pick.One(it.words(), it) }
-            else -> Pick.Many(best.map { it.first.words() }.take(4))
+    /**
+     * WhatsApp's search only finds the letters as they were saved, so राहुल does not come up for Rahul. Look for every
+     * spelling before choosing: which one we heard first says nothing about which contact was meant.
+     */
+    private suspend fun pick(service: KaryaService, root: () -> AccessibilityNodeInfo?, contact: List<String>): Pick {
+        // The visible list may show one "Rahul" while others are further down, so search if possible.
+        suspend fun look(spelling: String): Boolean {
+            val typed = root()?.let { openSearch(it, root) }?.let { type(it, spelling) } == true
+            if (typed) service.settledScreen(quietMs = 700)
+            return typed
         }
+
+        val found = mutableListOf<Found>()
+        var searched = true
+        for (spelling in contact) {
+            searched = look(spelling) && searched
+            root()?.let { matches(it, spelling) }.orEmpty().mapTo(found) { (row, match) -> Found(row.words(), spelling, match) }
+        }
+        val best = bestMatches(found)
+        val one = best.singleOrNull() ?: return if (best.isEmpty()) Pick.Nobody else Pick.Many(best.map { it.name }.take(4))
+        // Without a search we have not seen everyone, so only an exact name is good enough.
+        if (!searched && one.match != Names.Match.Exact) return Pick.Nobody
+        // The list now shows the last search. Go back to the one that found them.
+        if (one.spelling != contact.last()) look(one.spelling)
+        val row = root()?.let { matches(it, one.spelling) }.orEmpty().firstOrNull { it.first.words() == one.name }?.first
+        return if (row == null) Pick.Nobody else Pick.One(one.name, row)
     }
 
     private suspend fun openSearch(screen: AccessibilityNodeInfo, root: () -> AccessibilityNodeInfo?): AccessibilityNodeInfo? {
@@ -154,3 +167,9 @@ private fun AccessibilityNodeInfo.findAll(test: (AccessibilityNodeInfo) -> Boole
     }
     walk(this@findAll)
 }
+
+/** A contact that came up, and the spelling that found it. */
+data class Found(val name: String, val spelling: String, val match: Names.Match)
+
+/** The contacts that could be meant, each once. Someone saved as exactly that name comes before "Rahul Office". */
+fun bestMatches(found: List<Found>): List<Found> = found.filter { it.match == Names.Match.Exact }.ifEmpty { found }.distinctBy { it.name }

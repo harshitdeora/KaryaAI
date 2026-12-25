@@ -18,6 +18,8 @@ class Tool:
     properties: dict[str, dict[str, Any]]
     # What to teach when the user wants to learn this instead: (goal, app to open first).
     lesson: Callable[[dict[str, Any]], tuple[str, str]] | None = None
+    # Details we ask the model for, but can do without. If one is missing, the task goes on.
+    optional: frozenset[str] = frozenset()
     # Sends, shares or deletes something: needs a clear yes before doing it.
     needs_yes: bool = False
     # Only opens one of our own screens, so there is nothing for Prism to judge.
@@ -53,6 +55,8 @@ class Tool:
                     raise ValueError(f"{key} is out of range")
             else:
                 value = str(value).strip() if value is not None else ""
+                if key in self.optional and (not value or len(value) > 300):
+                    continue
                 if not value or len(value) > 300:
                     raise ValueError(f"{key} is missing or too long")
                 if "enum" in spec and value not in spec["enum"]:
@@ -97,17 +101,24 @@ TOOLS: dict[str, Tool] = {
         ),
         Tool(
             name="send_whatsapp_photo",
-            description="Send one photo from this phone to a WhatsApp contact. It finds the photo itself, from a description.",
+            description="Send one photo from this phone to a WhatsApp contact. It finds the photo itself, from a description or a date. Use it whenever they name someone to send a photo to.",
             properties={
                 "contact_name": _text("Who to send it to, exactly as the user said it."),
-                "photo": _text("'latest' for the newest photo, else a short English description of the photo."),
+                "other_spelling": _text(
+                    "The same name in the other script, because the contact may be saved that way. Never the same as contact_name. "
+                    "If contact_name is in an Indian script, write it in English letters: Rahul for राहुल, Ravi for ரவி. "
+                    "If it is in English letters, write it in the script of the message's language code: Ravi is ਰਵੀ for pa-IN, ரவி for ta-IN, "
+                    "and रवि for hi-IN and en-IN."
+                ),
+                "photo": _text("'latest' for the newest photo, else a short English description of the photo, with any date the user gave, e.g. photo from yesterday."),
             },
             lesson=lambda a: (f"Send a photo to {a['contact_name']} on WhatsApp", "WhatsApp"),
+            optional=frozenset({"other_spelling"}),
             needs_yes=True,
         ),
         Tool(
             name="find_photo",
-            description="Find photos on this phone from a description and show them. To send one to someone, use send_whatsapp_photo instead.",
+            description="Find photos on this phone from a description, only to show them to the user. If they named someone to send it to, this is the wrong tool: use send_whatsapp_photo.",
             properties={"description": _text("What is in the photo, in English, with any date the user gave.")},
             lesson=lambda a: (f"Find a photo of {a['description']} using search", "Photos"),
         ),

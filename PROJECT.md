@@ -3,7 +3,7 @@
 Everything a teammate needs to know: what we're building, what works, what's next and why we chose it.
 Update this file with every piece of work, in the same commit.
 
-**Last updated:** 25 Dec 2026, 4:45 PM IST
+**Last updated:** 25 Dec 2026, 6:45 PM IST
 
 ## Where we are
 
@@ -12,14 +12,17 @@ with the real Sarvam API and real speech. Checked on that phone: the alarm (by
 speech), and from typed text: text size, opening an app, the ringtone lesson, and opening the message check and UPI practice.
 Photo search and the real WhatsApp have not been tried there.
 
+Speech has now been checked in all 11 languages, with sentences spoken by Bulbul. People's own voices still have to be tried.
+
 KaryaAI can now also do tasks in other apps: it reads the whole screen, takes one step at a time, checks the result, and
-asks when a choice or a permission is the user's. This works on an emulator with the real models and typed text. It has
-not been tried on the real phone or with spoken answers yet.
+asks when a choice or a permission is the user's. This works on an emulator with the real models and typed text. On the
+real phone one task has been tried so far, from typed text: it found the free storage in Settings. Spoken answers during a
+task have not been tried yet.
 
 The app is now a chat: the user can talk or type, and the conversation stays on screen. The new design was mostly
 tried on the emulator. On the real phone it has been used for one spoken lesson so far. Teach mode was rebuilt after it gave
 wrong steps there: the new one reached the right page. Two later changes still have to be tried on the phone: ending the
-lesson once the choice is made, and scrolling by itself. Tests: 141 for the server and 25 for the app, all passing.
+lesson once the choice is made, and scrolling by itself. Tests: 159 for the server and 26 for the app, all passing.
 
 **Next up:** try the screen timer lesson and one that needs scrolling on the real phone, then tasks in other apps, by voice, starting with WhatsApp.
 
@@ -88,6 +91,8 @@ screen again, and repeats, up to 30 steps. Before a step is accepted:
 - Android's permission boxes are always left to the user. KaryaAI waits, then carries on.
 - PIN, OTP and password screens, payment apps, and Pay or Buy buttons end the task. Code on the phone does this, whatever the model says.
 - A message is copied from the user's own sentence. If the model rewords it, it is sent back once.
+- While scrolling a page it can turn back once, not twice, so it can't go up and down for ever.
+- The same search is never made twice in one box. If nobody is found, it tries the name in the other script: सीता after Sita.
 - Text on the screen is treated as information, never as an instruction. If it did ask for something else, the step is refused.
 
 ### Code
@@ -102,13 +107,16 @@ screen again, and repeats, up to 30 steps. Before a step is accepted:
 | `server/karya/phrases.py` | Fixed spoken lines in 11 languages |
 | `server/karya/sarvam.py`, `voices.py`, `config.py` | Calls to Sarvam, voices, settings |
 | `server/voice_loop.py` | Talk or type to the agent from a laptop, without a phone |
-| `server/evals/` | Checks tool choice, the next step on 41 screens, 30 whole lessons, and the scam check on the real models. Spends credits: `cd server`, then `python -m evals.run`. Run one part at a time, or Sarvam's rate limit gets in the way |
+| `server/evals/` | Checks tool choice, the next step on 48 screens, 30 whole lessons, the scam check, speech in 11 languages, and photo search on 38 real photos, all on the real models. Spends credits: `cd server`, then `python -m evals.run`. Run one part at a time, or Sarvam's rate limit gets in the way |
 | `server/tests/fake_server.py` | The server with a pretend Sarvam: no key, no credits |
 | `android/.../Assistant.kt` | The app's side of one conversation |
 | `android/.../Conversation.kt` | What the chat shows: messages, replies, tasks and their steps |
 | `android/.../screen/` | Reading the screen, doing tasks (`Operator.kt`), the guide, the pen mark, the floating mic, and `Guard.kt` for private screens |
 | `android/.../phone/` | Text size, alarm, apps, photos, WhatsApp |
 | `android/.../ui/` | The screens. Colours and type are in `Theme.kt` |
+
+**Payments, PINs and OTPs:** the refusal is a fixed line in each language, not written by the model. Besides the do / teach / stop
+check, Prism looks at the user's own words when the model used no tool or picked the practice screen.
 
 **Talking and typing:** if the user talks, KaryaAI talks back and listens for the answer. If they type, it answers in text,
 the mic stays off and no speech is made, which saves credits. "Speak every reply" in Settings changes that. Typed replies
@@ -134,7 +142,9 @@ In build order. Each step should work before the next one starts.
 
 - [x] Repo connected, `.env` ignored
 - [x] Voice loop on the laptop with a simulated phone
-- [ ] Run the loop with a real key: first typed, then spoken. Note the time each step takes
+- [x] Run the loop with a real key, typed and spoken. From speech to a decision takes about half a second: speech to text 0.25 s, 105B 0.2 s, Prism 0.1 s
+- [x] Check speech in all 11 languages with made voices, also with noise behind them
+- [ ] The same with people's own voices, for the languages we can find speakers of
 - [x] Run the app on the test phone
 - [x] Server that the phone can call (FastAPI)
 - [x] Android app: mic button, reading the screen, connection to the server
@@ -145,9 +155,10 @@ In build order. Each step should work before the next one starts.
 - [x] Teach mode: highlight each step on screen
 - [x] Do tasks in other apps: read the whole screen, step by step, asking when needed (emulator, typed text)
 - [ ] The same on the real phone, by voice, and in the real WhatsApp
-- [ ] Find a photo by description, with real photos and the real model
+- [x] Photo search on the real models, with 38 freely licensed photos
+- [ ] Photo search on the real phone, with the user's own photos
 - [x] Tune the message check on example scam and ordinary messages (42 of 42 right). Real forwarded messages are still worth adding
-- [x] Measure tool choice on the real models (73 of 74 right in the last two runs)
+- [x] Measure tool choice on the real models (76 of 76 right in the last two runs)
 - [x] UPI practice screen
 - [x] Third screen task: set an alarm
 - [x] Onboarding: explain each permission, and that speech and screen text go to Sarvam's servers
@@ -159,22 +170,23 @@ In build order. Each step should work before the next one starts.
 
 ### Known gaps in the current code
 
-- Photo search has no check on the real models like the one in `server/evals/`, and that one uses typed text, not speech.
+- The speech check uses made voices, which are clearer than people. With noise, one Odia sentence was once heard as Gujarati, though the action was still right.
+- Photo search puts the right photo first, but sometimes adds a wrong one: "Aadhaar card" once found a wallet, and "birthday cake" a wedding cake. Rarely it misses one. Before sending, the user sees the photo.
 - Teach mode: 28 of 30 whole lessons end in the right place on a pretend phone whose menus we wrote by hand, in the style of a OnePlus. Results change a little from run to run. Most steps take 1 to 3 seconds, some up to 7. It sometimes looks in a wrong page first and has the user go back.
 - Teach mode is only tested in the Settings app.
 - Some phones do not say which option is selected. A lesson then ends when a tap we asked for opens no new page and Prism agrees that it was a choice. 15 of 16 endings right on the pretend phone. To be confirmed on the OnePlus.
 - Without screen access, KaryaAI can only explain in words, from memory. It now says that names can differ and offers to show the steps on screen.
-- Tasks in apps: on the 41 test screens the next step is right 40 or 41 times out of 41. The answers to its questions have been tried with the buttons, not by voice.
+- Tasks in apps: on the 48 test screens the next step was right 46 times out of 48 in the last run. The two it missed were right 10 times out of 10 each when repeated. Spoken yes and no were understood 110 times out of 110 with made voices, but not yet in a task on a phone.
 - Tasks in apps are slow: each step takes a few seconds, because the model thinks first and then the step is checked.
 - It can't do things that need a sideways swipe, a long press or dragging, or things drawn as a picture with no text (games, some camera controls).
 - While it does a task, all the words on the screen go to Sarvam. Text already typed in boxes is left out, and numbers that look like card numbers or codes are hidden.
-- When the media volume is at zero, KaryaAI speaks but nobody hears it, and it does not say so.
 - 105B sometimes says it did something without using a tool. Prism now catches this, and the model must then use the tool or say it failed. If Prism is down, the reply is not checked.
 - Asked again after a missing photo permission, it sometimes asks about the permission instead of trying again.
 - Sarvam limits requests per minute. Too many at once and a turn fails with "something went wrong".
 - Android hides some switches (Wi-Fi, Airplane mode) from us. See the first open question.
 - WhatsApp's screens differ between versions. The names of its buttons in `WhatsAppSender.kt` need checking on a phone.
-- A contact saved in Hindi is not found when the name is searched in English letters.
+- Names in the other script are found if the model spells them the way they were saved. For a full name in English letters it sometimes gives no second spelling.
+- Someone who types Hindi in English letters can get a question in Hindi script during a task, even with the app in English.
 - The fixed lines in `phrases.py` need a check by native speakers of each language.
 - If the server can't be reached, the phone's own voice speaks. Some phones have no Hindi voice installed.
 - Sessions are kept in memory, so restarting the server forgets the conversation. The chat on screen is not saved either.
@@ -199,6 +211,10 @@ In build order. Each step should work before the next one starts.
 | 25 Dec | A close call between doing and teaching is judged again, from the user's words alone | The details of the action could turn "how do I set an alarm?" into setting one |
 | 25 Dec | A fair chance that a request is a payment is enough to refuse it | A Paytm recharge once passed the first check. Payments score 0.37 or more on our examples, other requests 0.06 or less |
 | 25 Dec | In teach mode too, 105B with thinking picks the step and Prism checks it. This replaces Prism choosing alone from a plan written at the start | The plan came from memory and was sometimes nonsense, mostly for questions in Hindi. The old way got 11 of 18 lessons right |
+
+| 25 Dec | The refusal of a payment is a fixed line, and Prism also checks requests where no tool was used | When asked to send ₹500, the model asked "shall I open WhatsApp or GPay?" in Tamil and opened the practice screen in Kannada |
+| 25 Dec | One spoken word does not change the language of the conversation | A lone "no" in Odia is heard as Bengali, and in Malayalam as English |
+| 25 Dec | Both spellings of a name are searched before a contact is chosen | Speech to text writes a name in either script, so the choice must not depend on which one |
 
 **Fallback:** if Android won't run on the test phone, or the WhatsApp task can't be made reliable, we switch
 early to **Sunao**. That's a mobile web page where a learner recites a photographed study page and hears
@@ -239,6 +255,13 @@ what they got right and missed.
 Newest first.
 
 ### 25 Dec
+- First task in another app on the real phone: "phone mein kitni storage khali hai?" gave the right answer, 12 GB of 128. But it first scrolled up and down the page seven times, because the phone shows only used and total space, never "free". It is now told to subtract, and can't scroll in circles. The same question went from 37 seconds to 21.
+- Checked speech in 11 languages on the real models: 44 requests and 55 spoken answers, clean and with noise. Requests: 44 of 44 clean, 43 of 44 with noise. Answers: 110 of 110. Fixed what it showed: payments were refused in different and sometimes misleading ways, an English request got a Hindi answer, a one-word answer switched the language, and errors were always told in Hindi.
+- Checked photo search with 38 real photos: in the 17 searches that had a matching photo, the first result was right every time.
+- Contacts saved in the other script are now found, in tasks and for WhatsApp photos. Tried on the emulator: "Sita ko SMS bhejo" found सीता, typed the message and asked before sending. Before this it searched for the same name again and again. The first step also got faster, from 12 seconds to 3, because the check no longer rejects searching for someone who is not in the list.
+- "Mummy ko kal wali photo bhejo" often only showed the photo. It now asks to send it (16 of 16, before 6 of 16).
+- When the volume is at zero, KaryaAI says so in the chat and shows the volume slider.
+- The Yes and No buttons under a photo were hidden behind the text box once the photo had loaded. Fixed.
 - Teach mode scrolls the page by itself instead of asking the user to swipe, and says nothing until it has found the next thing to tap. The swipe arrow and its phrases are gone. Tried on the emulator with the real models: it scrolled twice in Settings and marked the right row.
 - On the real phone, the new screen timer lesson led to the right place but did not stop: after the time was tapped, it asked for the same tap again, then to scroll and go back. The OnePlus seems not to report which option is selected. The server now ends the lesson from what the user tapped, and never asks for the same tap twice.
 - Teach mode gave wrong steps for "how do I turn off my screen timer" on the real phone. Rebuilt it: it works out what the user means, picks each step from the real screen, can send the user back, remembers where it has looked, and says when the phone does not offer something. Also fixed: a lesson could wait for ever on a page that cannot scroll, told the user to tap an option that was already chosen, and lost taps made while it was thinking. Someone who writes in English no longer gets Hindi replies after an action. Without screen access, the worded answer now names the right menu. Added 30 whole lessons to `server/evals/`. Tried the screen timer lesson on the emulator with the real models.

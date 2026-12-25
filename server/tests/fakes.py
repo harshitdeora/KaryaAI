@@ -37,8 +37,8 @@ def prism(mode=None, risky=0.0, yes=None, new_request=0.0):
     return answers
 
 
-def reply_check(claims=0.0, asks=0.0):
-    return {"claims_done": noul(claims), "asks": noul(asks)}
+def reply_check(claims=0.0, asks=0.0, pays=0.0):
+    return {"claims_done": noul(claims), "asks": noul(asks), "pays": noul(pays)}
 
 
 def silence(seconds=0.6, rate=16_000) -> bytes:
@@ -72,7 +72,7 @@ class ScriptedSarvam:
 
     def decide(self, state, questions):
         self.decide_calls.append((state, questions))
-        if not self.decisions and set(questions) == {"claims_done", "asks"}:
+        if not self.decisions and set(questions) == {"claims_done", "asks", "pays"}:
             return reply_check()  # most tests are not about this check
         return self._next(self.decisions)
 
@@ -162,7 +162,7 @@ class KeywordSarvam(ScriptedSarvam):
                 hit = bool(words & {"blocked", "otp", "lottery", "prize", "urgent", "arrest", "winner"})
                 if "looking for" in q["instructions"]:
                     hit = str(state["looking_for"]).lower() in q["instructions"].lower()
-                answers[key] = noul(0.95 if hit and key not in {"done", "risky", "new_request", "claims_done", "asks"} else 0.05)
+                answers[key] = noul(0.95 if hit and key not in {"done", "risky", "new_request", "claims_done", "asks", "pays"} else 0.05)
         return answers
 
     @staticmethod

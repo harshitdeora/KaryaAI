@@ -2,6 +2,7 @@ package app.karyaai.voice
 
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioManager
 import android.media.MediaPlayer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
@@ -21,6 +22,24 @@ class Speaker(private val context: Context, private val api: KaryaApi) {
         .setUsage(AudioAttributes.USAGE_ASSISTANT)
         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
         .build()
+    private val sound = context.getSystemService(AudioManager::class.java)
+    private var toldSilent = false
+
+    /** Called when we are about to speak and nobody would hear it, once each time the volume is found at zero. */
+    var onSilent: () -> Unit = {}
+
+    /** Also shows Android's own volume slider. How loud the phone is stays the user's choice. */
+    private fun checkVolume() {
+        val silent = sound.getStreamVolume(attributes.volumeControlStream) == 0
+        if (silent && !toldSilent) {
+            // Media is at zero too, so this lowers nothing. Android 16 does not show the slider for ADJUST_SAME.
+            if (sound.getStreamVolume(AudioManager.STREAM_MUSIC) == 0) {
+                sound.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
+            }
+            onSilent()
+        }
+        toldSilent = silent
+    }
 
     /**
      * Play a clip the server is making. If it cannot be fetched, the phone's own voice reads the text,
@@ -28,6 +47,7 @@ class Speaker(private val context: Context, private val api: KaryaApi) {
      */
     suspend fun play(clip: String?, text: String, language: String) {
         if (text.isBlank()) return
+        checkVolume()
         val audio = try {
             clip?.let { api.speech(it) }
         } catch (e: IOException) {

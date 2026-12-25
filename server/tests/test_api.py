@@ -94,6 +94,17 @@ def test_typed_replies_follow_the_script(api, text, app, reply):
     assert say(api, text, language=app)["language"] == reply
 
 
+def test_one_word_does_not_change_the_language(api, monkeypatch):
+    def speak(text, language):
+        monkeypatch.setattr(KeywordSarvam, "transcribe", lambda self, wav, lang=None: SimpleNamespace(text=text, language=language))
+        return api.post("/v1/turn", data={"session": SID}, files={"audio": ("s.wav", silence(), "audio/wav")}).json()["language"]
+
+    assert speak("വേണ്ട.", "ml-IN") == "ml-IN"  # nothing to go by yet, so take what was heard
+    assert speak("Venda", "en-IN") == "ml-IN"
+    assert say(api, "ok")["language"] == "ml-IN"
+    assert speak("open the camera", "en-IN") == "en-IN"
+
+
 def test_check(api):
     r = api.post("/v1/check", json={"session": SID, "text": "Account blocked! Share OTP"}).json()
     assert r["verdict"] == "danger"
