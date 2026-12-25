@@ -1,0 +1,230 @@
+package app.karyaai.screen
+
+import android.graphics.Rect
+import android.view.accessibility.AccessibilityNodeInfo
+import app.karyaai.net.ScreenElement
+import kotlin.math.roundToInt
+
+/** One thing on the screen that the user can tap, slide or type in. */
+class Item(
+    val node: AccessibilityNodeInfo,
+    val id: Int,
+    val label: String,
+    val kind: String,
+    val on: Boolean?,
+    /** Everything written on it, for do mode. */
+    val fullLabel: String = label,
+    /** Where a slider is, or what is typed in a text box. The typed words never leave the phone, unless KaryaAI typed them. */
+    val words: String = "",
+    /** One of a list where only one can be on, such as 30 seconds or 1 minute. */
+    val isOption: Boolean = false,
+) {
+    val name: String get() = label.lineSequence().first().take(100)
+    val bounds: Rect get() = Rect().also(node::getBoundsInScreen)
+    fun forServer() = ScreenElement(id, label.take(120), if (isOption) "option" else kind, on.takeIf { kind == "switch" })
+}
+
+/** One readable thing in reading order: plain text, or something to act on. */
+class Part(val text: String, val item: Item? = null)
+
+class Screen(
+    val packageName: String,
+    val title: String,
+    val items: List<Item>,
+    val isPrivate: Boolean,
+    val parts: List<Part> = emptyList(),
+    val asksPermission: Boolean = false,
+    private val scrollers: List<AccessibilityNodeInfo> = emptyList(),
+) {
+    val fullLabels: List<String> get() = parts.map { it.text }
+    val canScrollDown get() = scroller(down = true) != null
+    val canScrollUp get() = scroller(down = false) != null
+
+    /**
+     * Whether scrolling down would show more. Some pages say they can scroll although everything fits,
+     * which shows as an empty space under the last thing on the page.
+     */
+    val moreBelow: Boolean
+        get() {
+            val list = scroller(down = true)?.first ?: return false
+            val frame = Rect().also(list::getBoundsInScreen)
+            val end = lowestEdge(list, 0) ?: return true
+            return frame.bottom - end < frame.height() / 10
+        }
+
+    private fun lowestEdge(node: AccessibilityNodeInfo, depth: Int): Int? {
+        if (!node.isVisibleToUser || depth > 25) return null
+        if (node.childCount == 0) return if (depth == 0) null else Rect().also(node::getBoundsInScreen).bottom
+        return (0 until node.childCount).mapNotNull { i -> node.getChild(i)?.let { lowestEdge(it, depth + 1) } }.maxOrNull()
+    }
+
+    /** Like [signature], but over every word on the screen. */
+    val fullSignature: Int = parts.map { Triple(it.text, it.item?.on, it.item?.words) }.hashCode() * 31 + (packageName + title).hashCode()
+
+    /** The biggest list that can still move that way, and the action that moves it. */
+    fun scroller(down: Boolean): Pair<AccessibilityNodeInfo, Int>? {
+        val ways = with(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD) {
+            if (down) listOf(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_DOWN.id, id)
+            else listOf(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_UP.id, AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD.id)
+        }
+        return scrollers.mapNotNull { node -> ways.firstOrNull { way -> node.actionList.any { it.id == way } }?.let { node to it } }
+            .maxByOrNull { (node, _) -> Rect().also(node::getBoundsInScreen).run { width() * height() } }
+    }
+
+    val labels: List<String> get() = items.map { it.label }
+
+    /** Changes when the screen shows something different, but not when it only redraws. */
+    val signature: Int = items.map { Triple(it.label, it.kind, it.on.takeIf { _ -> it.kind == "switch" }) }.hashCode() * 31 + packageName.hashCode()
+}
+
+/** Is this still the same screen, perhaps scrolled or with some text updated? Then most of its items are still there. */
+internal fun mostlySame(before: List<String>, now: List<String>): Boolean {
+    val old = before.toSet()
+    val new = now.toSet()
+    return old.intersect(new).size * 2 >= minOf(old.size, new.size).coerceAtLeast(1)
+}
+
+/** Turns Android's tree of views into a short list of things a person could act on. */
+object ScreenReader {
+    private const val MAX_NODES = 1500
+
+    fun read(root: AccessibilityNodeInfo, title: String): Screen {
+        val packageName = root.packageName?.toString().orEmpty()
+        val facts = mutableListOf<Guard.Facts>()
+        val items = mutableListOf<Item>()
+        val parts = mutableListOf<Part>()
+        val scrollers = mutableListOf<AccessibilityNodeInfo>()
+        var asksPermission = packageName.endsWith(".packageinstaller")
+        var seen = 0
+
+        fun walk(node: AccessibilityNodeInfo, insideItem: Boolean) {
+            if (seen++ > MAX_NODES) return
+            if (!node.isVisibleToUser) {
+                // Some apps call the frame around a text box invisible while the box itself is on the screen.
+                for (i in 0 until node.childCount) node.getChild(i)?.let { walk(it, insideItem) }
+                return
+            }
+            if (node.viewIdResourceName?.substringAfter('/')?.startsWith("permission_allow") == true) asksPermission = true
+            if (node.isScrollable && !isSlider(node) && !movesSideways(node)) scrollers += node
+            if (node.isEditable || node.isPassword) {
+                facts += Guard.Facts(
+                    listOfNotNull(node.hintText, node.contentDescription, node.viewIdResourceName?.substringAfter('/')?.replace('_', ' '))
+                        .joinToString(" "),
+                    node.isPassword, node.isEditable,
+                )
+            }
+            // A row that opens something, with a switch inside it, is two separate things to tap.
+            val usable = node.isEnabled && (node.isClickable || node.isEditable || isSlider(node) || (node.isCheckable && !insideItem))
+            if (usable) {
+                // Android writes "Wi-Fi" with a special hyphen. Use the plain one.
+                val label = label(node).replace('\u2011', '-').replace('\u00a0', ' ')
+                if (label.isNotBlank() && !Rect().also(node::getBoundsInScreen).isEmpty) {
+                    // In Settings the row takes the tap, but the switch inside it knows whether it is on.
+                    val switch = if (node.isCheckable) node else innerSwitch(node)
+                    val item = Item(
+                        node, items.size, label, if (switch != null) "switch" else kind(node), switch?.let(::checked) ?: selected(node),
+                        fullLabel = if (node.isEditable) label else allWords(node).ifEmpty { label },
+                        words = when {
+                            isSlider(node) -> "at ${position(node)}%"
+                            node.isEditable && !node.isShowingHintText -> node.text?.toString().orEmpty()
+                            else -> ""
+                        },
+                        isOption = switch?.className?.let { "Radio" in it || "CheckedTextView" in it } == true,
+                    )
+                    items += item
+                    parts += Part(item.fullLabel, item)
+                }
+            } else if (!insideItem) {
+                // Words that are not on a button: headings, messages, values.
+                (node.text ?: node.contentDescription)?.toString()?.let(::plain)?.takeIf { it.isNotEmpty() }?.let { parts += Part(it) }
+            }
+            for (i in 0 until node.childCount) node.getChild(i)?.let { walk(it, insideItem || usable) }
+        }
+        walk(root, false)
+
+        val isPrivate = Guard.isPrivate(packageName, facts) || Guard.isSecretKeypad(parts.map { it.text } + title)
+        if (isPrivate) return Screen(packageName, title, emptyList(), true)
+        return Screen(packageName, title, items, false, parts, asksPermission, scrollers)
+    }
+
+    private fun plain(text: String) = text.replace('\u2011', '-').replace('\u00a0', ' ').trim()
+
+    /** Rows of tabs, pictures and pages that move left and right. */
+    private fun movesSideways(node: AccessibilityNodeInfo): Boolean {
+        val name = node.className?.toString().orEmpty()
+        val grid = node.collectionInfo
+        return "Pager" in name || "Horizontal" in name || (grid != null && grid.rowCount == 1 && grid.columnCount > 1)
+    }
+
+    /** Which tab is open. Other things that are "selected" are mostly noise. */
+    private fun selected(node: AccessibilityNodeInfo): Boolean? = if (node.isSelected) true else null
+
+    /** Everything written on an item, without the buttons inside it, which are listed by themselves. */
+    private fun allWords(item: AccessibilityNodeInfo): String {
+        val words = LinkedHashSet<String>()
+        fun gather(n: AccessibilityNodeInfo, depth: Int) {
+            if (words.size >= 12 || depth > 10 || !n.isVisibleToUser || n.isPassword || n.isEditable) return
+            if (depth > 0 && n.isClickable && n.isEnabled) return
+            for (own in listOf(n.contentDescription, n.text)) own?.toString()?.let(::plain)?.takeIf { it.isNotEmpty() }?.let { words += it }
+            for (i in 0 until n.childCount) n.getChild(i)?.let { gather(it, depth + 1) }
+        }
+        gather(item, 0)
+        return words.joinToString("\n")
+    }
+
+    fun position(slider: AccessibilityNodeInfo): Int {
+        val range = slider.rangeInfo ?: return 0
+        val length = range.max - range.min
+        return if (length <= 0) 0 else ((range.current - range.min) * 100 / length).roundToInt()
+    }
+
+    private fun isSlider(node: AccessibilityNodeInfo) =
+        node.rangeInfo != null && node.className?.contains("SeekBar", ignoreCase = true) == true
+
+    /** The mute button beside a volume slider. It can have the same name as a menu item, e.g. "Ringtone". */
+    private fun isSliderIcon(node: AccessibilityNodeInfo): Boolean {
+        if (!node.text.isNullOrBlank() || node.className?.contains("Image") != true) return false
+        val row = node.parent ?: return false
+        val icon = Rect().also(node::getBoundsInScreen)
+        return (0 until row.childCount).mapNotNull(row::getChild).any {
+            isSlider(it) && Rect().also(it::getBoundsInScreen).centerY() in icon.top..icon.bottom
+        }
+    }
+
+    private fun innerSwitch(row: AccessibilityNodeInfo, depth: Int = 0): AccessibilityNodeInfo? {
+        if (depth > 4) return null
+        for (i in 0 until row.childCount) {
+            val child = row.getChild(i) ?: continue
+            if (child.isCheckable && !child.isClickable) return child
+            if (!child.isClickable) innerSwitch(child, depth + 1)?.let { return it }
+        }
+        return null
+    }
+
+    private fun kind(node: AccessibilityNodeInfo): String = when {
+        node.isEditable -> "field"
+        isSlider(node) -> "slider"
+        node.className?.contains("Tab") == true -> "tab"
+        node.className?.contains("Button") == true -> "button"
+        isSliderIcon(node) -> "slider icon"
+        else -> "item"
+    }
+
+    /** What a person would call this: its own words, else the words inside it. Never what someone typed. */
+    private fun label(node: AccessibilityNodeInfo): String {
+        if (node.isEditable) return (node.hintText ?: node.contentDescription ?: "Text box").toString()
+        val own = node.contentDescription?.toString() ?: node.text?.toString()
+        if (!own.isNullOrBlank()) return own.trim()
+        val words = mutableListOf<String>()
+        fun gather(n: AccessibilityNodeInfo, depth: Int) {
+            if (words.size >= 2 || depth > 6 || n.isPassword || n.isEditable) return
+            (n.text ?: n.contentDescription)?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { words += it }
+            for (i in 0 until n.childCount) n.getChild(i)?.let { gather(it, depth + 1) }
+        }
+        gather(node, 0)
+        return words.joinToString("\n")
+    }
+
+    @Suppress("DEPRECATION") // getChecked() replaces this only from Android 16 on.
+    private fun checked(node: AccessibilityNodeInfo) = node.isChecked
+}

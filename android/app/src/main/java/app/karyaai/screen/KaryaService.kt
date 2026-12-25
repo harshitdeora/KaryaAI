@@ -1,0 +1,137 @@
+package app.karyaai.screen
+
+import android.accessibilityservice.AccessibilityService
+import android.content.ComponentName
+import android.content.Context
+import android.provider.Settings
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
+import app.karyaai.KaryaApp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.withTimeoutOrNull
+
+/** Reads the screen, and shows the floating mic and the pen mark over other apps. */
+class KaryaService : AccessibilityService() {
+    private var overlay: Overlay? = null
+
+    /** Label of the last thing the user tapped, so the guide knows which steps are finished. */
+    @Volatile var lastTapped: String? = null
+
+    /** Whether anything has scrolled since the guide last reset this. */
+    @Volatile var didScroll = false
+
+    @Volatile private var lastChange = 0L
+
+    override fun onServiceConnected() {
+        overlay?.stop() // Android may connect the same service twice
+        overlay = Overlay(this, application as KaryaApp).also { it.start() }
+        _running.value = this
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent) {
+        if (event.packageName == packageName) {
+            // Our own screens and overlay. Only note when we come to the front.
+            if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) refreshFront()
+            return
+        }
+        lastChange = System.currentTimeMillis()
+        when (event.eventType) {
+            AccessibilityEvent.TYPE_VIEW_CLICKED ->
+                lastTapped = event.text.firstOrNull { !it.isNullOrBlank() }?.toString() ?: event.contentDescription?.toString()
+            AccessibilityEvent.TYPE_VIEW_SCROLLED -> didScroll = true
+            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, AccessibilityEvent.TYPE_WINDOWS_CHANGED -> refreshFront()
+        }
+    }
+
+    override fun onInterrupt() = Unit
+
+    override fun onUnbind(intent: android.content.Intent?): Boolean {
+        shutDown()
+        return super.onUnbind(intent)
+    }
+
+    override fun onDestroy() {
+        shutDown()
+        super.onDestroy()
+    }
+
+    /** Safe to call twice. Android does not promise which of its callbacks will come. */
+    private fun shutDown() {
+        val old = overlay ?: return
+        overlay = null
+        old.stop()
+        if (_running.value === this) {
+            _running.value = null
+            (application as KaryaApp).assistant.stop()
+        }
+    }
+
+    private fun refreshFront() {
+        val window = appWindow() ?: return
+        // A window we may not read is still not ours, so the panel has to show over it.
+        overlay?.frontApp?.value = window.root?.packageName?.toString().orEmpty()
+    }
+
+    /** Something is in front that Android does not let us read, such as a permission box on newer phones. */
+    val isScreenHidden: Boolean get() = appWindow()?.let { it.root == null } == true
+
+    /** The app the user is looking at, ignoring the keyboard, the status bar and our own overlay. */
+    fun appRoot(): AccessibilityNodeInfo? = appWindow()?.root
+
+    private fun appWindow(): AccessibilityWindowInfo? {
+        val apps = windows.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+        return apps.firstOrNull { it.isActive } ?: apps.firstOrNull { it.isFocused } ?: apps.firstOrNull()
+    }
+
+    /** We are about to press something, so what follows is a change worth waiting for. */
+    fun expectChange() {
+        lastChange = System.currentTimeMillis()
+    }
+
+    /** Another app is about to open. Wait until it has replaced ours, so that we never read our own screen. */
+    suspend fun awaitOtherApp() {
+        lastChange = System.currentTimeMillis()
+        withTimeoutOrNull(4000) {
+            while (appRoot()?.packageName.let { it == null || it == packageName }) delay(80)
+        }
+    }
+
+    /** Read the screen once it has stopped changing. Null if there is nothing to read. */
+    suspend fun settledScreen(quietMs: Long = 500, timeoutMs: Long = 4000): Screen? {
+        withTimeoutOrNull(timeoutMs) {
+            while (System.currentTimeMillis() - lastChange < quietMs) delay(80)
+        }
+        // Between two apps there can be a moment with no window at all.
+        return withTimeoutOrNull(3000) {
+            var found = screen()
+            while (found == null) {
+                delay(100)
+                found = screen()
+            }
+            found
+        }
+    }
+
+    fun screen(): Screen? {
+        val window = appWindow() ?: return null
+        return window.root?.let { ScreenReader.read(it, window.title?.toString().orEmpty().take(100)) }
+    }
+
+    val overlayState: OverlayState? get() = overlay?.state
+
+    companion object {
+        private val _running = MutableStateFlow<KaryaService?>(null)
+
+        /** The live service, or null while the user has it switched off. */
+        val running: StateFlow<KaryaService?> = _running
+
+        fun isEnabled(context: Context): Boolean {
+            val enabled = Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
+            val me = ComponentName(context, KaryaService::class.java)
+            return enabled.orEmpty().split(':').any { ComponentName.unflattenFromString(it) == me }
+        }
+    }
+}
