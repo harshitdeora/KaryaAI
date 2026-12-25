@@ -20,6 +20,9 @@ class KaryaService : AccessibilityService() {
     /** Label of the last thing the user tapped, so the guide knows which steps are finished. */
     @Volatile var lastTapped: String? = null
 
+    /** Whether anything has scrolled since the guide last reset this. */
+    @Volatile var didScroll = false
+
     @Volatile private var lastChange = 0L
 
     override fun onServiceConnected() {
@@ -38,6 +41,7 @@ class KaryaService : AccessibilityService() {
         when (event.eventType) {
             AccessibilityEvent.TYPE_VIEW_CLICKED ->
                 lastTapped = event.text.firstOrNull { !it.isNullOrBlank() }?.toString() ?: event.contentDescription?.toString()
+            AccessibilityEvent.TYPE_VIEW_SCROLLED -> didScroll = true
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, AccessibilityEvent.TYPE_WINDOWS_CHANGED -> refreshFront()
         }
     }
@@ -71,10 +75,11 @@ class KaryaService : AccessibilityService() {
     }
 
     /** The app the user is looking at, ignoring the keyboard, the status bar and our own overlay. */
-    fun appRoot(): AccessibilityNodeInfo? {
+    fun appRoot(): AccessibilityNodeInfo? = appWindow()?.root
+
+    private fun appWindow(): AccessibilityWindowInfo? {
         val apps = windows.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
-        val window = apps.firstOrNull { it.isActive } ?: apps.firstOrNull { it.isFocused } ?: apps.firstOrNull()
-        return window?.root
+        return apps.firstOrNull { it.isActive } ?: apps.firstOrNull { it.isFocused } ?: apps.firstOrNull()
     }
 
     /** Another app is about to open. Wait until it has replaced ours, so that we never read our own screen. */
@@ -101,7 +106,10 @@ class KaryaService : AccessibilityService() {
         }
     }
 
-    fun screen(): Screen? = appRoot()?.let(ScreenReader::read)
+    fun screen(): Screen? {
+        val window = appWindow() ?: return null
+        return window.root?.let { ScreenReader.read(it, window.title?.toString().orEmpty().take(100)) }
+    }
 
     val overlayState: OverlayState? get() = overlay?.state
 

@@ -34,6 +34,15 @@ def test_guide_scrolls_and_finishes():
     assert step("e4", done=0.95, taken=()).status == "step", "cannot be done before the first step"
 
 
+def test_guide_tells_a_slider_icon_from_the_row_with_the_same_name():
+    s = ScriptedSarvam(decisions=[{"next": choice("e2"), "done": noul(0.0)}])
+    screen = [{"id": 1, "label": "Ringtone", "kind": "slider icon"}, {"id": 2, "label": "Ringtone\nMarimba", "kind": "item"}]
+    assert guide.next_step(s, "Change the ringtone", "", "hi-IN", "Settings", screen, [], True, "Sound").element == 2
+    assert s.decide_calls[0][0]["current_screen_title"] == "Sound"
+    options = s.decide_calls[0][1]["next"]["criteria"]
+    assert options["e1"] == "mute button of the Ringtone volume slider" and options["e2"].startswith("item: Ringtone")
+
+
 def test_guide_works_without_a_plan():
     assert guide.make_plan(ScriptedSarvam([SarvamError("down", 503)]), "x", "Settings") == ""
 

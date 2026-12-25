@@ -10,16 +10,25 @@ class Item(val node: AccessibilityNodeInfo, val id: Int, val label: String, val 
     fun forServer() = ScreenElement(id, label.take(120), kind, on)
 }
 
-class Screen(val packageName: String, val items: List<Item>, val isPrivate: Boolean, val canScroll: Boolean) {
+class Screen(val packageName: String, val title: String, val items: List<Item>, val isPrivate: Boolean, val canScroll: Boolean) {
+    val labels: List<String> get() = items.map { it.label }
+
     /** Changes when the screen shows something different, but not when it only redraws. */
     val signature: Int = items.map { Triple(it.label, it.kind, it.on) }.hashCode() * 31 + packageName.hashCode()
+}
+
+/** Is this still the same screen, perhaps scrolled or with some text updated? Then most of its items are still there. */
+internal fun mostlySame(before: List<String>, now: List<String>): Boolean {
+    val old = before.toSet()
+    val new = now.toSet()
+    return old.intersect(new).size * 2 >= minOf(old.size, new.size).coerceAtLeast(1)
 }
 
 /** Turns Android's tree of views into a short list of things a person could act on. */
 object ScreenReader {
     private const val MAX_NODES = 1500
 
-    fun read(root: AccessibilityNodeInfo): Screen {
+    fun read(root: AccessibilityNodeInfo, title: String): Screen {
         val packageName = root.packageName?.toString().orEmpty()
         val facts = mutableListOf<Guard.Facts>()
         val items = mutableListOf<Item>()
@@ -54,11 +63,21 @@ object ScreenReader {
         walk(root, false)
 
         val isPrivate = Guard.isPrivate(packageName, facts)
-        return Screen(packageName, if (isPrivate) emptyList() else items, isPrivate, canScroll)
+        return Screen(packageName, title, if (isPrivate) emptyList() else items, isPrivate, canScroll)
     }
 
     private fun isSlider(node: AccessibilityNodeInfo) =
-        node.rangeInfo != null && node.className?.contains("SeekBar") == true
+        node.rangeInfo != null && node.className?.contains("SeekBar", ignoreCase = true) == true
+
+    /** The mute button beside a volume slider. It can have the same name as a menu item, e.g. "Ringtone". */
+    private fun isSliderIcon(node: AccessibilityNodeInfo): Boolean {
+        if (!node.text.isNullOrBlank() || node.className?.contains("Image") != true) return false
+        val row = node.parent ?: return false
+        val icon = Rect().also(node::getBoundsInScreen)
+        return (0 until row.childCount).mapNotNull(row::getChild).any {
+            isSlider(it) && Rect().also(it::getBoundsInScreen).centerY() in icon.top..icon.bottom
+        }
+    }
 
     private fun innerSwitch(row: AccessibilityNodeInfo, depth: Int = 0): AccessibilityNodeInfo? {
         if (depth > 4) return null
@@ -75,6 +94,7 @@ object ScreenReader {
         isSlider(node) -> "slider"
         node.className?.contains("Tab") == true -> "tab"
         node.className?.contains("Button") == true -> "button"
+        isSliderIcon(node) -> "slider icon"
         else -> "item"
     }
 

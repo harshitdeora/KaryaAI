@@ -121,6 +121,7 @@ class Sarvam:
         messages: list[dict[str, Any]],
         tools: list[dict[str, Any]] | None = None,
         tool_choice: str = "auto",
+        think: bool = True,
     ):
         s = self.settings
         kwargs: dict[str, Any] = {
@@ -132,8 +133,11 @@ class Sarvam:
         if tools:
             kwargs["tools"] = tools
             kwargs["tool_choice"] = tool_choice
-        if s.reasoning_effort and s.chat_model == "sarvam-105b":
-            kwargs["reasoning_effort"] = s.reasoning_effort
+        if s.chat_model == "sarvam-105b":
+            if not think:
+                kwargs["reasoning_effort"] = None  # sent as null, which turns reasoning off
+            elif s.reasoning_effort:
+                kwargs["reasoning_effort"] = s.reasoning_effort
         r = self._call("llm", lambda: self.client.chat.completions(**kwargs))
         return r.choices[0].message
 

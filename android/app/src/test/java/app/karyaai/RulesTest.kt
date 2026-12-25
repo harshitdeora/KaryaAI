@@ -6,6 +6,7 @@ import app.karyaai.phone.nextTextSize
 import app.karyaai.phone.pickClock
 import app.karyaai.screen.Guard
 import app.karyaai.screen.Guard.Facts
+import app.karyaai.screen.mostlySame
 import app.karyaai.ui.Lesson
 import app.karyaai.voice.SpeechDetector
 import org.junit.Assert.assertEquals
@@ -36,6 +37,21 @@ class GuardTest {
     @Test fun `ordinary boxes do not`() {
         for (f in listOf(field("Search"), field("PIN code"), field("पिन कोड"), field("Message"), field("Shopping list"), Facts("Forgot password?", false, false)))
             assertFalse(f.text, Guard.isPrivate("com.example", listOf(f)))
+    }
+}
+
+class SameScreenTest {
+    private val sound = listOf("Navigate up", "Ring", "Vibrate", "Ringtone", "Alarm")
+
+    @Test fun `a screen that moved or updated is the same one`() {
+        assertTrue(mostlySame(sound, listOf("Navigate up", "Ringtone", "Alarm", "More sounds")))
+        assertTrue(mostlySame(sound, sound))
+    }
+
+    @Test fun `a new screen is not`() {
+        assertFalse(mostlySame(sound, listOf("Navigate up", "Marimba", "Chimes", "Bells")))
+        assertFalse(mostlySame(sound, emptyList()))
+        assertFalse(mostlySame(emptyList(), sound))
     }
 }
 

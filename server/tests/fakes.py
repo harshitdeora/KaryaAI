@@ -62,7 +62,7 @@ class ScriptedSarvam:
             raise item
         return item
 
-    def chat(self, messages, tools=None, tool_choice="auto"):
+    def chat(self, messages, tools=None, tool_choice="auto", think=True):
         self.chat_calls.append((messages, tool_choice))
         return self._next(self.chats)
 
@@ -98,7 +98,7 @@ class KeywordSarvam(ScriptedSarvam):
         (r"khol|खोल|open", "open_app", {"app_name": "Settings"}),
     ]
 
-    def chat(self, messages, tools=None, tool_choice="auto"):
+    def chat(self, messages, tools=None, tool_choice="auto", think=True):
         last = messages[-1]
         if tools is None:
             return text_msg("1. Open Settings\n2. Tap Network & internet\n3. Tap Internet\n4. Turn on Wi-Fi\n"

@@ -76,6 +76,7 @@ private data class GuideBody(
     val goal: String,
     val app: String,
     val screen: String,
+    val title: String,
     val elements: List<ScreenElement>,
     val taken: List<String>,
     val canScroll: Boolean,
@@ -138,8 +139,8 @@ class KaryaApi(private val prefs: Prefs) {
     )
 
     suspend fun guide(
-        goal: String, app: String, screen: String, elements: List<ScreenElement>, taken: List<String>, canScroll: Boolean,
-    ): GuideStep = decode(post("/v1/guide", encode(GuideBody(prefs.session, goal, app, screen, elements, taken, canScroll))))
+        goal: String, app: String, screen: String, title: String, elements: List<ScreenElement>, taken: List<String>, canScroll: Boolean,
+    ): GuideStep = decode(post("/v1/guide", encode(GuideBody(prefs.session, goal, app, screen, title, elements, taken, canScroll))))
 
     suspend fun check(text: String, language: String): CheckResult =
         decode(post("/v1/check", encode(CheckBody(prefs.session, text, language))))

@@ -192,7 +192,7 @@ cd android
 
 ## Limits
 
-- Speech, and the names of buttons on screen while teaching, are processed on Sarvam's servers, not on the phone.
+- Speech, and the screen title and names of buttons on screen while teaching, are processed on Sarvam's servers, not on the phone.
 - Google Play does not allow autonomous agents to use the accessibility API, so the app is installed directly.
 - Android 14 and later can hide sensitive switches, such as Wi-Fi and Airplane mode, from apps like ours. KaryaAI can
   lead you to that screen, but cannot mark the switch.

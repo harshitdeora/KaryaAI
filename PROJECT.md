@@ -3,13 +3,13 @@
 Everything a teammate needs to know: what we're building, what works, what's next and why we chose it.
 Update this file with every piece of work, in the same commit.
 
-**Last updated:** 25 Dec 2026, 1:36 PM IST
+**Last updated:** 25 Dec 2026, 2:10 PM IST
 
 ## Where we are
 
 The first version of the server and the Android app is written. It runs on a real phone (OnePlus Nord CE5, Android 16)
 with the real Sarvam API and real speech. **Only the alarm has been checked fully on that phone.** The other tasks are
-checked on an emulator with a pretend Sarvam, and the real WhatsApp has not been tried. Tests: 67 for the server and 18
+checked on an emulator with a pretend Sarvam, and the real WhatsApp has not been tried. Tests: 68 for the server and 20
 for the app, all passing.
 
 **Next up:** try each of the other tasks on the phone, and fix what breaks.
@@ -120,6 +120,7 @@ In build order. Each step should work before the next one starts.
 ### Known gaps in the current code
 
 - Apart from setting an alarm, the prompts and thresholds are untested on the real models, so expect to tune them.
+- Teach mode marked the wrong "Ringtone" on the OnePlus. After scrolling, the right row is now marked there. The step before it (asking the user to scroll) is fixed too, but the final build is not yet tried on that phone.
 - 105B sometimes answers without picking a tool: 1 of 48 tries of "set an alarm for 6". We need to check that it never claims to have done something then.
 - Android hides some switches (Wi-Fi, Airplane mode) from us. See the first open question.
 - WhatsApp's screens differ between versions. The names of its buttons in `WhatsAppSender.kt` need checking on a phone.
@@ -180,6 +181,7 @@ what they got right and missed.
 Newest first.
 
 ### 25 Dec
+- Teach mode marked the mute icon beside the ringtone volume, because it has the same name as the Ringtone row further down. The app now reports it as a mute button. More causes of wrong steps fixed: scrolling was recorded as tapping the marked item, the plan was always empty because 105B spent its whole token limit on reasoning, and the model never saw the screen's title, so it could pick Back on the right screen. Checked with the real model on screens recorded from the phone.
 - Screen access: Android opens its general Accessibility page, where our switch is hard to find. The app now says where to tap, before and on that page.
 - First run on a real phone, with real speech and the real Sarvam API. Fixed the first bug: the alarm was set, but KaryaAI said it wasn't. The phone has two clock apps, so Android asked which one to use, and we gave up after 3 seconds. Now we use the clock app the user already uses, wait if they have to choose, don't add the same alarm twice, and never say it failed when we only couldn't confirm it.
 - Rewrote the README's setup as numbered steps for using the app on a phone, with fixes for common problems. Not yet followed on a real phone.

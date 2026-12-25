@@ -29,7 +29,7 @@ class Guide(
                 if (screen.isPrivate) {
                     return@coroutineScope Outcome("stopped", reason = "this screen asks for private or payment details, so you do not look at it")
                 }
-                val step = api.guide(goal, app, screen.packageName, screen.items.map(Item::forServer), taken, screen.canScroll)
+                val step = api.guide(goal, app, screen.packageName, screen.title, screen.items.map(Item::forServer), taken, screen.canScroll)
                 if (step.status == "done") return@coroutineScope Outcome.done("the user finished the task themselves")
 
                 // The screen may have moved on while we were asking. Never mark something that has gone.
@@ -43,13 +43,8 @@ class Guide(
                 if (step.status != "lost") lostInARow = 0
 
                 val voice = launch { onStep(step) }
-                val tapped = waitForUser(screen, item, scroll = step.status == "scroll")
+                waitForUser(screen, item, scroll = step.status == "scroll")?.let { taken += it }
                 voice.cancel()
-                taken += when {
-                    step.status == "scroll" -> "scrolled down"
-                    tapped != null -> "tapped $tapped"
-                    else -> "went to another screen"
-                }
             }
             Outcome.failed("it took too many steps")
         } finally {
@@ -57,9 +52,11 @@ class Guide(
         }
     }
 
-    /** Keep the mark on the item until the screen changes. Returns what the user tapped, if known. */
+    /** Keep the mark on the item until the screen changes. Returns what the user did, or null if the screen changed by itself. */
     private suspend fun waitForUser(before: Screen, item: Item?, scroll: Boolean): String? = coroutineScope {
         service.lastTapped = null
+        service.didScroll = false
+        var after = before
         val mark = markJob(this, item, scroll)
         try {
             while (true) {
@@ -67,13 +64,26 @@ class Guide(
                 val now = service.screen()
                 val sliderMoved = item?.kind == "slider" && service.lastTapped != null
                 if (now == null) continue
+                after = now
                 if (now.signature != before.signature || now.isPrivate || sliderMoved) break
             }
         } finally {
             mark.cancel()
             service.overlayState?.clear()
         }
-        service.lastTapped?.take(100) ?: item?.label?.lineSequence()?.first()
+        if (service.lastTapped == null) delay(200) // Android reports taps and scrolls a moment late.
+        val tapped = service.lastTapped?.take(100)
+        val sameScreen = after.packageName == before.packageName && mostlySame(before.labels, after.labels)
+        val itemChanged = item != null && after.items.none { it.label == item.label && it.on == item.on }
+        when {
+            tapped != null -> "tapped $tapped"
+            // Scrolling past the marked item is not tapping it. Saying so would mislead the next step.
+            sameScreen && service.didScroll -> "scrolled"
+            sameScreen && !itemChanged -> null
+            // Some apps do not report taps.
+            item != null -> "tapped ${item.label.lineSequence().first()}"
+            else -> "went to another screen"
+        }
     }
 
     private fun markJob(scope: CoroutineScope, item: Item?, scroll: Boolean): Job = scope.launch {

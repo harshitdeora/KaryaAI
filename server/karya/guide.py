@@ -39,7 +39,8 @@ def make_plan(sarvam: Sarvam, goal: str, app: str) -> str:
     """The usual steps for a goal. An empty plan is fine: Prism then judges from the goal alone."""
     task = f"Task: {goal}." + (f" Start in: {app}." if app else "")
     try:
-        msg = sarvam.chat([{"role": "system", "content": PLAN_PROMPT}, {"role": "user", "content": task}])
+        # Without think=False, 105B spends the whole token limit on reasoning and returns no plan.
+        msg = sarvam.chat([{"role": "system", "content": PLAN_PROMPT}, {"role": "user", "content": task}], think=False)
         return (msg.content or "").strip()[:1500]
     except SarvamError as e:
         log.warning("no plan for the guide: %s", e)
@@ -55,11 +56,15 @@ def next_step(
     elements: list[dict[str, Any]],
     taken: list[str],
     can_scroll: bool,
+    title: str = "",
 ) -> Step:
     elements = elements[:MAX_ELEMENTS]
     options = {f"e{e['id']}": _describe(e) for e in elements}
     if can_scroll:
-        options["scroll"] = "The right item is not on this screen yet; scrolling down should reveal it."
+        options["scroll"] = (
+            "Scroll down on this same screen. Right when this is the correct screen but the needed item "
+            "is not listed yet, because it is further down."
+        )
     options["none"] = "Nothing on this screen helps with the task."
 
     state = {
@@ -67,6 +72,7 @@ def next_step(
         "usual_steps": plan,
         "steps_already_taken": taken[-8:],
         "current_app": app,
+        "current_screen_title": title,
         "on_screen": list(options.values())[: len(elements)],
     }
     answers = sarvam.decide(
@@ -105,7 +111,11 @@ def next_step(
 
 
 def _describe(e: dict[str, Any]) -> str:
-    text = f"{e.get('kind', 'item')}: {e['label']}"
+    kind = e.get("kind", "item")
+    if kind == "slider icon":
+        # A volume slider's icon has the same name as the menu item that opens the ringtone list.
+        return f"mute button of the {e['label']} volume slider"
+    text = f"{kind}: {e['label']}"
     if e.get("on") is not None:
         text += " (on)" if e["on"] else " (off)"
     return text

@@ -144,7 +144,7 @@ class ConfirmIn(BaseModel):
 class Element(BaseModel):
     id: int
     label: str = Field(min_length=1, max_length=120)
-    kind: Literal["button", "item", "switch", "slider", "field", "tab"] = "item"
+    kind: Literal["button", "item", "switch", "slider", "slider icon", "field", "tab"] = "item"
     on: bool | None = None
 
 
@@ -153,6 +153,7 @@ class GuideIn(BaseModel):
     goal: str = Field(min_length=1, max_length=300)
     app: str = Field("", max_length=100)
     screen: str = Field("", max_length=100)
+    title: str = Field("", max_length=100)
     elements: list[Element] = Field(max_length=300)
     taken: list[Annotated[str, Field(max_length=160)]] = Field([], max_length=40)
     can_scroll: bool = False
@@ -290,7 +291,7 @@ def create_app(settings: Settings, make_sarvam: Callable[[], Sarvam] | None = No
                 s.plan, s.plan_for = guide.make_plan(s.sarvam, body.goal, body.app), body.goal
             step = guide.next_step(
                 s.sarvam, body.goal, s.plan, s.language, body.screen,
-                [e.model_dump() for e in body.elements], body.taken, body.can_scroll,
+                [e.model_dump() for e in body.elements], body.taken, body.can_scroll, body.title,
             )
             log.info("guide %s p=%.2f %s", step.status, step.confidence, s.sarvam.timings)
             return GuideOut(
