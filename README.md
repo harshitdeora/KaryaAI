@@ -7,6 +7,8 @@ one of three things:
 - **Teaches you**, by drawing a pen mark around the next thing to tap on your own screen: "रिंगटोन बदलना सिखाओ"
 - **Stops**, when something could cost you money or your private details
 
+**[Use it on your phone, step by step](#use-it-on-your-phone)**
+
 Built for the Sarvam Year-End Hackathon.
 
 ## Status
@@ -45,22 +47,62 @@ Some rules are plain code, so they hold whatever a model says:
 - It never says that a link or message is safe. It says "ख़तरा है" or "कन्फ़र्म नहीं हुआ".
 - If two contacts match a name, it stops instead of choosing one.
 
-## Run it
+## Use it on your phone
 
-You need Python 3.13, a Sarvam API key, JDK 17 or newer, and the Android SDK. Commands are for Windows PowerShell.
+There is no app to download yet. You start the server on a Windows laptop, then install the app from the laptop with a
+USB cable. The commands are for PowerShell. These steps have not been followed on a real phone yet.
 
-**Server**
+### 1. Get these ready
+
+- An Android phone (Android 8 or newer) and a USB cable that carries data
+- [Python 3.13](https://www.python.org/downloads/)
+- [Android Studio](https://developer.android.com/studio). Open it once and finish its setup
+- This project: on GitHub, choose **Code > Download ZIP**, then extract it
+- A Sarvam API key. Without one you can still try the app with fixed answers (see step 2)
+
+### 2. Start the server
+
+Open the project folder in File Explorer, type `powershell` in the address bar and press Enter. Run these once:
 
 ```powershell
 python -m venv .venv
 .venv\Scripts\python -m pip install -r server\requirements.txt
-copy .env.example .env      # then put your Sarvam key in .env
+copy .env.example .env
+notepad .env
+```
+
+In Notepad, put your key after `SARVAM_API_KEY=` and save. Then start the server, and **keep this window open**:
+
+```powershell
 .venv\Scripts\python -m uvicorn karya.api:app --app-dir server --port 8000
 ```
 
-To try the app without a key or credits, run `.venv\Scripts\python server\tests\fake_server.py` instead.
+**No key?** Start this one instead. It can't hear speech, so tap the examples in the app rather than using the mic:
 
-**App**, with the phone connected by USB and USB debugging on
+```powershell
+.venv\Scripts\python server\tests\fake_server.py
+```
+
+### 3. Connect the phone
+
+1. On the phone, open **Settings > About phone** and tap **Build number** 7 times. On some phones it is under
+   **Software information**, or is called **OS version**.
+2. Search Settings for **USB debugging** and turn it on.
+3. Connect the phone to the laptop. When the phone asks "Allow USB debugging?", tap **Allow**.
+
+### 4. Install the app
+
+Open a **second** PowerShell window in the project folder, the same way:
+
+```powershell
+$env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
+$env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
+$env:Path += ";$env:ANDROID_HOME\platform-tools"
+
+adb devices
+```
+
+Your phone should be listed with the word `device` next to it. Then run:
 
 ```powershell
 adb reverse tcp:8000 tcp:8000
@@ -68,17 +110,83 @@ cd android
 .\gradlew installDebug
 ```
 
-Open the app, choose a language and turn on the permissions. If Android greys out the screen access switch, open the
-app's info page, tap the three dots, and choose "Allow restricted settings".
+The first time takes several minutes. When it says `BUILD SUCCESSFUL`, KaryaAI is on your phone.
 
-To reach the server from anywhere else, set a long random `APP_TOKEN` in `.env`, and enter the HTTPS address and that
-token in the app's settings. Without a token, the server refuses requests from outside your computer.
+### 5. Open KaryaAI for the first time
 
-**Tests**
+1. Choose **हिन्दी** or **English**, then tap **Next** (आगे).
+2. Tap **Turn on** (चालू कीजिए) beside each permission you want. Only the mic is required.
+
+   | Permission | What it is for |
+   |---|---|
+   | Mic (माइक) | Hearing you |
+   | See the screen (स्क्रीन देखना) | Showing you where to tap, the floating mic, and WhatsApp photos |
+   | Change text size (अक्षर बड़े करना) | Making text bigger or smaller |
+   | Photos (फ़ोटो) | Finding or sending a photo |
+
+3. For **See the screen**, Android opens its Accessibility settings. Find **KaryaAI** there and switch it on.
+4. Tap **Start** (शुरू कीजिए).
+
+### 6. Talk to it
+
+1. Tap the mic and speak normally. It stops listening when you pause.
+2. Try one of these:
+
+   | Say | What happens |
+   |---|---|
+   | "टेक्स्ट बड़ा करो" or "Make the text bigger" | The text on your phone gets bigger |
+   | "सुबह 6 बजे का अलार्म लगाओ" or "Set an alarm for 6 in the morning" | The alarm is set |
+   | "रिंगटोन बदलना सिखाओ" or "Show me how to change the ringtone" | A yellow mark shows what to tap. You do the tapping |
+
+3. Before sending anything, it asks you. Say or tap **Yes** (हाँ) or **No** (नहीं).
+4. To stop it while it is thinking or working, tap the mic button again. In the floating panel, tap **✕**.
+
+More to try:
+
+- **In other apps:** with **See the screen** on, a small floating mic stays on top. Tap it to talk.
+- **Got a strange message?** Select it, tap **Share**, and choose **KaryaAI**. Or paste it under **Check a message**
+  (मैसेज जाँचिए).
+- **New to UPI?** Tap **Practise UPI** (UPI सीखिए). The shop and the money are pretend.
+
+### Next time
+
+The app stays on your phone, so you only need to:
+
+1. Start the server, with the same command as in step 2.
+2. Connect the cable. In a second PowerShell window, run:
+
+   ```powershell
+   & "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb" reverse tcp:8000 tcp:8000
+   ```
+
+Run that command again whenever you reconnect the cable.
+
+### If something goes wrong
+
+| Problem | What to do |
+|---|---|
+| "KaryaAI can't be reached" | Check that the server window is open, then run the command under **Next time** again |
+| "I didn't hear anything" every time | The server without a key can't hear speech. Tap an example instead |
+| The **See the screen** switch is grey | Tap it once anyway. Go back to KaryaAI, tap **Open app info**, then the three dots at the top, then **Allow restricted settings** |
+| `adb devices` shows nothing | Try another cable or USB port, and check that USB debugging is on |
+| `adb devices` says `unauthorized` | Unlock the phone and tap **Allow** |
+| The install is blocked on a Xiaomi, Redmi or POCO phone | Also turn on **Install via USB** in Developer options |
+| `JAVA_HOME is set to an invalid directory` | Set it to the folder of your own JDK, version 17 or newer |
+
+### Without a cable (not tested yet)
+
+The server needs an HTTPS address, for example from a tunnel. Set `APP_TOKEN` in `.env` to a long random password and
+restart the server. Then in the app, open **Settings > For testers** and enter the address and that password. Without a
+password, the server refuses requests from outside your laptop.
+
+## Run the tests
+
+From the project folder, with the first three lines of step 4 already run in the same window:
 
 ```powershell
 .venv\Scripts\python -m pytest server\tests -q
-cd android; .\gradlew testDebugUnitTest
+cd android
+.\gradlew testDebugUnitTest
 ```
 
 ## Limits

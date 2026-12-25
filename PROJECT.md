@@ -3,7 +3,7 @@
 Everything a teammate needs to know: what we're building, what works, what's next and why we chose it.
 Update this file with every piece of work, in the same commit.
 
-**Last updated:** 25 Dec 2026, 1:15 AM IST
+**Last updated:** 25 Dec 2026, 1:05 PM IST
 
 ## Where we are
 
@@ -179,6 +179,7 @@ what they got right and missed.
 Newest first.
 
 ### 25 Dec
+- Rewrote the README's setup as numbered steps for using the app on a phone, with fixes for common problems. Not yet followed on a real phone.
 - Built the server for the phone, and the first version of the Android app: voice, floating mic, teach mode, text size, alarm, opening apps, WhatsApp photo, photo search, message check, UPI practice, onboarding and settings.
 - Tried each task on an Android 16 emulator with a pretend Sarvam. Fixed what broke: a crash when screen access was switched off and on, the yes/no card vanishing after background noise, and a scroll arrow that pointed the wrong way.
 - Built the laptop voice loop with four tools: text size, open app, send WhatsApp photo, explain steps.
