@@ -61,6 +61,39 @@ def test_guide(api):
     assert r["status"] == "step" and r["element"] == 3 and r["speech"]
 
 
+def test_act_and_answer(api, monkeypatch):
+    lines = [{"id": -1, "label": "Settings", "kind": "text"}, {"id": 3, "label": "Display\nDark theme"}]
+    r = api.post("/v1/act", json={"session": SID, "goal": "Turn on dark theme", "lines": lines}).json()
+    assert (r["status"], r["item"], r["confirm"]) == ("tap", 3, False)
+    monkeypatch.setattr(KeywordSarvam, "transcribe", lambda self, wav, language=None: SimpleNamespace(text="हाँ", language="hi-IN"))
+    a = api.post("/v1/answer", data={"session": SID, "question": "Send?"}, files={"audio": ("s.wav", silence(), "audio/wav")}).json()
+    assert a == {"heard": "हाँ", "answer": "yes"}
+
+
+def test_typing_gets_text_without_speech(api):
+    r = say(api, "text bada karo", voice="false")
+    done = api.post("/v1/result", json={"session": SID, "action_id": r["action"]["id"], "status": "done"}).json()
+    assert done["reply"] and done["speech"] is None
+    # Speaking again brings the voice back.
+    assert say(api, "namaste")["speech"]
+
+
+def test_a_question_can_be_answered_by_typing(api):
+    asked = {"session": SID, "question": "Send?"}
+    say(api, "namaste", voice="false")
+    assert api.post("/v1/answer", data={**asked, "text": "haan"}).json() == {"heard": "haan", "answer": "yes"}
+    assert api.post("/v1/answer", data={**asked, "text": "nahi"}).json()["answer"] == "no"
+    assert api.post("/v1/answer", data=asked).json() == {"heard": "", "answer": "other"}
+
+
+@pytest.mark.parametrize("text, app, reply", [
+    ("टेक्स्ट बड़ा करो", "en-IN", "hi-IN"), ("எழுத்தை பெரிதாக்கு", "hi-IN", "ta-IN"), ("ఓపెన్ YouTube", "en-IN", "te-IN"),
+    ("text bada karo", "hi-IN", "hi-IN"), ("make the text bigger", "en-IN", "en-IN"), ("नमस्कार", "mr-IN", "mr-IN"),
+])
+def test_typed_replies_follow_the_script(api, text, app, reply):
+    assert say(api, text, language=app)["language"] == reply
+
+
 def test_check(api):
     r = api.post("/v1/check", json={"session": SID, "text": "Account blocked! Share OTP"}).json()
     assert r["verdict"] == "danger"

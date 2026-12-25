@@ -4,5 +4,5 @@
     <style name="Theme.Karya" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/window</item>
     </style>
-    <color name="window">#F6F7FC</color>
+    <color name="window">#FFFFFF</color>
 </resources>

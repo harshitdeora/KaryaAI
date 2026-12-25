@@ -29,8 +29,8 @@ import app.karyaai.R
 import app.karyaai.localized
 
 /**
- * Every colour has one job, so that it can be learned without reading:
- * blue is KaryaAI, yellow is its voice and its pen, green is yes, red is danger.
+ * The page is plain, so the few colours can each have one job:
+ * blue is KaryaAI, yellow is its pen, green is yes, red is danger.
  */
 @Immutable
 data class Palette(
@@ -39,24 +39,24 @@ data class Palette(
     val ink: Color,
     val soft: Color,
     val line: Color,
+    val blue: Color,
     val blueText: Color,
     val go: Color,
     val danger: Color,
     val dangerPaper: Color,
 ) {
-    val blue = Color(0xFF2336C9)
     val marker = Color(0xFFFFC21A)
     val onBlue = Color.White
     val onMarker = Color(0xFF14183A)
 }
 
 private val Light = Palette(
-    paper = Color(0xFFF6F7FC), surface = Color.White, ink = Color(0xFF14183A), soft = Color(0xFF555B7A), line = Color(0xFFD5D9E9),
-    blueText = Color(0xFF2336C9), go = Color(0xFF0B7347), danger = Color(0xFFBF2318), dangerPaper = Color(0xFFFCE9E6),
+    paper = Color.White, surface = Color(0xFFF3F4F7), ink = Color(0xFF1A1C22), soft = Color(0xFF5C606C), line = Color(0xFFDFE1E7),
+    blue = Color(0xFF2A3FD6), blueText = Color(0xFF2A3FD6), go = Color(0xFF0B7347), danger = Color(0xFFBF2318), dangerPaper = Color(0xFFFCEBE8),
 )
 private val Dark = Palette(
-    paper = Color(0xFF0E1124), surface = Color(0xFF191D37), ink = Color(0xFFEEF0FB), soft = Color(0xFFA9AFCB), line = Color(0xFF2F3557),
-    blueText = Color(0xFFA5B0FF), go = Color(0xFF128A58), danger = Color(0xFFD23A2E), dangerPaper = Color(0xFF3A1A1C),
+    paper = Color(0xFF121318), surface = Color(0xFF1F2128), ink = Color(0xFFE9EAEF), soft = Color(0xFFA6A9B5), line = Color(0xFF343741),
+    blue = Color(0xFF4C5EF0), blueText = Color(0xFFA9B4FF), go = Color(0xFF11804F), danger = Color(0xFFD23A2E), dangerPaper = Color(0xFF3A1D1C),
 )
 
 private val LocalPalette = staticCompositionLocalOf { Light }
@@ -67,20 +67,24 @@ private fun anek(weight: Int, width: Float) = Font(
     variationSettings = FontVariation.Settings(FontVariation.weight(weight), FontVariation.width(width)),
 )
 
-/** Anek is drawn for Indian scripts first. The wide cut, like painted shop signs, is for headings. */
-private val Wide = FontFamily(anek(700, 115f))
-private val Text = FontFamily(anek(450, 100f), anek(650, 100f))
+/** Anek is drawn for Indian scripts first, so Hindi and English look equally at home. */
+private val Text = FontFamily(anek(430, 100f), anek(600, 100f))
+private val Regular = FontWeight(430)
+private val Strong = FontWeight(600)
 
-/** Centres each line on its full height. Single lines need 1.5 em, or tall vowel signs get cut off. */
+/** Centres each line on its full height. Lines need about 1.5 em, or tall vowel signs get cut off. */
 private val Centred = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None)
 
+private fun style(weight: FontWeight, size: Int, line: Int) =
+    TextStyle(fontFamily = Text, fontWeight = weight, fontSize = size.sp, lineHeight = line.sp, lineHeightStyle = Centred)
+
 object Type {
-    val title = TextStyle(fontFamily = Wide, fontWeight = FontWeight(700), fontSize = 42.sp, lineHeight = 56.sp, lineHeightStyle = Centred)
-    val heading = TextStyle(fontFamily = Wide, fontWeight = FontWeight(700), fontSize = 27.sp, lineHeight = 41.sp, lineHeightStyle = Centred)
-    val reply = TextStyle(fontFamily = Text, fontWeight = FontWeight(650), fontSize = 27.sp, lineHeight = 41.sp, lineHeightStyle = Centred)
-    val strong = TextStyle(fontFamily = Text, fontWeight = FontWeight(650), fontSize = 20.sp, lineHeight = 30.sp, lineHeightStyle = Centred)
-    val body = TextStyle(fontFamily = Text, fontWeight = FontWeight(450), fontSize = 18.sp, lineHeight = 27.sp, lineHeightStyle = Centred)
-    val small = TextStyle(fontFamily = Text, fontWeight = FontWeight(450), fontSize = 16.sp, lineHeight = 24.sp, lineHeightStyle = Centred)
+    val title = style(Strong, 30, 44)
+    val heading = style(Strong, 21, 32)
+    val reply = style(Regular, 19, 30)
+    val strong = style(Strong, 17, 26)
+    val body = style(Regular, 17, 26)
+    val small = style(Regular, 15, 23)
 }
 
 val palette: Palette @Composable get() = LocalPalette.current
@@ -90,8 +94,9 @@ fun KaryaTheme(content: @Composable () -> Unit) {
     val dark = isSystemInDarkTheme()
     val p = if (dark) Dark else Light
     val scheme = (if (dark) darkColorScheme() else lightColorScheme()).copy(
-        primary = p.blueText, onPrimary = p.paper, background = p.paper, onBackground = p.ink, surface = p.surface, onSurface = p.ink,
+        primary = p.blueText, onPrimary = p.paper, surfaceTint = p.surface, background = p.paper, onBackground = p.ink, surface = p.surface, onSurface = p.ink,
         onSurfaceVariant = p.soft, outline = p.soft, outlineVariant = p.line, error = p.danger,
+        surfaceContainerHighest = p.line, primaryContainer = p.surface, onPrimaryContainer = p.ink,
     )
     CompositionLocalProvider(LocalPalette provides p) { MaterialTheme(colorScheme = scheme, content = content) }
 }

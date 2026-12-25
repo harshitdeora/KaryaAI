@@ -1,0 +1,154 @@
+package app.karyaai.ui
+
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.StringRes
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.unit.dp
+import app.karyaai.Assistant
+import app.karyaai.Phase
+import app.karyaai.R
+import app.karyaai.Route
+
+/** The server takes this much in one message. */
+private const val MAX_TYPED = 1000
+
+/**
+ * Where the user types or talks. The round button does the one thing that makes sense now: the mic while the box is
+ * empty, send once there is text, and stop while KaryaAI is working.
+ */
+@Composable
+fun Composer(assistant: Assistant, phase: Phase, level: Float, go: (Route) -> Unit) {
+    var text by rememberSaveable { mutableStateOf("") }
+    val focus = LocalFocusManager.current
+    val input = LocalInputModeManager.current
+    val askForMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { yes ->
+        // Android stops asking after two refusals. The permissions page explains what to do then.
+        if (yes) assistant.tapMic() else go(Route.Setup)
+    }
+    fun send() {
+        if (text.isBlank() || phase.working) return
+        assistant.submit(text)
+        text = ""
+        // Put the keyboard away. With a real keyboard, stay in the box, or the focus would jump to some button.
+        if (input.inputMode == InputMode.Touch) focus.clearFocus()
+    }
+    Surface(
+        Modifier.navigationBarsPadding().imePadding().padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 10.dp).fillMaxWidth(),
+        shape = RoundedCornerShape(30.dp), color = palette.surface, border = BorderStroke(1.dp, palette.line),
+    ) {
+        if (phase == Phase.Listening) {
+            Listening(level, onCancel = assistant::preferTyping, onDone = assistant::tapMic)
+            return@Surface
+        }
+        Row(Modifier.padding(6.dp), verticalAlignment = Alignment.Bottom) {
+            Tools(go)
+            TypingBox(
+                text, { text = it }, ::send, R.string.ask_hint,
+                Modifier.weight(1f).padding(start = 2.dp, end = 8.dp).onFocusChanged { if (it.isFocused) assistant.preferTyping() },
+            )
+            when {
+                phase.working -> RoundTap(R.drawable.ic_stop, R.string.stop, assistant::tapMic, color = palette.ink.copy(alpha = 0.72f))
+                text.isNotBlank() -> RoundTap(R.drawable.ic_send, R.string.send, ::send)
+                else -> RoundTap(R.drawable.ic_mic, R.string.mic_idle, { if (assistant.canHear) assistant.tapMic() else askForMic.launch(Manifest.permission.RECORD_AUDIO) })
+            }
+        }
+    }
+}
+
+@Composable
+private fun Listening(level: Float, onCancel: () -> Unit, onDone: () -> Unit) {
+    Row(Modifier.padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconTap(R.drawable.ic_close, R.string.cancel_mic, onCancel)
+        Text(stringResource(R.string.mic_listening), Modifier.padding(start = 2.dp), color = palette.ink, style = Type.body)
+        VoiceLine(Phase.Listening, level, Modifier.weight(1f).padding(horizontal = 14.dp).height(40.dp))
+        RoundTap(R.drawable.ic_check, R.string.mic_listening_hint, onDone)
+    }
+}
+
+/** A plain text box that grows to a few lines. Also used in the floating panel. */
+@Composable
+fun TypingBox(text: String, onText: (String) -> Unit, onSend: () -> Unit, @StringRes hint: Int, modifier: Modifier = Modifier) {
+    BasicTextField(
+        text, { onText(it.take(MAX_TYPED)) },
+        // A real keyboard's Enter key sends too. Shift and Enter starts a new line.
+        modifier.onPreviewKeyEvent { key ->
+            val enter = key.key == Key.Enter && !key.isShiftPressed
+            if (enter && key.type == KeyEventType.KeyDown) onSend()
+            enter
+        },
+        textStyle = Type.body.copy(color = palette.ink), maxLines = 5, cursorBrush = SolidColor(palette.blueText),
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Send),
+        keyboardActions = KeyboardActions(onSend = { onSend() }),
+        decorationBox = { box ->
+            Box(Modifier.padding(vertical = 11.dp), contentAlignment = Alignment.CenterStart) {
+                if (text.isEmpty()) Text(stringResource(hint), color = palette.soft, style = Type.body, maxLines = 1)
+                box()
+            }
+        },
+    )
+}
+
+@Composable
+private fun Tools(go: (Route) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    // Read here, because a menu is its own window and would use the phone's language instead of the app's.
+    val check = stringResource(R.string.tool_check)
+    val practice = stringResource(R.string.tool_practice)
+    Box {
+        IconTap(R.drawable.ic_plus, R.string.more_tools, { open = true })
+        DropdownMenu(open, { open = false }, shape = Round, containerColor = palette.surface) {
+            Tool(R.drawable.ic_shield, check) { open = false; go(Route.Check()) }
+            Tool(R.drawable.ic_rupee, practice) { open = false; go(Route.Practice) }
+        }
+    }
+}
+
+@Composable
+private fun Tool(icon: Int, name: String, onClick: () -> Unit) = DropdownMenuItem(
+    text = { Row { Text(name, style = Type.body); Spacer(Modifier.width(12.dp)) } },
+    onClick = onClick,
+    leadingIcon = { Icon(painterResource(icon), null, tint = palette.blueText) },
+)

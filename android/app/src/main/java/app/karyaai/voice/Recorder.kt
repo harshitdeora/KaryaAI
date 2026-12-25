@@ -26,6 +26,10 @@ class Recorder(private val context: Context) {
 
     @Volatile private var finishRequested = false
 
+    /** The last recording was thrown away because the user turned the mic off. */
+    @Volatile var dropped = false
+        private set
+
     val allowed: Boolean
         get() = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
@@ -34,10 +38,21 @@ class Recorder(private val context: Context) {
         finishRequested = true
     }
 
+    /** Stop now and throw away what was recorded. */
+    fun drop() {
+        dropped = true
+        finishRequested = true
+    }
+
     /** Returns a WAV file, or null if nobody spoke. Throws IllegalStateException if the mic is not available. */
-    @SuppressLint("MissingPermission") // Callers check `allowed` first.
-    suspend fun record(): ByteArray? = withContext(Dispatchers.IO) {
+    suspend fun record(): ByteArray? {
         finishRequested = false
+        dropped = false
+        return withContext(Dispatchers.IO) { capture() }
+    }
+
+    @SuppressLint("MissingPermission") // Callers check `allowed` first.
+    private suspend fun capture(): ByteArray? {
         val minBuffer = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         val mic = AudioRecord(
             MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE, AudioFormat.CHANNEL_IN_MONO,
@@ -63,7 +78,7 @@ class Recorder(private val context: Context) {
             _level.value = 0f
             mic.release()
         }
-        if (ear.spoke) wav(pcm.toByteArray()) else null
+        return if (ear.spoke && !dropped) wav(pcm.toByteArray()) else null
     }
 
     private companion object {

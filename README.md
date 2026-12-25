@@ -1,9 +1,9 @@
 # KaryaAI
 
-A voice agent for Android phones, in Indian languages. There is one mic button. You talk normally, and KaryaAI does
+A voice and chat agent for Android phones, in Indian languages. Talk or type normally, and KaryaAI does
 one of three things:
 
-- **Does it** for you: "टेक्स्ट बड़ा करो"
+- **Does it** for you: "टेक्स्ट बड़ा करो", "डार्क मोड चालू करो"
 - **Teaches you**, by drawing a pen mark around the next thing to tap on your own screen: "रिंगटोन बदलना सिखाओ"
 - **Stops**, when something could cost you money or your private details
 
@@ -14,14 +14,17 @@ Built for the Sarvam Year-End Hackathon.
 ## Status
 
 This is an early version. It now runs on a real phone (OnePlus, Android 16) with the real Sarvam models, but only
-**setting an alarm by voice** has been checked there. The rest of this table was tested on an emulator with a **pretend
-Sarvam** that returns fixed answers. The real WhatsApp has not been tried.
+**setting an alarm by voice** has been checked there from start to finish. The rest was tested on an emulator: tasks in
+other apps with the real models and typed text, and the other rows with a **pretend Sarvam** that returns fixed answers.
+The real WhatsApp has not been tried.
 
-| Feature | On the emulator, with the pretend Sarvam |
+| Feature | On the emulator |
 |---|---|
+| Chat by typing, in the app or in the floating panel | Works, with the pretend Sarvam. Not yet tried on the real phone |
+| Do a task in another app, step by step | Works for simple tasks: dark mode, brightness, an SMS, a call, free storage, a YouTube search. Each step takes a few seconds. Not yet tried by voice or on the real phone |
 | Make text bigger or smaller | Works |
 | Set an alarm | Works, and checks that Android has it. Also checked on the real phone |
-| Teach a task step by step on screen | Works in Settings. Android hides some switches from us (see Limits) |
+| Teach a task step by step on screen | Works in Settings, but it sometimes looks in a wrong page first. Android hides some switches from us (see Limits) |
 | Check a message for fraud | Works, by sharing or pasting the message |
 | UPI practice with pretend money | Works |
 | Find a camera photo by describing it | Works |
@@ -33,7 +36,8 @@ Sarvam** that returns fixed answers. The real WhatsApp has not been tried.
 |---|---|
 | Listen | Saaras v4 (speech to text) |
 | Understand, and pick one tool from a fixed list | Sarvam 105B |
-| Do, teach or stop; the next thing to tap; signs of fraud; matching photos | Prism |
+| Work out the next step of a task or a lesson from what is on the screen | Sarvam 105B, with thinking |
+| Do, teach or stop; checking each step; signs of fraud; matching photos | Prism |
 | Describe photos | Gemma 4 on Token Factory |
 | Speak | Bulbul v4 Flash |
 
@@ -41,11 +45,16 @@ The phone talks only to our server, and the server talks to Sarvam. The Sarvam k
 
 Some rules are plain code, so they hold whatever a model says:
 
-- Nothing is sent without a clear yes. Silence, noise or an unclear answer never counts as one.
+- Silence, noise or an unclear answer never counts as a yes.
+- It never taps on Android's permission boxes. It waits for you to choose.
 - Payment and bank apps, and screens with a PIN, OTP or password box, are not read.
 - In teach mode it only marks things that are really on the screen. If it isn't sure, it says so.
 - It never says that a link or message is safe. It says "ख़तरा है" or "कन्फ़र्म नहीं हुआ".
 - If two contacts match a name, it stops instead of choosing one.
+
+Before a step that sends, calls or deletes, it asks you first. A model decides which steps
+those are, with extra checks in code, so watch the screen while it works. It stops at Pay and Buy buttons. You can stop
+it at any time with the ✕ button.
 
 ## Use it on your phone
 
@@ -77,7 +86,7 @@ In Notepad, put your key after `SARVAM_API_KEY=` and save. Then start the server
 .venv\Scripts\python -m uvicorn karya.api:app --app-dir server --port 8000
 ```
 
-**No key?** Start this one instead. It can't hear speech, so tap the examples in the app rather than using the mic:
+**No key?** Start this one instead. It can't hear speech, so type or tap the examples in the app rather than using the mic:
 
 ```powershell
 .venv\Scripts\python server\tests\fake_server.py
@@ -115,12 +124,12 @@ The first time takes several minutes. When it says `BUILD SUCCESSFUL`, KaryaAI i
 ### 5. Open KaryaAI for the first time
 
 1. Choose **हिन्दी** or **English**, then tap **Next** (आगे).
-2. Tap **Turn on** (चालू कीजिए) beside each permission you want. Only the mic is required.
+2. Tap **Turn on** (चालू कीजिए) beside each permission you want. You can skip the mic and type instead.
 
    | Permission | What it is for |
    |---|---|
    | Mic (माइक) | Hearing you |
-   | See the screen (स्क्रीन देखना) | Showing you where to tap, the floating mic, and WhatsApp photos |
+   | See the screen (स्क्रीन देखना) | Doing tasks in other apps, showing you where to tap, the floating mic, and WhatsApp photos |
    | Change text size (अक्षर बड़े करना) | Making text bigger or smaller |
    | Photos (फ़ोटो) | Finding or sending a photo |
 
@@ -128,24 +137,26 @@ The first time takes several minutes. When it says `BUILD SUCCESSFUL`, KaryaAI i
    some phones), then **KaryaAI**. Turn the switch on and tap **Allow**.
 4. Tap **Start** (शुरू कीजिए).
 
-### 6. Talk to it
+### 6. Talk or type
 
-1. Tap the mic and speak normally. It stops listening when you pause.
+1. Tap the mic and speak normally. It stops listening when you pause, and answers aloud. Or type in the box and tap send:
+   then it answers in text. Tap the speaker under a reply to hear it.
 2. Try one of these:
 
    | Say | What happens |
    |---|---|
    | "टेक्स्ट बड़ा करो" or "Make the text bigger" | The text on your phone gets bigger |
    | "सुबह 6 बजे का अलार्म लगाओ" or "Set an alarm for 6 in the morning" | The alarm is set |
-   | "रिंगटोन बदलना सिखाओ" or "Show me how to change the ringtone" | A yellow mark shows what to tap. You do the tapping |
+   | "रिंगटोन बदलना सिखाओ" or "Show me how to change the ringtone" | A yellow mark shows what to tap. It scrolls by itself, and you do the tapping |
 
-3. Before sending anything, it asks you. Say or tap **Yes** (हाँ) or **No** (नहीं).
-4. To stop it while it is thinking or working, tap the mic button again. In the floating panel, tap **✕**.
+3. Before sending anything, it asks you. Say, type or tap **Yes** (हाँ) or **No** (नहीं).
+4. To stop it while it is thinking or working, tap the stop button. In the floating panel, tap **✕**.
 
 More to try:
 
-- **In other apps:** with **See the screen** on, a small floating mic stays on top. Tap it to talk.
-- **Got a strange message?** Select it, tap **Share**, and choose **KaryaAI**. Or paste it under **Check a message**
+- **In other apps:** with **See the screen** on, a small floating mic stays on top. Tap it to talk, or tap the keyboard beside it to type.
+- **Start again:** the pencil at the top starts a new chat.
+- **Got a strange message?** Select it, tap **Share**, and choose **KaryaAI**. Or tap **+** and paste it under **Check a message**
   (मैसेज जाँचिए).
 - **New to UPI?** Tap **Practise UPI** (UPI सीखिए). The shop and the money are pretend.
 
@@ -167,7 +178,7 @@ Run that command again whenever you reconnect the cable.
 | Problem | What to do |
 |---|---|
 | "KaryaAI can't be reached" | Check that the server window is open, then run the command under **Next time** again |
-| "I didn't hear anything" every time | The server without a key can't hear speech. Tap an example instead |
+| "I didn't hear anything" every time | The server without a key can't hear speech. Type, or tap an example |
 | The **See the screen** switch is grey | Tap it once anyway. Go back to KaryaAI, tap **Open app info**, then the three dots at the top, then **Allow restricted settings** |
 | `adb devices` shows nothing | Try another cable or USB port, and check that USB debugging is on |
 | `adb devices` says `unauthorized` | Unlock the phone and tap **Allow** |
@@ -192,7 +203,10 @@ cd android
 
 ## Limits
 
-- Speech, and the screen title and names of buttons on screen while teaching, are processed on Sarvam's servers, not on the phone.
+- Speech is processed on Sarvam's servers, not on the phone. So is the screen: the title and names of buttons while
+  teaching, and **all the words on the screen while it does a task**. Text already typed in boxes is left out,
+  and numbers that look like card numbers or codes are hidden.
+- It can't do things that need a sideways swipe, a long press or dragging, or things that are only a picture.
 - Google Play does not allow autonomous agents to use the accessibility API, so the app is installed directly.
 - Android 14 and later can hide sensitive switches, such as Wi-Fi and Airplane mode, from apps like ours. KaryaAI can
   lead you to that screen, but cannot mark the switch.

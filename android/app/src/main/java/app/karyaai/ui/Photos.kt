@@ -30,18 +30,19 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.karyaai.AssistantState
 import app.karyaai.KaryaApp
 import app.karyaai.R
+import app.karyaai.Route
 import app.karyaai.phone.Photo
 import java.text.DateFormat
 import java.util.Date
 
 /** Photos that match what the user described. Tap one to open it in the gallery. */
 @Composable
-fun Photos(app: KaryaApp, onBack: () -> Unit) {
+fun Photos(app: KaryaApp, go: (Route) -> Unit) {
     val search by app.photos.state.collectAsStateWithLifecycle()
     val state by app.assistant.state.collectAsStateWithLifecycle()
     val level by app.assistant.level.collectAsStateWithLifecycle()
     Column(Modifier.fillMaxSize().background(palette.paper)) {
-        Column(Modifier.statusBarsPadding()) { TopBar(stringResource(R.string.photos_heading), onBack) }
+        Column(Modifier.statusBarsPadding()) { TopBar(stringResource(R.string.photos_heading)) { go(Route.Home) } }
         LazyVerticalGrid(
             GridCells.Fixed(2), Modifier.weight(1f).padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -55,13 +56,13 @@ fun Photos(app: KaryaApp, onBack: () -> Unit) {
                         search.query.isNotEmpty() -> stringResource(R.string.photos_for, state.heard.ifBlank { search.query })
                         else -> ""
                     }
-                    Text(status, color = palette.ink, style = Type.strong)
-                    if (state != AssistantState()) Conversation(state.copy(heard = ""), app.assistant::answer, compact = true)
+                    Text(status, Modifier.padding(bottom = 6.dp), color = palette.soft, style = Type.small)
+                    if (state != AssistantState()) Latest(state.copy(heard = ""), app.assistant::answer, app.assistant::pick)
                 }
             }
             items(search.results, key = { it.id }) { Tile(it) }
         }
-        MicSlab(state.phase, level, app.assistant::tapMic)
+        Composer(app.assistant, state.phase, level, go)
     }
 }
 

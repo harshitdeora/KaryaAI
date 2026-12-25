@@ -70,9 +70,13 @@ class KaryaService : AccessibilityService() {
     }
 
     private fun refreshFront() {
-        val front = appRoot()?.packageName?.toString() ?: return
-        overlay?.frontApp?.value = front
+        val window = appWindow() ?: return
+        // A window we may not read is still not ours, so the panel has to show over it.
+        overlay?.frontApp?.value = window.root?.packageName?.toString().orEmpty()
     }
+
+    /** Something is in front that Android does not let us read, such as a permission box on newer phones. */
+    val isScreenHidden: Boolean get() = appWindow()?.let { it.root == null } == true
 
     /** The app the user is looking at, ignoring the keyboard, the status bar and our own overlay. */
     fun appRoot(): AccessibilityNodeInfo? = appWindow()?.root
@@ -80,6 +84,11 @@ class KaryaService : AccessibilityService() {
     private fun appWindow(): AccessibilityWindowInfo? {
         val apps = windows.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
         return apps.firstOrNull { it.isActive } ?: apps.firstOrNull { it.isFocused } ?: apps.firstOrNull()
+    }
+
+    /** We are about to press something, so what follows is a change worth waiting for. */
+    fun expectChange() {
+        lastChange = System.currentTimeMillis()
     }
 
     /** Another app is about to open. Wait until it has replaced ours, so that we never read our own screen. */

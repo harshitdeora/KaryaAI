@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -67,7 +68,7 @@ fun Check(app: KaryaApp, shared: String, onBack: () -> Unit) {
 
     Column(Modifier.fillMaxSize().background(palette.paper).systemBarsPadding().imePadding()) {
         TopBar(stringResource(R.string.check_title), onBack)
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
             val found = result
             if (found != null) {
                 Verdict(found) { context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:1930"))) }
@@ -82,7 +83,7 @@ fun Check(app: KaryaApp, shared: String, onBack: () -> Unit) {
                 notice?.let { Text(stringResource(it.text()), color = palette.danger, style = Type.body) }
                 if (checking) {
                     Text(stringResource(R.string.check_working), color = palette.ink, style = Type.strong)
-                    VoiceLine(Phase.Thinking, 0f, Modifier.fillMaxWidth().heightIn(min = 48.dp), palette.blueText)
+                    VoiceLine(Phase.Thinking, 0f, Modifier.fillMaxWidth().height(40.dp))
                 } else {
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         BigButton(

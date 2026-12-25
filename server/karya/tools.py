@@ -53,7 +53,7 @@ class Tool:
                     raise ValueError(f"{key} is out of range")
             else:
                 value = str(value).strip() if value is not None else ""
-                if not value or len(value) > 200:
+                if not value or len(value) > 300:
                     raise ValueError(f"{key} is missing or too long")
                 if "enum" in spec and value not in spec["enum"]:
                     raise ValueError(f"{key} must be one of {spec['enum']}")
@@ -70,7 +70,7 @@ TOOLS: dict[str, Tool] = {
     for t in [
         Tool(
             name="set_text_size",
-            description="Make the text on the whole phone bigger or smaller.",
+            description="Make the text on the whole phone bigger or smaller, or put it back to how it was (default).",
             properties={"level": _text("Target text size.", enum=["smaller", "default", "larger", "largest"])},
             lesson=lambda a: ("Change the phone's font size in display settings", "Settings"),
         ),
@@ -78,7 +78,9 @@ TOOLS: dict[str, Tool] = {
             name="set_alarm",
             description=(
                 "Set an alarm on the phone. Work out the time from the current time in the user's message, "
-                "e.g. 'in half an hour'. If the user did not say when, ask instead of calling this."
+                "e.g. 'in half an hour'. It rings the next time the clock shows that time, so a time that has passed today "
+                "means tomorrow. If they gave an hour, never ask which day, or morning or evening: "
+                "take the next time it comes. If they gave no time at all, ask instead of calling this."
             ),
             properties={
                 "hour": {"type": "integer", "minimum": 0, "maximum": 23, "description": "Hour, 24-hour clock."},
@@ -89,13 +91,13 @@ TOOLS: dict[str, Tool] = {
         ),
         Tool(
             name="open_app",
-            description="Open an app on the phone.",
+            description="Open an app on the phone. Only when opening it is all they want. To do something inside the app, call use_phone instead.",
             properties={"app_name": _text("The app's usual English name, e.g. WhatsApp, Camera, YouTube.")},
             lesson=lambda a: (f"Open {a['app_name']} from the home screen", ""),
         ),
         Tool(
             name="send_whatsapp_photo",
-            description="Send one photo from this phone to a WhatsApp contact.",
+            description="Send one photo from this phone to a WhatsApp contact. It finds the photo itself, from a description.",
             properties={
                 "contact_name": _text("Who to send it to, exactly as the user said it."),
                 "photo": _text("'latest' for the newest photo, else a short English description of the photo."),
@@ -105,19 +107,35 @@ TOOLS: dict[str, Tool] = {
         ),
         Tool(
             name="find_photo",
-            description="Find photos on this phone from a description and show them. Does not send them.",
+            description="Find photos on this phone from a description and show them. To send one to someone, use send_whatsapp_photo instead.",
             properties={"description": _text("What is in the photo, in English, with any date the user gave.")},
             lesson=lambda a: (f"Find a photo of {a['description']} using search", "Photos"),
         ),
         Tool(
-            name="show_me_how",
+            name="use_phone",
             description=(
-                "Guide the user step by step on their own screen, for any phone task the other tools do not "
-                "cover, such as Wi-Fi, brightness, storage or blocking a number. Never for payments, banking, "
-                "PINs, passwords or OTPs."
+                "Do any other task on the phone by reading the screen and tapping through apps, step by step: change a "
+                "setting, look something up on the phone, send a text message, make a call, block a number. It asks the "
+                "user before anything is sent, called or deleted. Never for payments, banking, PINs, passwords or OTPs."
             ),
             properties={
-                "goal": _text("The task, in English, in a few words."),
+                "goal": _text(
+                    "The whole task as an instruction in English, not the user's sentence, with every detail they gave: names, "
+                    "numbers, times. Put the words of a message in quotes, unchanged, in the user's own language, e.g. "
+                    "Send Ravi an SMS saying: 'kal chhutti hai'."
+                ),
+                "app": _text("The app where the task starts, by its English name, e.g. Settings, WhatsApp, Phone."),
+            },
+            lesson=lambda a: (a["goal"], a["app"]),
+        ),
+        Tool(
+            name="show_me_how",
+            description=(
+                "Teach the user a phone task on their own screen: they do the tapping. Only when they ask to learn or "
+                "to be shown, and no other tool matches. Never for payments, banking, PINs, passwords or OTPs."
+            ),
+            properties={
+                "goal": _text("What they want to change or do, in one plain English sentence, whatever language they spoke. Do not name menus."),
                 "app": _text("The app where the task starts, by its English name, e.g. Settings."),
             },
             lesson=lambda a: (a["goal"], a["app"]),

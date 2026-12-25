@@ -134,12 +134,30 @@ class Sarvam:
             kwargs["tools"] = tools
             kwargs["tool_choice"] = tool_choice
         if s.chat_model == "sarvam-105b":
-            if not think:
-                kwargs["reasoning_effort"] = None  # sent as null, which turns reasoning off
-            elif s.reasoning_effort:
-                kwargs["reasoning_effort"] = s.reasoning_effort
+            # None is sent as null, which turns reasoning off. Leaving it out would turn it on.
+            kwargs["reasoning_effort"] = s.reasoning_effort if think else None
         r = self._call("llm", lambda: self.client.chat.completions(**kwargs))
+        if r.choices[0].finish_reason == "length":
+            log.warning("llm: the reply hit the token limit, so it is cut off or empty")
         return r.choices[0].message
+
+    def operate(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]], think: bool = True, room: int = 2048):
+        """Choose one step on the phone's screen. The model thinks first here: a wrong tap costs more than two seconds.
+
+        tool_choice stays on "auto", because "required" makes the model skip its thinking.
+        """
+        s = self.settings
+        if not think:
+            quick = {"model": s.chat_model, "messages": messages, "tools": tools, "tool_choice": "required", "max_tokens": 600, "temperature": 0.1}
+            if s.chat_model == "sarvam-105b":
+                quick["reasoning_effort"] = None
+            return self._call("operate", lambda: self.client.chat.completions(**quick)).choices[0].message
+        kwargs: dict[str, Any] = {
+            "model": s.operate_model, "messages": messages, "tools": tools, "tool_choice": "auto", "max_tokens": room, "temperature": 0.1,
+        }
+        if s.operate_model == "sarvam-105b":
+            kwargs["reasoning_effort"] = s.reasoning_effort
+        return self._call("operate", lambda: self.client.chat.completions(**kwargs)).choices[0].message
 
     # -- Token Factory: looking at photos ----------------------------------
 

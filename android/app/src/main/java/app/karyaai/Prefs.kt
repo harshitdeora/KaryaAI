@@ -23,8 +23,19 @@ class Prefs(context: Context) {
     private val _floatingMic = MutableStateFlow(store.getBoolean("floating_mic", true))
     val floatingMic: StateFlow<Boolean> = _floatingMic
 
+    private val _speakAll = MutableStateFlow(store.getBoolean("speak_all", false))
+
+    /** Speak replies even to someone who typed. */
+    val speakAll: StateFlow<Boolean> = _speakAll
+
     /** A random ID for this conversation. It says nothing about the user or the phone. */
-    val session: String = UUID.randomUUID().toString()
+    @Volatile var session: String = UUID.randomUUID().toString()
+        private set
+
+    /** The server forgets a conversation we stop using. */
+    fun newSession() {
+        session = UUID.randomUUID().toString()
+    }
 
     var welcomed: Boolean
         get() = store.getBoolean("welcomed", false)
@@ -50,6 +61,11 @@ class Prefs(context: Context) {
     fun setLanguage(value: AppLanguage) {
         store.edit { putString("language", value.tag) }
         _language.value = value
+    }
+
+    fun setSpeakAll(value: Boolean) {
+        store.edit { putBoolean("speak_all", value) }
+        _speakAll.value = value
     }
 
     fun setFloatingMic(value: Boolean) {

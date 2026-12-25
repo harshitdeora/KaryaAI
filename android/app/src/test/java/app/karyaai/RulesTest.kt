@@ -40,6 +40,27 @@ class GuardTest {
     }
 }
 
+class DoModeGuardTest {
+    @Test fun `number keys under a secret title are private`() {
+        val keys = ('0'..'9').map { it.toString() }
+        assertTrue(Guard.isSecretKeypad(keys + "Enter UPI PIN"))
+        assertFalse(Guard.isSecretKeypad(keys + "Calculator"))
+        assertFalse(Guard.isSecretKeypad(listOf("Never share your OTP", "Send")))
+    }
+
+    @Test fun `codes in messages are hidden, ordinary numbers are not`() {
+        assertEquals("Your OTP is ••••. Do not share.", Guard.mask("Your OTP is 482913. Do not share."))
+        assertEquals("•••• आपका ओटीपी है", Guard.mask("4829 आपका ओटीपी है"))
+        assertEquals("Card •••• saved", Guard.mask("Card 4111 1111 1111 1111 saved"))
+        for (plain in listOf("Meet at 7:30", "Call 98765 43210", "128 GB used", "Alarm 06:00")) assertEquals(plain, Guard.mask(plain))
+    }
+
+    @Test fun `pay buttons are never pressed`() {
+        for (label in listOf("Pay ₹299", "Buy now", "Place order", "भुगतान करें", "Proceed to pay")) assertTrue(label, Guard.isPayButton(label))
+        for (label in listOf("Send", "Display", "Payment history", "Rahul\nPlease pay me back", "Play")) assertFalse(label, Guard.isPayButton(label))
+    }
+}
+
 class SameScreenTest {
     private val sound = listOf("Navigate up", "Ring", "Vibrate", "Ringtone", "Alarm")
 
@@ -52,6 +73,36 @@ class SameScreenTest {
         assertFalse(mostlySame(sound, listOf("Navigate up", "Marimba", "Chimes", "Bells")))
         assertFalse(mostlySame(sound, emptyList()))
         assertFalse(mostlySame(emptyList(), sound))
+    }
+}
+
+class ConversationTest {
+    private val chat = Conversation()
+
+    @Test fun `steps go to the running task only`() {
+        chat.said("dark mode on karo")
+        chat.startTask(teaching = false)
+        chat.step("Display")
+        chat.step("Display") // the same step again is not news
+        chat.step("")
+        chat.reply("Which one?", "en-IN")
+        chat.step("Dark theme")
+        chat.endTask(Entry.Status.Done)
+        chat.step("too late")
+        chat.endTask(Entry.Status.Stopped)
+        val task = chat.entries.value[1] as Entry.Task
+        assertEquals(listOf("Display", "Dark theme"), task.steps)
+        assertEquals(Entry.Status.Done, task.status)
+    }
+
+    @Test fun `every entry has its own id, also after a new chat`() {
+        chat.said("one")
+        chat.reply("two", "en-IN")
+        val before = chat.entries.value.map { it.id }
+        chat.clear()
+        assertTrue(chat.entries.value.isEmpty())
+        chat.said("three")
+        assertEquals(3, (before + chat.entries.value.map { it.id }).toSet().size)
     }
 }
 

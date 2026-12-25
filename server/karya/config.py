@@ -16,6 +16,7 @@ load_dotenv(REPO_ROOT / ".env")
 class Settings:
     api_key: str
     chat_model: str
+    operate_model: str
     reasoning_effort: str | None
     stt_model: str
     stt_mode: str
@@ -35,7 +36,8 @@ def load_settings() -> Settings:
     effort = os.getenv("CHAT_REASONING_EFFORT", "low").strip() or None
     return Settings(
         api_key=key,
-        chat_model=os.getenv("CHAT_MODEL", "sarvam-105b"),
+        chat_model=os.getenv("CHAT_MODEL", "sarvam-105b-conversations"),
+        operate_model=os.getenv("OPERATE_MODEL", "sarvam-105b"),
         reasoning_effort=None if effort == "none" else effort,
         stt_model=os.getenv("STT_MODEL", "saaras:v4"),
         stt_mode=os.getenv("STT_MODE", "codemix"),

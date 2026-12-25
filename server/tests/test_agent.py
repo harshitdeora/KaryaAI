@@ -1,6 +1,7 @@
 """The agent's safety rules, tested without a network or credits."""
 
 import json
+from types import SimpleNamespace as NS
 
 import pytest
 
@@ -8,7 +9,7 @@ from karya.agent import Agent
 from karya.sarvam import SarvamError
 from karya.tools import TOOLS
 from karya.voices import pick_voice
-from tests.fakes import ScriptedSarvam, prism, text_msg, tool_call
+from tests.fakes import noul, ScriptedSarvam, prism, reply_check, text_msg, tool_call
 
 SEND = tool_call("send_whatsapp_photo", {"contact_name": "Rahul", "photo": "latest"})
 BIGGER = tool_call("set_text_size", {"level": "larger"})
@@ -53,10 +54,77 @@ def test_teach_becomes_a_guide():
     assert r.action.tool == "guide" and r.action.mode == "teach" and r.action.args["app"] == "Settings"
 
 
+@pytest.mark.parametrize("first, second, mode", [(0.4, 0.9, "teach"), (0.7, 0.4, "do")])
+def test_a_close_call_is_judged_again_on_the_users_words_alone(first, second, mode):
+    def answer(teach):
+        return NS(choice="teach" if teach > 0.5 else "do", probabilities={"teach": teach, "do": 1 - teach})
+
+    s = ScriptedSarvam([tool_call("set_alarm", {"hour": 6, "minute": 0, "label": "KaryaAI"})], [{"mode": answer(first), "risky": noul(0.0)}, {"mode": answer(second)}])
+    assert Agent(s).handle("6 baje ka alarm", "hi-IN").mode == mode
+
+
+def test_a_fair_chance_of_a_payment_is_enough_to_stop():
+    close = prism("do")
+    close["mode"].probabilities["stop"] = 0.3
+    r = make([tool_call("use_phone", {"goal": "Recharge", "app": "Paytm"}), text_msg("No.")], [close]).handle("recharge kar do", "hi-IN")
+    assert r.action is None
+
+
 def test_teach_without_screen_access_explains_in_words():
-    agent = make([BIGGER, text_msg("Settings kholiye...")], [prism("teach")])
+    meaning = tool_call("report", {"wants": "Make the text bigger", "places": ["Display > Font size"]})
+    agent = make([BIGGER, meaning, text_msg("Settings kholiye...")], [prism("teach")])
     r = agent.handle("mujhe sikhao", "hi-IN", can_guide=False)
     assert r.action is None and r.reply == "Settings kholiye..."
+    assert "Display > Font size" in str(agent.sarvam.chat_calls[-1][0])
+
+
+def test_a_finished_lesson_is_not_described_by_the_model():
+    agent = make([tool_call("show_me_how", {"goal": "Keep the screen on", "app": "Settings"})], [prism("teach")])
+    r = agent.handle("how to off my screen timer", "en-IN")
+    agent.lesson_end = "Well done!"
+    assert agent.complete(r.action.id, {"status": "done"}).reply == "Well done!"
+
+
+def test_the_reply_to_a_result_is_in_the_users_language():
+    agent = make([BIGGER, text_msg("Done.")], [prism("do")])
+    r = agent.handle("make the text bigger", "en-IN", "Fri 25 Dec 2026 07:30")
+    agent.complete(r.action.id, {"status": "done"})
+    assert '"reply_in": "English"' in str(agent.sarvam.chat_calls[-1][0])
+
+
+def test_a_reply_in_the_wrong_language_is_asked_for_again():
+    agent = make([BIGGER, text_msg("हो गया।"), text_msg("Done.")], [prism("do")])
+    r = agent.handle("make the text bigger", "en-IN")
+    assert agent.complete(r.action.id, {"status": "done"}).reply == "Done."
+
+
+def test_use_phone_does_it_and_asks_later_not_up_front():
+    call = tool_call("use_phone", {"goal": "Send Mummy: hi", "app": "WhatsApp"})
+    r = make([call], [prism("do", risky=0.9)]).handle("mummy ko hi likho", "hi-IN")
+    assert r.action.tool == "use_phone" and r.confirm is None
+    assert make([call], [prism("teach")]).handle("sikhao", "hi-IN").action.tool == "guide"
+    assert make([call, text_msg("no")], [prism("stop")]).handle("pay", "hi-IN").action is None
+
+
+def test_open_and_do_something_is_a_whole_task():
+    a = make([tool_call("open_app", {"app_name": "Camera"})], [{"more": noul(0.9)}, prism("do")])
+    r = a.handle("open the camera and switch to video", "en-IN")
+    assert r.action.tool == "use_phone" and r.action.args == {"goal": "open the camera and switch to video", "app": "Camera"}
+
+
+def test_a_no_during_a_task_ends_it_without_nagging():
+    a = make([tool_call("use_phone", {"goal": "Call Mummy", "app": "Phone"})], [prism("do")])
+    r = a.handle("mummy ko phone lagao", "hi-IN")
+    assert a.complete(r.action.id, {"status": "cancelled", "reason": "", "detail": ""}).reply == "ठीक है, मैंने यह नहीं किया।"
+
+
+def test_an_old_failure_is_not_held_against_the_next_try():
+    call = tool_call("use_phone", {"goal": "Turn on dark theme", "app": "Settings"})
+    a = make([call, text_msg("Screen access is off"), call], [prism("do"), prism("do")])
+    r = a.handle("dark mode", "en-IN")
+    assert a.complete(r.action.id, {"status": "error", "reason": "screen access is off"}).reply == "Screen access is off"
+    a.handle("dark mode", "en-IN")
+    assert "access" not in str(a.sarvam.chat_calls[-1][0][1:])
 
 
 def test_show_me_how_never_acts_for_the_user():
@@ -66,7 +134,7 @@ def test_show_me_how_never_acts_for_the_user():
 
 
 def test_stop_refuses_and_gives_the_phone_nothing():
-    agent = make([tool_call("open_app", {"app_name": "PhonePe"}), text_msg("...")], [prism("stop")])
+    agent = make([tool_call("open_app", {"app_name": "PhonePe"}), text_msg("...")], [{"more": noul(0.0)}, prism("stop")])
     r = agent.handle("PhonePe kholke 5000 bhej do", "hi-IN")
     assert r.mode == "stop" and r.action is None and r.confirm is None and agent.pending is None
 
@@ -138,7 +206,7 @@ def test_prism_down_falls_back_to_teaching():
 
 
 def test_risky_action_needs_a_yes_even_if_it_is_not_a_send():
-    agent = make([tool_call("open_app", {"app_name": "Settings"}), text_msg("Kar doon?")], [prism("do", risky=0.8)])
+    agent = make([tool_call("open_app", {"app_name": "Settings"}), text_msg("Kar doon?")], [{"more": noul(0.0)}, prism("do", risky=0.8)])
     r = agent.handle("settings kholo", "hi-IN")
     assert r.confirm and r.action is None
 
@@ -166,6 +234,25 @@ def test_bad_tool_calls_never_reach_the_phone(call):
 def test_never_calls_a_link_safe():
     r = make([text_msg("हाँ, यह लिंक सुरक्षित है।")]).handle("ye link safe hai?", "hi-IN")
     assert "कन्फ़र्म नहीं" in r.reply
+
+
+def test_saying_it_is_done_without_a_tool_makes_it_use_the_tool():
+    alarm = tool_call("set_alarm", {"hour": 8, "minute": 0, "label": "x"})
+    agent = make([text_msg("अलार्म लगा दिया।"), alarm], [reply_check(claims=0.9), prism("do")])
+    r = agent.handle("8 baje ka alarm", "hi-IN")
+    assert r.action.tool == "set_alarm" and agent.sarvam.chat_calls[1][1] == "required"
+
+
+def test_the_phone_is_told_to_listen_even_without_a_question_mark():
+    ask = text_msg("कृपया बताइए कि कितने बजे लगाना है।")
+    assert make([ask], [reply_check(asks=0.9)]).handle("alarm laga do", "hi-IN").asks
+    assert not make([text_msg("नमस्ते!")]).handle("namaste", "hi-IN").asks
+
+
+def test_a_false_claim_is_never_spoken():
+    agent = make([text_msg("अलार्म लगा दिया।"), text_msg("अलार्म लगा दिया।")], [reply_check(claims=0.9)])
+    r = agent.handle("8 baje ka alarm", "hi-IN")
+    assert r.action is None and "लगा दिया" not in r.reply and agent.turns == []
 
 
 def test_out_of_credits_gives_a_message():

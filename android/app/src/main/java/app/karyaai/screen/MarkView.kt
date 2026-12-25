@@ -11,7 +11,6 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.view.View
 import android.view.animation.DecelerateInterpolator
-import android.view.animation.LinearInterpolator
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -51,21 +50,20 @@ class MarkView(context: Context) : View(context) {
         val last = mark
         if (next == last) return
         mark = next
-        val moved = last is OverlayState.Mark.Around && next is OverlayState.Mark.Around && near(last.bounds, next.bounds)
-        if (!moved) animateIn(repeat = next is OverlayState.Mark.SwipeUp)
+        val moved = last != null && next != null && near(last.bounds, next.bounds)
+        if (!moved) animateIn()
         invalidate()
     }
 
     private fun near(a: Rect, b: Rect) = a.width() == b.width() && a.height() == b.height() && abs(a.top - b.top) < 200 * density
 
-    private fun animateIn(repeat: Boolean) {
+    private fun animateIn() {
         animator?.cancel()
         progress = 0f
         if (mark == null) return
         animator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = if (repeat) 1200 else 520
-            interpolator = if (repeat) LinearInterpolator() else DecelerateInterpolator()
-            repeatCount = if (repeat) ValueAnimator.INFINITE else 0
+            duration = 520
+            interpolator = DecelerateInterpolator()
             addUpdateListener {
                 progress = it.animatedValue as Float
                 invalidate()
@@ -78,11 +76,7 @@ class MarkView(context: Context) : View(context) {
 
     override fun onDraw(canvas: Canvas) {
         getLocationOnScreen(origin)
-        when (val m = mark) {
-            is OverlayState.Mark.Around -> loop(m.bounds)
-            OverlayState.Mark.SwipeUp -> arrow()
-            null -> return
-        }
+        loop(mark?.bounds ?: return)
         measure.setPath(stroke, false)
         drawn.reset()
         measure.getSegment(0f, measure.length * progress, drawn, true)
@@ -115,20 +109,6 @@ class MarkView(context: Context) : View(context) {
     }
 
     private fun squircle(v: Float) = sign(v) * abs(v).pow(0.45f)
-
-    /** The way the finger moves, which is up. */
-    private fun arrow() {
-        val x = width / 2f
-        val top = height * 0.52f
-        val bottom = height * 0.72f
-        val wing = 22 * density
-        stroke.reset()
-        stroke.moveTo(x - 3 * density, bottom)
-        stroke.quadTo(x + 9 * density, (top + bottom) / 2, x, top)
-        stroke.lineTo(x - wing, top + wing)
-        stroke.lineTo(x, top)
-        stroke.lineTo(x + wing, top + wing)
-    }
 
     override fun onDetachedFromWindow() {
         animator?.cancel()

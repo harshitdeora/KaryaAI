@@ -34,7 +34,7 @@ class MainActivity : ComponentActivity() {
                     Route.Setup -> Setup(app, home)
                     Route.Settings -> Settings(app, app.navigator::go)
                     Route.Practice -> Practice(app, home)
-                    Route.Photos -> Photos(app, home)
+                    Route.Photos -> Photos(app, app.navigator::go)
                     is Route.Check -> Check(app, r.shared, home)
                 }
             }

@@ -78,10 +78,10 @@ fun Practice(app: KaryaApp, onBack: () -> Unit) {
         // Always visible, so nobody mistakes this for a real payment.
         Text(
             stringResource(R.string.practice_banner),
-            Modifier.fillMaxWidth().background(palette.marker).padding(horizontal = 24.dp, vertical = 10.dp),
+            Modifier.fillMaxWidth().background(palette.marker).padding(horizontal = 20.dp, vertical = 8.dp),
             color = palette.onMarker, style = Type.strong,
         )
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
             Text(line, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = palette.ink, style = Type.reply)
             when (step) {
                 Lesson.Choose -> {

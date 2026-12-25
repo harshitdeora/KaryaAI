@@ -1,18 +1,30 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="share_label">KaryaAI से जाँचें</string>
-    <string name="service_summary">इससे KaryaAI स्क्रीन देखकर बताता है कि कहाँ दबाना है</string>
-    <string name="service_description">KaryaAI इससे स्क्रीन के बटनों के नाम पढ़ता है, सिखाते समय अगले बटन पर निशान लगाता है, और आपके “हाँ” कहने के बाद WhatsApp पर फ़ोटो भेजता है।\n\nये नाम KaryaAI के सर्वर और Sarvam AI को तभी भेजे जाते हैं जब आप KaryaAI इस्तेमाल कर रहे हों। पिन, ओटीपी या पासवर्ड वाली स्क्रीन, और पेमेंट या बैंक के ऐप नहीं पढ़े जाते।\n\nआप इसे यहीं से कभी भी बंद कर सकते हैं।</string>
+    <string name="service_summary">इससे KaryaAI स्क्रीन देखकर आपका काम करता है, या बताता है कि कहाँ दबाना है</string>
+    <string name="service_description">KaryaAI इससे स्क्रीन पढ़कर, दबाकर और लिखकर आपके बताए काम करता है, और सिखाते समय अगले बटन पर निशान लगाता है। कुछ भी भेजने, कॉल करने या मिटाने से पहले आपसे पूछता है।\n\nकाम करते समय स्क्रीन पर लिखे शब्द, जिनमें मैसेज और नाम भी हो सकते हैं, KaryaAI के सर्वर और Sarvam AI को जाते हैं। सिखाते समय सिर्फ़ बटनों के नाम जाते हैं। जब आप KaryaAI इस्तेमाल नहीं कर रहे, तब कुछ नहीं जाता। पिन, ओटीपी या पासवर्ड वाली स्क्रीन, और पेमेंट या बैंक के जो ऐप यह पहचानता है, नहीं पढ़े जाते।\n\nआप इसे यहीं से कभी भी बंद कर सकते हैं।</string>
 
-    <string name="home_title">बोलिए,\nक्या करना है?</string>
-    <string name="home_try">ऐसे बोलकर देखिए</string>
+    <string name="home_title">बताइए, क्या करना है?</string>
+    <string name="home_sub">अपनी भाषा में बोलिए या लिखिए</string>
+    <string name="ask_hint">KaryaAI से कहिए</string>
+    <string name="answer_hint">अपना जवाब लिखिए</string>
+    <string name="send">भेजिए</string>
+    <string name="more_tools">और सुविधाएँ</string>
+    <string name="new_chat">नई बातचीत</string>
+    <string name="type_instead">लिखकर बताइए</string>
+    <string name="cancel_mic">माइक बंद कीजिए</string>
+    <string name="read_aloud">बोलकर सुनाइए</string>
+    <string name="stop_reading">सुनाना रोकिए</string>
+    <string name="copy">कॉपी कीजिए</string>
+    <string name="retry">फिर कोशिश कीजिए</string>
+    <string name="task_done">पूरा हुआ</string>
+    <string name="task_stopped">रोक दिया</string>
+    <string name="task_unfinished">पूरा नहीं हुआ</string>
     <string name="try_text">टेक्स्ट बड़ा करो</string>
     <string name="try_alarm">सुबह 6 बजे का अलार्म लगाओ</string>
     <string name="try_teach">रिंगटोन बदलना सिखाओ</string>
     <string name="tool_practice">UPI सीखिए</string>
-    <string name="tool_practice_hint">नकली पैसों से</string>
     <string name="tool_check">मैसेज जाँचिए</string>
-    <string name="tool_check_hint">कहीं धोखा तो नहीं?</string>
     <string name="you_said">आपने कहा</string>
 
     <string name="mic_idle">दबाकर बोलिए</string>
@@ -22,7 +34,7 @@
     <string name="mic_acting">कर रही हूँ</string>
     <string name="mic_speaking">दबाकर बोलिए</string>
     <string name="mic_guiding">सिखा रही हूँ</string>
-    <string name="mic_stop_hint">रोकने के लिए दबाइए</string>
+    <string name="mic_waiting">आपका इंतज़ार है</string>
     <string name="stop">रोकिए</string>
     <string name="close">बंद कीजिए</string>
     <string name="back">पीछे</string>
@@ -35,21 +47,20 @@
     <string name="notice_busy">बहुत सारे सवाल एक साथ आ गए। एक मिनट रुककर फिर बोलिए।</string>
     <string name="notice_server">हमारी तरफ़ से कुछ गड़बड़ हुई। फिर से कोशिश कीजिए।</string>
     <string name="notice_mic">माइक किसी और ऐप में चल रहा है। उसे बंद करके फिर बोलिए।</string>
-    <string name="notice_not_heard">कुछ सुनाई नहीं दिया। दबाकर फिर बोलिए।</string>
+    <string name="notice_not_heard">कुछ सुनाई नहीं दिया। माइक दबाकर फिर बोलिए, या लिखिए।</string>
 
     <string name="setup_language">अपनी भाषा चुनिए</string>
     <string name="setup_language_hint">आप 11 भाषाओं में बोल सकते हैं। यहाँ सिर्फ़ स्क्रीन के शब्द बदलेंगे।</string>
     <string name="next">आगे</string>
     <string name="setup_title">KaryaAI को इजाज़त दीजिए</string>
     <string name="setup_done">शुरू कीजिए</string>
-    <string name="setup_later">शुरू करने के लिए माइक चाहिए</string>
+    <string name="setup_later">माइक के बिना आगे बढ़िए</string>
     <string name="turn_on">चालू कीजिए</string>
     <string name="is_on">चालू है</string>
-    <string name="optional">ज़रूरी नहीं</string>
     <string name="mic_title">माइक</string>
-    <string name="mic_why">आपकी बात सुनने के लिए। बटन दबाने पर ही सुनता है।</string>
+    <string name="mic_why">आपकी बात सुनने के लिए। माइक दबाने पर सुनता है, और जब यह कुछ पूछे तब आपका जवाब। माइक न हो तो लिख सकते हैं।</string>
     <string name="access_title">स्क्रीन देखना</string>
-    <string name="access_why">यह दिखाने के लिए कि कहाँ दबाना है, और आपके “हाँ” कहने पर WhatsApp फ़ोटो भेजने के लिए।</string>
+    <string name="access_why">दूसरे ऐप में आपका काम करने के लिए, और यह दिखाने के लिए कि कहाँ दबाना है। भेजने, कॉल करने या मिटाने से पहले आपसे पूछेगी।</string>
     <string name="access_steps">अगली स्क्रीन पर “Downloaded apps” दबाइए, फिर KaryaAI, और उसे चालू कीजिए।</string>
     <string name="access_help">बटन दब नहीं रहा? ऐप की जानकारी खोलिए, ऊपर तीन बिंदु दबाइए, फिर “Allow restricted settings” चुनिए।</string>
     <string name="access_help_button">ऐप की जानकारी खोलिए</string>
@@ -58,8 +69,10 @@
     <string name="photos_title">फ़ोटो</string>
     <string name="photos_why">आपके कहने पर फ़ोटो ढूँढने या भेजने के लिए।</string>
     <string name="privacy_title">फ़ोन से बाहर क्या जाता है</string>
-    <string name="privacy_body">आपकी आवाज़, और सिखाते समय स्क्रीन के बटनों के नाम, समझने के लिए KaryaAI के सर्वर और Sarvam AI को जाते हैं। पिन, ओटीपी, पासवर्ड और पेमेंट ऐप कभी नहीं पढ़े जाते।</string>
+    <string name="privacy_body">आप जो बोलते या लिखते हैं, वह समझने के लिए KaryaAI के सर्वर और Sarvam AI को जाता है। काम करते समय स्क्रीन पर लिखे शब्द भी जाते हैं, जिनमें दिख रहे मैसेज और नाम शामिल हैं, और सिखाते समय बटनों के नाम। पिन, ओटीपी या पासवर्ड वाली स्क्रीन, और जो पेमेंट ऐप यह पहचानता है, नहीं पढ़े जाते।</string>
 
+    <string name="permission_yours">Android पूछ रहा है: “%1$s” यह फ़ैसला आपका है। स्क्रीन पर अपना जवाब दबाइए।</string>
+    <string name="permission_hidden">स्क्रीन पर जो पूछा गया है, उसका जवाब सिर्फ़ आप दे सकते हैं। अपना जवाब दबाइए, फिर मैं आगे बढ़ूँगी।</string>
     <string name="photo_consent">फ़ोटो ढूँढने के लिए आपके कैमरे की आख़िरी 120 फ़ोटो की छोटी कॉपी एक बार Sarvam AI को जाएगी। ठीक है?</string>
     <string name="photos_heading">फ़ोटो</string>
     <string name="photos_looking">फ़ोटो देख रही हूँ: %2$d में से %1$d</string>
@@ -120,6 +133,8 @@
     <string name="enter">आगे</string>
 
     <string name="settings_language">स्क्रीन की भाषा</string>
+    <string name="settings_aloud">हर जवाब बोलकर सुनाइए</string>
+    <string name="settings_aloud_hint">तब भी, जब आप लिखकर पूछें</string>
     <string name="settings_mic">तैरता माइक</string>
     <string name="settings_mic_hint">दूसरे ऐप के ऊपर माइक दिखता है</string>
     <string name="settings_permissions">इजाज़तें</string>

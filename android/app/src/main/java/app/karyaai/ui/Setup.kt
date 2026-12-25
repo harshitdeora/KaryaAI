@@ -10,7 +10,6 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -24,9 +23,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -42,8 +41,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -60,7 +57,7 @@ import app.karyaai.screen.KaryaService
 fun Setup(app: KaryaApp, onDone: () -> Unit) {
     var choosingLanguage by rememberSaveable { mutableStateOf(!app.prefs.welcomed) }
     Column(
-        Modifier.fillMaxSize().background(palette.paper).systemBarsPadding().verticalScroll(rememberScrollState()).padding(24.dp),
+        Modifier.fillMaxSize().background(palette.paper).systemBarsPadding().verticalScroll(rememberScrollState()).padding(20.dp),
     ) {
         if (choosingLanguage) {
             Languages(app) { choosingLanguage = false }
@@ -75,8 +72,9 @@ fun Setup(app: KaryaApp, onDone: () -> Unit) {
 
 @Composable
 private fun Languages(app: KaryaApp, onNext: () -> Unit) {
-    Text(stringResource(R.string.setup_language), Modifier.padding(top = 24.dp).semantics { heading() }, color = palette.ink, style = Type.title)
-    Text(stringResource(R.string.setup_language_hint), Modifier.padding(top = 12.dp, bottom = 28.dp), color = palette.soft, style = Type.body)
+    Mark(Modifier.padding(top = 40.dp))
+    Text(stringResource(R.string.setup_language), Modifier.padding(top = 18.dp).semantics { heading() }, color = palette.ink, style = Type.title)
+    Text(stringResource(R.string.setup_language_hint), Modifier.padding(top = 4.dp, bottom = 24.dp), color = palette.soft, style = Type.body)
     LanguageChoice(app)
     Spacer(Modifier.height(28.dp))
     BigButton(R.string.next, onNext, Modifier.fillMaxWidth())
@@ -85,19 +83,16 @@ private fun Languages(app: KaryaApp, onNext: () -> Unit) {
 @Composable
 fun LanguageChoice(app: KaryaApp) {
     val chosen by app.prefs.language.collectAsStateWithLifecycle()
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Group {
         for (language in AppLanguage.entries) {
             val on = language == chosen
-            Surface(
-                onClick = { app.prefs.setLanguage(language) },
-                modifier = Modifier.semantics { role = Role.RadioButton; selected = on },
-                shape = Round, color = palette.surface,
-                border = BorderStroke(if (on) 3.dp else 1.dp, if (on) palette.blueText else palette.line),
+            if (language.ordinal > 0) Rule(Modifier.padding(horizontal = 18.dp))
+            Row(
+                Modifier.fillMaxWidth().selectable(on, role = Role.RadioButton) { app.prefs.setLanguage(language) }.heightIn(min = 56.dp).padding(horizontal = 18.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(Modifier.fillMaxWidth().heightIn(min = 68.dp).padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(language.label, Modifier.weight(1f), color = palette.ink, style = Type.strong)
-                    if (on) Icon(painterResource(R.drawable.ic_check), null, Modifier.size(28.dp), tint = palette.blueText)
-                }
+                Text(language.label, Modifier.weight(1f), color = palette.ink, style = if (on) Type.strong else Type.body)
+                if (on) Icon(painterResource(R.drawable.ic_check), null, Modifier.size(24.dp), tint = palette.blueText)
             }
         }
     }
@@ -125,10 +120,10 @@ private fun Permissions(app: KaryaApp, onDone: () -> Unit) {
         if (answers.isNotEmpty() && answers.values.none { it }) appInfo()
     }
 
-    Text(stringResource(R.string.setup_title), Modifier.padding(bottom = 20.dp).semantics { heading() }, color = palette.ink, style = Type.heading)
+    Text(stringResource(R.string.setup_title), Modifier.padding(top = 12.dp, bottom = 20.dp).semantics { heading() }, color = palette.ink, style = Type.title)
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Permission(R.string.mic_title, R.string.mic_why, hasMic, optional = false) { asker.launch(arrayOf(Manifest.permission.RECORD_AUDIO)) }
-        Permission(R.string.access_title, R.string.access_why, hasAccess, optional = true, steps = R.string.access_steps) {
+        Permission(R.string.mic_title, R.string.mic_why, hasMic) { asker.launch(arrayOf(Manifest.permission.RECORD_AUDIO)) }
+        Permission(R.string.access_title, R.string.access_why, hasAccess, steps = R.string.access_steps) {
             // Android lets only system apps open our own switch, so say where it is, on top of the page that opens.
             Toast.makeText(context, R.string.access_toast, Toast.LENGTH_LONG).show()
             context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
@@ -140,25 +135,24 @@ private fun Permissions(app: KaryaApp, onDone: () -> Unit) {
                 BigButton(R.string.access_help_button, ::appInfo, Modifier.padding(top = 10.dp).fillMaxWidth(), filled = false)
             }
         }
-        Permission(R.string.size_title, R.string.size_why, hasSize, optional = true) { actions.askToChangeSettings() }
-        Permission(R.string.photos_title, R.string.photos_why, hasPhotos, optional = true) { asker.launch(PhotoFinder.permissions) }
+        Permission(R.string.size_title, R.string.size_why, hasSize) { actions.askToChangeSettings() }
+        Permission(R.string.photos_title, R.string.photos_why, hasPhotos) { asker.launch(PhotoFinder.permissions) }
     }
     Text(stringResource(R.string.privacy_title), Modifier.padding(top = 28.dp), color = palette.ink, style = Type.strong)
     Text(stringResource(R.string.privacy_body), Modifier.padding(top = 4.dp, bottom = 28.dp), color = palette.soft, style = Type.body)
-    BigButton(if (hasMic) R.string.setup_done else R.string.setup_later, onDone, Modifier.fillMaxWidth(), enabled = hasMic)
+    BigButton(if (hasMic) R.string.setup_done else R.string.setup_later, onDone, Modifier.fillMaxWidth(), filled = hasMic)
 }
 
 @Composable
-private fun Permission(@StringRes title: Int, @StringRes why: Int, on: Boolean, optional: Boolean, @StringRes steps: Int? = null, onTurnOn: () -> Unit) {
-    Surface(shape = Round, color = palette.surface) {
-        Column(Modifier.fillMaxWidth().padding(18.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+private fun Permission(@StringRes title: Int, @StringRes why: Int, on: Boolean, @StringRes steps: Int? = null, onTurnOn: () -> Unit) {
+    Group {
+        Column(Modifier.padding(18.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(title), Modifier.weight(1f), color = palette.ink, style = Type.strong)
-                if (on) Tag(stringResource(R.string.is_on), palette.go) else if (optional) Text(stringResource(R.string.optional), color = palette.soft, style = Type.small)
+                if (on) Tag(stringResource(R.string.is_on), palette.go) else SmallButton(stringResource(R.string.turn_on), onTurnOn)
             }
             Text(stringResource(why), Modifier.padding(top = 4.dp), color = palette.soft, style = Type.small)
             if (!on && steps != null) Text(stringResource(steps), Modifier.padding(top = 10.dp), color = palette.ink, style = Type.small)
-            if (!on) BigButton(R.string.turn_on, onTurnOn, Modifier.padding(top = 14.dp).fillMaxWidth())
         }
     }
 }

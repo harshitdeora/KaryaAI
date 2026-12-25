@@ -3,18 +3,78 @@ package app.karyaai.screen
 import android.graphics.Rect
 import android.view.accessibility.AccessibilityNodeInfo
 import app.karyaai.net.ScreenElement
+import kotlin.math.roundToInt
 
 /** One thing on the screen that the user can tap, slide or type in. */
-class Item(val node: AccessibilityNodeInfo, val id: Int, val label: String, val kind: String, val on: Boolean?) {
+class Item(
+    val node: AccessibilityNodeInfo,
+    val id: Int,
+    val label: String,
+    val kind: String,
+    val on: Boolean?,
+    /** Everything written on it, for do mode. */
+    val fullLabel: String = label,
+    /** Where a slider is, or what is typed in a text box. The typed words never leave the phone, unless KaryaAI typed them. */
+    val words: String = "",
+    /** One of a list where only one can be on, such as 30 seconds or 1 minute. */
+    val isOption: Boolean = false,
+) {
+    val name: String get() = label.lineSequence().first().take(100)
     val bounds: Rect get() = Rect().also(node::getBoundsInScreen)
-    fun forServer() = ScreenElement(id, label.take(120), kind, on)
+    fun forServer() = ScreenElement(id, label.take(120), if (isOption) "option" else kind, on.takeIf { kind == "switch" })
 }
 
-class Screen(val packageName: String, val title: String, val items: List<Item>, val isPrivate: Boolean, val canScroll: Boolean) {
+/** One readable thing in reading order: plain text, or something to act on. */
+class Part(val text: String, val item: Item? = null)
+
+class Screen(
+    val packageName: String,
+    val title: String,
+    val items: List<Item>,
+    val isPrivate: Boolean,
+    val parts: List<Part> = emptyList(),
+    val asksPermission: Boolean = false,
+    private val scrollers: List<AccessibilityNodeInfo> = emptyList(),
+) {
+    val fullLabels: List<String> get() = parts.map { it.text }
+    val canScrollDown get() = scroller(down = true) != null
+    val canScrollUp get() = scroller(down = false) != null
+
+    /**
+     * Whether scrolling down would show more. Some pages say they can scroll although everything fits,
+     * which shows as an empty space under the last thing on the page.
+     */
+    val moreBelow: Boolean
+        get() {
+            val list = scroller(down = true)?.first ?: return false
+            val frame = Rect().also(list::getBoundsInScreen)
+            val end = lowestEdge(list, 0) ?: return true
+            return frame.bottom - end < frame.height() / 10
+        }
+
+    private fun lowestEdge(node: AccessibilityNodeInfo, depth: Int): Int? {
+        if (!node.isVisibleToUser || depth > 25) return null
+        if (node.childCount == 0) return if (depth == 0) null else Rect().also(node::getBoundsInScreen).bottom
+        return (0 until node.childCount).mapNotNull { i -> node.getChild(i)?.let { lowestEdge(it, depth + 1) } }.maxOrNull()
+    }
+
+    /** Like [signature], but over every word on the screen. */
+    val fullSignature: Int = parts.map { Triple(it.text, it.item?.on, it.item?.words) }.hashCode() * 31 + (packageName + title).hashCode()
+
+    /** The biggest list that can still move that way, and the action that moves it. */
+    fun scroller(down: Boolean): Pair<AccessibilityNodeInfo, Int>? {
+        val ways = with(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD) {
+            if (down) listOf(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_DOWN.id, id)
+            else listOf(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_UP.id, AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD.id)
+        }
+        return scrollers.mapNotNull { node -> ways.firstOrNull { way -> node.actionList.any { it.id == way } }?.let { node to it } }
+            .maxByOrNull { (node, _) -> Rect().also(node::getBoundsInScreen).run { width() * height() } }
+    }
+
     val labels: List<String> get() = items.map { it.label }
 
     /** Changes when the screen shows something different, but not when it only redraws. */
-    val signature: Int = items.map { Triple(it.label, it.kind, it.on) }.hashCode() * 31 + packageName.hashCode()
+    val signature: Int = items.map { Triple(it.label, it.kind, it.on.takeIf { _ -> it.kind == "switch" }) }.hashCode() * 31 + packageName.hashCode()
 }
 
 /** Is this still the same screen, perhaps scrolled or with some text updated? Then most of its items are still there. */
@@ -32,20 +92,26 @@ object ScreenReader {
         val packageName = root.packageName?.toString().orEmpty()
         val facts = mutableListOf<Guard.Facts>()
         val items = mutableListOf<Item>()
-        var canScroll = false
+        val parts = mutableListOf<Part>()
+        val scrollers = mutableListOf<AccessibilityNodeInfo>()
+        var asksPermission = packageName.endsWith(".packageinstaller")
         var seen = 0
 
         fun walk(node: AccessibilityNodeInfo, insideItem: Boolean) {
-            if (seen++ > MAX_NODES || !node.isVisibleToUser) return
+            if (seen++ > MAX_NODES) return
+            if (!node.isVisibleToUser) {
+                // Some apps call the frame around a text box invisible while the box itself is on the screen.
+                for (i in 0 until node.childCount) node.getChild(i)?.let { walk(it, insideItem) }
+                return
+            }
+            if (node.viewIdResourceName?.substringAfter('/')?.startsWith("permission_allow") == true) asksPermission = true
+            if (node.isScrollable && !isSlider(node) && !movesSideways(node)) scrollers += node
             if (node.isEditable || node.isPassword) {
                 facts += Guard.Facts(
                     listOfNotNull(node.hintText, node.contentDescription, node.viewIdResourceName?.substringAfter('/')?.replace('_', ' '))
                         .joinToString(" "),
                     node.isPassword, node.isEditable,
                 )
-            }
-            if (node.actionList.any { it.id == AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD.id } && !isSlider(node)) {
-                canScroll = true
             }
             // A row that opens something, with a switch inside it, is two separate things to tap.
             val usable = node.isEnabled && (node.isClickable || node.isEditable || isSlider(node) || (node.isCheckable && !insideItem))
@@ -55,15 +121,61 @@ object ScreenReader {
                 if (label.isNotBlank() && !Rect().also(node::getBoundsInScreen).isEmpty) {
                     // In Settings the row takes the tap, but the switch inside it knows whether it is on.
                     val switch = if (node.isCheckable) node else innerSwitch(node)
-                    items += Item(node, items.size, label, if (switch != null) "switch" else kind(node), switch?.let(::checked))
+                    val item = Item(
+                        node, items.size, label, if (switch != null) "switch" else kind(node), switch?.let(::checked) ?: selected(node),
+                        fullLabel = if (node.isEditable) label else allWords(node).ifEmpty { label },
+                        words = when {
+                            isSlider(node) -> "at ${position(node)}%"
+                            node.isEditable && !node.isShowingHintText -> node.text?.toString().orEmpty()
+                            else -> ""
+                        },
+                        isOption = switch?.className?.let { "Radio" in it || "CheckedTextView" in it } == true,
+                    )
+                    items += item
+                    parts += Part(item.fullLabel, item)
                 }
+            } else if (!insideItem) {
+                // Words that are not on a button: headings, messages, values.
+                (node.text ?: node.contentDescription)?.toString()?.let(::plain)?.takeIf { it.isNotEmpty() }?.let { parts += Part(it) }
             }
             for (i in 0 until node.childCount) node.getChild(i)?.let { walk(it, insideItem || usable) }
         }
         walk(root, false)
 
-        val isPrivate = Guard.isPrivate(packageName, facts)
-        return Screen(packageName, title, if (isPrivate) emptyList() else items, isPrivate, canScroll)
+        val isPrivate = Guard.isPrivate(packageName, facts) || Guard.isSecretKeypad(parts.map { it.text } + title)
+        if (isPrivate) return Screen(packageName, title, emptyList(), true)
+        return Screen(packageName, title, items, false, parts, asksPermission, scrollers)
+    }
+
+    private fun plain(text: String) = text.replace('\u2011', '-').replace('\u00a0', ' ').trim()
+
+    /** Rows of tabs, pictures and pages that move left and right. */
+    private fun movesSideways(node: AccessibilityNodeInfo): Boolean {
+        val name = node.className?.toString().orEmpty()
+        val grid = node.collectionInfo
+        return "Pager" in name || "Horizontal" in name || (grid != null && grid.rowCount == 1 && grid.columnCount > 1)
+    }
+
+    /** Which tab is open. Other things that are "selected" are mostly noise. */
+    private fun selected(node: AccessibilityNodeInfo): Boolean? = if (node.isSelected) true else null
+
+    /** Everything written on an item, without the buttons inside it, which are listed by themselves. */
+    private fun allWords(item: AccessibilityNodeInfo): String {
+        val words = LinkedHashSet<String>()
+        fun gather(n: AccessibilityNodeInfo, depth: Int) {
+            if (words.size >= 12 || depth > 10 || !n.isVisibleToUser || n.isPassword || n.isEditable) return
+            if (depth > 0 && n.isClickable && n.isEnabled) return
+            for (own in listOf(n.contentDescription, n.text)) own?.toString()?.let(::plain)?.takeIf { it.isNotEmpty() }?.let { words += it }
+            for (i in 0 until n.childCount) n.getChild(i)?.let { gather(it, depth + 1) }
+        }
+        gather(item, 0)
+        return words.joinToString("\n")
+    }
+
+    fun position(slider: AccessibilityNodeInfo): Int {
+        val range = slider.rangeInfo ?: return 0
+        val length = range.max - range.min
+        return if (length <= 0) 0 else ((range.current - range.min) * 100 / length).roundToInt()
     }
 
     private fun isSlider(node: AccessibilityNodeInfo) =

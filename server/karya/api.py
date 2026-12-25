@@ -22,11 +22,11 @@ from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, Respon
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from . import guide, photos, safety
+from . import guide, operate, photos, safety
 from .agent import Agent, TurnResult, failure_reply
 from .config import Settings, load_settings
 from .sarvam import Sarvam, SarvamError
-from .voices import DEFAULT_LANGUAGE, normalize_language
+from .voices import DEFAULT_LANGUAGE, normalize_language, typed_language
 
 log = logging.getLogger("karya")
 
@@ -43,8 +43,9 @@ class Session:
     agent: Agent
     sarvam: Sarvam
     language: str = DEFAULT_LANGUAGE
-    plan_for: str = ""
-    plan: str = ""
+    # Someone who types reads the replies, so no speech is made for them.
+    voice: bool = True
+    lesson: guide.Lesson | None = None
     last_used: float = field(default_factory=time.monotonic)
     lock: threading.Lock = field(default_factory=threading.Lock)
 
@@ -125,12 +126,13 @@ class TurnOut(BaseModel):
     speech: str | None = None
     action: ActionOut | None = None
     confirm: ActionOut | None = None
+    asks: bool = False
 
 
 class ResultIn(BaseModel):
     session: SessionId
     action_id: str = Field(max_length=64)
-    status: Literal["done", "shown", "stopped", "error"]
+    status: Literal["done", "shown", "unsure", "cancelled", "stopped", "error"]
     reason: str = Field("", max_length=200)
     detail: str = Field("", max_length=300)
 
@@ -144,7 +146,7 @@ class ConfirmIn(BaseModel):
 class Element(BaseModel):
     id: int
     label: str = Field(min_length=1, max_length=120)
-    kind: Literal["button", "item", "switch", "slider", "slider icon", "field", "tab"] = "item"
+    kind: Literal["button", "item", "switch", "option", "slider", "slider icon", "field", "tab"] = "item"
     on: bool | None = None
 
 
@@ -157,14 +159,57 @@ class GuideIn(BaseModel):
     elements: list[Element] = Field(max_length=300)
     taken: list[Annotated[str, Field(max_length=160)]] = Field([], max_length=40)
     can_scroll: bool = False
+    can_scroll_up: bool = False
 
 
 class GuideOut(BaseModel):
     status: str
     say: str
     element: int | None = None
+    detail: str = ""
     language: str
     speech: str | None = None
+
+
+class Line(BaseModel):
+    """One line of the screen: something to act on, or plain text (kind "text")."""
+
+    id: int
+    label: str = Field(min_length=1, max_length=400)
+    kind: Literal["text", "button", "item", "switch", "slider", "slider icon", "field", "tab"] = "item"
+    on: bool | None = None
+
+
+class ActIn(BaseModel):
+    session: SessionId
+    goal: str = Field(min_length=1, max_length=300)
+    screen: str = Field("", max_length=100)
+    title: str = Field("", max_length=100)
+    lines: list[Line] = Field(max_length=300)
+    taken: list[Annotated[str, Field(max_length=400)]] = Field([], max_length=40)
+    seen: list[Annotated[str, Field(max_length=400)]] = Field([], max_length=100)
+    can_scroll_down: bool = False
+    can_scroll_up: bool = False
+
+
+class ActOut(BaseModel):
+    status: str
+    say: str
+    item: int | None
+    text: str
+    percent: int
+    enter: bool
+    options: list[str]
+    confirm: bool
+    detail: str
+    language: str
+    speech: str | None = None
+
+
+class AnswerOut(BaseModel):
+    heard: str
+    # For a yes/no question: "yes", "no" or "other". Only a clear yes is "yes".
+    answer: str = "other"
 
 
 class CheckIn(BaseModel):
@@ -195,7 +240,7 @@ class SearchIn(BaseModel):
 
 class SpeakIn(BaseModel):
     session: SessionId
-    text: str = Field(min_length=1, max_length=300)
+    text: str = Field(min_length=1, max_length=1000)
     language: str = DEFAULT_LANGUAGE
 
 
@@ -225,16 +270,21 @@ def create_app(settings: Settings, make_sarvam: Callable[[], Sarvam] | None = No
         log.error("%s", e)
         return JSONResponse({"detail": "out of credits" if e.out_of_credits else "sarvam failed"}, 503)
 
+    def say(s: Session, text: str, language: str) -> str | None:
+        return store.say(s.sarvam, text, language) if s.voice else None
+
     def turn_out(s: Session, r: TurnResult, heard: str = "") -> TurnOut:
         language = r.language or s.language
+        s.lesson = None  # Every lesson starts fresh, and nothing about the last one is kept.
         log.info("%s/%s %s | %s", r.tool or "-", r.mode or "-", s.sarvam.timings, "; ".join(r.notes))
         return TurnOut(
             heard=heard,
             reply=r.reply,
             language=language,
-            speech=store.say(s.sarvam, r.reply, language),
+            speech=say(s, r.reply, language),
             action=ActionOut(**asdict(r.action)) if r.action else None,
             confirm=ActionOut(**asdict(r.confirm)) if r.confirm else None,
+            asks=r.asks,
         )
 
     @app.get("/health")
@@ -249,9 +299,11 @@ def create_app(settings: Settings, make_sarvam: Callable[[], Sarvam] | None = No
         language: Annotated[str, Form(max_length=10)] = DEFAULT_LANGUAGE,
         now: Annotated[str, Form(max_length=40)] = "",
         can_guide: Annotated[bool, Form()] = True,
+        voice: Annotated[bool, Form()] = True,
     ) -> TurnOut:
         s = store.session(session)
         with s.lock:
+            s.voice = voice
             s.sarvam.timings.stages.clear()
             if audio is not None:
                 wav = audio.file.read(MAX_AUDIO_BYTES + 1)
@@ -263,6 +315,8 @@ def create_app(settings: Settings, make_sarvam: Callable[[], Sarvam] | None = No
                     lang = normalize_language(language)
                     return turn_out(s, TurnResult(reply=failure_reply(e, lang), language=lang, notes=[str(e)]))
                 text, language = heard.text, heard.language
+            else:
+                language = typed_language(text, language)
             if text.strip():
                 s.language = normalize_language(language)
             return turn_out(s, s.agent.handle(text, s.language, now, can_guide), heard=text)
@@ -287,17 +341,66 @@ def create_app(settings: Settings, make_sarvam: Callable[[], Sarvam] | None = No
         s = store.session(body.session)
         with s.lock:
             s.sarvam.timings.stages.clear()
-            if s.plan_for != body.goal:
-                s.plan, s.plan_for = guide.make_plan(s.sarvam, body.goal, body.app), body.goal
+            if s.lesson is None or s.lesson.goal != body.goal:
+                s.lesson = guide.start(s.sarvam, body.goal, s.agent.task_said)
             step = guide.next_step(
-                s.sarvam, body.goal, s.plan, s.language, body.screen,
-                [e.model_dump() for e in body.elements], body.taken, body.can_scroll, body.title,
+                s.sarvam, s.lesson, s.language, body.screen,
+                [e.model_dump() for e in body.elements], body.taken, (body.can_scroll, body.can_scroll_up), body.title,
             )
-            log.info("guide %s p=%.2f %s", step.status, step.confidence, s.sarvam.timings)
+            # Names of items can be private, so the log only says what kind of step it was.
+            log.info("guide %s %s", step.status, s.sarvam.timings)
+            if step.status == "done":
+                s.agent.lesson_end = step.say
+            log.debug("guide notes: %s", step.notes)
             return GuideOut(
-                status=step.status, say=step.say, element=step.element, language=s.language,
-                speech=store.say(s.sarvam, step.say, s.language),
+                status=step.status, say=step.say, element=step.element, detail=step.detail, language=s.language,
+                speech=say(s, step.say, s.language) if step.say else None,
             )
+
+    @app.post("/v1/act", dependencies=secured)
+    def act(body: ActIn) -> ActOut:
+        """The next single step of a task that KaryaAI does on the screen itself."""
+        s = store.session(body.session)
+        with s.lock:
+            s.sarvam.timings.stages.clear()
+            try:
+                move = operate.next_move(
+                    s.sarvam, body.goal, s.language, body.screen, body.title, [e.model_dump() for e in body.lines],
+                    body.taken, body.seen, (body.can_scroll_down, body.can_scroll_up), said=s.agent.task_said,
+                )
+            except SarvamError as e:
+                move = operate.Move("stop", detail="the service had a problem, so the task was left unfinished", notes=[str(e)])
+            # Labels and typed text can be private, so the log only says what kind of step it was.
+            log.info("act %s confirm=%s %s", move.status, move.confirm, s.sarvam.timings)
+            log.debug("act notes: %s", move.notes)
+            # Someone who cannot read well needs to hear the choices too, but not every detail of them.
+            names = ", ".join(dict.fromkeys(o.split(" · ")[0] for o in move.options))
+            spoken = f"{move.say} {names}".strip()
+            out = {k: v for k, v in asdict(move).items() if k != "notes"}
+            return ActOut(**out, language=s.language, speech=say(s, spoken, s.language))
+
+    @app.post("/v1/answer", dependencies=secured)
+    def answer(
+        session: Annotated[SessionId, Form()],
+        question: Annotated[str, Form(max_length=400)],
+        audio: Annotated[UploadFile | None, File()] = None,
+        text: Annotated[str, Form(max_length=1000)] = "",
+    ) -> AnswerOut:
+        """What the user said or typed when a task stopped to ask them something."""
+        s = store.session(session)
+        wav = audio.file.read(MAX_AUDIO_BYTES + 1) if audio is not None else None
+        if wav is not None and len(wav) > MAX_AUDIO_BYTES:
+            raise HTTPException(413, "recording is too long")
+        with s.lock:
+            heard = text.strip()[:300]
+            if wav is not None:
+                s.voice = True  # They are talking now, so talk back.
+                try:
+                    heard = s.sarvam.transcribe(wav).text.strip()[:300]
+                except SarvamError as e:
+                    log.warning("answer not heard: %s", e)
+                    return AnswerOut(heard="")
+            return AnswerOut(heard=heard, answer=s.agent.read_answer(heard, question) if heard else "other")
 
     @app.post("/v1/check", dependencies=secured)
     def check(body: CheckIn) -> CheckOut:

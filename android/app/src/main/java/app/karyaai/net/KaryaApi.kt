@@ -41,6 +41,8 @@ data class Turn(
     val speech: String? = null,
     val action: Action? = null,
     val confirm: Action? = null,
+    /** The reply needs an answer. */
+    val asks: Boolean = false,
 )
 
 /** What the phone reports after an action. `reason` and `detail` are for the model, so they are in English. */
@@ -56,7 +58,28 @@ data class Outcome(val status: String, val reason: String = "", val detail: Stri
 data class ScreenElement(val id: Int, val label: String, val kind: String, val on: Boolean? = null)
 
 @Serializable
-data class GuideStep(val status: String, val say: String, val element: Int? = null, val language: String, val speech: String? = null)
+data class GuideStep(
+    val status: String, val say: String, val element: Int? = null, val detail: String = "", val language: String, val speech: String? = null,
+)
+
+/** One step of a task that KaryaAI does on the screen itself. */
+@Serializable
+data class ActStep(
+    val status: String,
+    val say: String = "",
+    val item: Int? = null,
+    val text: String = "",
+    val percent: Int = 0,
+    val enter: Boolean = false,
+    val options: List<String> = emptyList(),
+    val confirm: Boolean = false,
+    val detail: String = "",
+    val language: String,
+    val speech: String? = null,
+)
+
+@Serializable
+data class Heard(val heard: String, val answer: String = "other")
 
 @Serializable
 data class CheckResult(val verdict: String, val reasons: List<String>, val say: String, val speech: String? = null)
@@ -80,6 +103,20 @@ private data class GuideBody(
     val elements: List<ScreenElement>,
     val taken: List<String>,
     val canScroll: Boolean,
+    val canScrollUp: Boolean,
+)
+
+@Serializable
+private data class ActBody(
+    val session: String,
+    val goal: String,
+    val screen: String,
+    val title: String,
+    val lines: List<ScreenElement>,
+    val taken: List<String>,
+    val seen: List<String>,
+    val canScrollDown: Boolean,
+    val canScrollUp: Boolean,
 )
 
 @Serializable
@@ -117,12 +154,14 @@ class KaryaApi(private val prefs: Prefs) {
         .readTimeout(60, TimeUnit.SECONDS)
         .build()
 
-    suspend fun turn(wav: ByteArray?, text: String?, language: String, canGuide: Boolean): Turn {
+    /** [voice] is false if the reply will only be read, so that no speech is made for nothing. */
+    suspend fun turn(wav: ByteArray?, text: String?, language: String, canGuide: Boolean, voice: Boolean): Turn {
         val body = MultipartBody.Builder().setType(MultipartBody.FORM)
             .addFormDataPart("session", prefs.session)
             .addFormDataPart("language", language)
             .addFormDataPart("now", SimpleDateFormat("EEE d MMM yyyy HH:mm", Locale.ENGLISH).format(Date()))
             .addFormDataPart("can_guide", canGuide.toString())
+            .addFormDataPart("voice", voice.toString())
         if (text != null) body.addFormDataPart("text", text)
         if (wav != null) body.addFormDataPart("audio", "speech.wav", wav.toRequestBody("audio/wav".toMediaType()))
         return decode(post("/v1/turn", body.build()))
@@ -139,8 +178,22 @@ class KaryaApi(private val prefs: Prefs) {
     )
 
     suspend fun guide(
-        goal: String, app: String, screen: String, title: String, elements: List<ScreenElement>, taken: List<String>, canScroll: Boolean,
-    ): GuideStep = decode(post("/v1/guide", encode(GuideBody(prefs.session, goal, app, screen, title, elements, taken, canScroll))))
+        goal: String, app: String, screen: String, title: String, elements: List<ScreenElement>, taken: List<String>,
+        canScroll: Boolean, canScrollUp: Boolean,
+    ): GuideStep = decode(post("/v1/guide", encode(GuideBody(prefs.session, goal, app, screen, title, elements, taken, canScroll, canScrollUp))))
+
+    suspend fun act(
+        goal: String, screen: String, title: String, lines: List<ScreenElement>, taken: List<String>, seen: List<String>, down: Boolean, up: Boolean,
+    ): ActStep = decode(post("/v1/act", encode(ActBody(prefs.session, goal, screen, title, lines, taken, seen, down, up))))
+
+    /** What the user said or typed when a task asked them something. */
+    suspend fun heard(question: String, wav: ByteArray? = null, text: String = ""): Heard {
+        val body = MultipartBody.Builder().setType(MultipartBody.FORM)
+            .addFormDataPart("session", prefs.session)
+            .addFormDataPart("question", question.take(400))
+        if (wav != null) body.addFormDataPart("audio", "speech.wav", wav.toRequestBody("audio/wav".toMediaType())) else body.addFormDataPart("text", text)
+        return decode(post("/v1/answer", body.build()))
+    }
 
     suspend fun check(text: String, language: String): CheckResult =
         decode(post("/v1/check", encode(CheckBody(prefs.session, text, language))))
@@ -155,7 +208,7 @@ class KaryaApi(private val prefs: Prefs) {
         decode<Ids>(post("/v1/photos/search", encode(SearchBody(prefs.session, query, today, photos)))).ids
 
     suspend fun speak(text: String, language: String): String? =
-        decode<Speech>(post("/v1/speak", encode(SpeakBody(prefs.session, text, language)))).speech
+        decode<Speech>(post("/v1/speak", encode(SpeakBody(prefs.session, text.take(1000), language)))).speech
 
     suspend fun speech(clip: String): ByteArray = send(request("/v1/speech/$clip").build())
 

@@ -2,18 +2,30 @@
 <resources>
     <string name="app_name" translatable="false">KaryaAI</string>
     <string name="share_label">Check with KaryaAI</string>
-    <string name="service_summary">Lets KaryaAI see the screen, to show you where to tap</string>
-    <string name="service_description">KaryaAI uses this to read the names of buttons on the screen, mark the next one to tap while teaching you, and send a WhatsApp photo after you say yes.\n\nThose names are sent to KaryaAI\'s server and to Sarvam AI only while you are using KaryaAI. It does not read screens that ask for a PIN, OTP or password, or payment and bank apps.\n\nYou can turn this off here at any time.</string>
+    <string name="service_summary">Lets KaryaAI see the screen, to do tasks for you or show you where to tap</string>
+    <string name="service_description">KaryaAI uses this to do tasks you ask for by reading the screen, tapping and typing, and to mark the next thing to tap while teaching you. It asks you before it sends, calls or deletes anything.\n\nWhile it does a task, the words on the screen, which can include messages and names, are sent to KaryaAI\'s server and to Sarvam AI. While it teaches, only the names of buttons are. Nothing is sent when you are not using KaryaAI. It does not read screens that ask for a PIN, OTP or password, or payment and bank apps it knows.\n\nYou can turn this off here at any time.</string>
 
-    <string name="home_title">Speak.\nWhat do you\nwant to do?</string>
-    <string name="home_try">Try saying</string>
+    <string name="home_title">What can I do for you?</string>
+    <string name="home_sub">Speak or type, in your own language</string>
+    <string name="ask_hint">Ask KaryaAI</string>
+    <string name="answer_hint">Type your answer</string>
+    <string name="send">Send</string>
+    <string name="more_tools">More tools</string>
+    <string name="new_chat">New chat</string>
+    <string name="type_instead">Type instead</string>
+    <string name="cancel_mic">Turn off the mic</string>
+    <string name="read_aloud">Read aloud</string>
+    <string name="stop_reading">Stop reading</string>
+    <string name="copy">Copy</string>
+    <string name="retry">Try again</string>
+    <string name="task_done">Finished</string>
+    <string name="task_stopped">Stopped</string>
+    <string name="task_unfinished">Not finished</string>
     <string name="try_text">Make the text bigger</string>
     <string name="try_alarm">Set an alarm for 6 in the morning</string>
     <string name="try_teach">Show me how to change the ringtone</string>
     <string name="tool_practice">Practise UPI</string>
-    <string name="tool_practice_hint">With pretend money</string>
     <string name="tool_check">Check a message</string>
-    <string name="tool_check_hint">Is it a fraud?</string>
     <string name="you_said">You said</string>
 
     <string name="mic_idle">Tap and speak</string>
@@ -23,7 +35,7 @@
     <string name="mic_acting">Doing it</string>
     <string name="mic_speaking">Tap to speak</string>
     <string name="mic_guiding">Showing you how</string>
-    <string name="mic_stop_hint">Tap to stop</string>
+    <string name="mic_waiting">Waiting for you</string>
     <string name="stop">Stop</string>
     <string name="close">Close</string>
     <string name="back">Back</string>
@@ -36,21 +48,20 @@
     <string name="notice_busy">Too many requests. Wait a minute, then try again.</string>
     <string name="notice_server">Something went wrong on our side. Please try again.</string>
     <string name="notice_mic">The mic is in use by another app. Close it and try again.</string>
-    <string name="notice_not_heard">I didn\'t hear anything. Tap and speak again.</string>
+    <string name="notice_not_heard">I didn\'t hear anything. Tap the mic and speak again, or type.</string>
 
     <string name="setup_language">Choose your language</string>
     <string name="setup_language_hint">You can speak in 11 languages. This only changes the words on screen.</string>
     <string name="next">Next</string>
     <string name="setup_title">Give KaryaAI permission</string>
     <string name="setup_done">Start</string>
-    <string name="setup_later">Mic is needed to start</string>
+    <string name="setup_later">Continue without the mic</string>
     <string name="turn_on">Turn on</string>
     <string name="is_on">On</string>
-    <string name="optional">Optional</string>
     <string name="mic_title">Mic</string>
-    <string name="mic_why">To hear you. It listens only after you tap the button.</string>
+    <string name="mic_why">To hear you. It listens after you tap the mic, and for your answer when it asks you something. Without it, you can type.</string>
     <string name="access_title">See the screen</string>
-    <string name="access_why">To show you where to tap, and to send a WhatsApp photo after you say yes.</string>
+    <string name="access_why">To do tasks for you in other apps, and to show you where to tap. It asks before it sends, calls or deletes.</string>
     <string name="access_steps">On the next screen, tap “Downloaded apps”, then KaryaAI, and turn it on.</string>
     <string name="access_toast" translatable="false">Downloaded apps → KaryaAI</string>
     <string name="access_help">Switch is grey? Open app info, tap the three dots at the top, then “Allow restricted settings”.</string>
@@ -60,8 +71,10 @@
     <string name="photos_title">Photos</string>
     <string name="photos_why">To find or send a photo when you ask.</string>
     <string name="privacy_title">What leaves your phone</string>
-    <string name="privacy_body">Your voice, and the names of buttons on the screen while you are being taught, go to KaryaAI\'s server and to Sarvam AI to be understood. PINs, OTPs, passwords and payment apps are never read.</string>
+    <string name="privacy_body">What you say or type goes to KaryaAI\'s server and to Sarvam AI to be understood. So do the words on the screen while KaryaAI does a task, including messages and names that are showing, and the names of buttons while it teaches you. Screens that ask for a PIN, OTP or password, and payment apps it knows, are not read.</string>
 
+    <string name="permission_yours">Android asks: “%1$s” This is your decision. Tap your answer on the screen.</string>
+    <string name="permission_hidden">Only you can answer what is on the screen now. Tap your answer, and I will carry on.</string>
     <string name="photo_consent">To find photos, small copies of your last 120 camera photos will go to Sarvam AI once, to be described. Is that okay?</string>
     <string name="photos_heading">Photos</string>
     <string name="photos_looking">Looking at your photos: %1$d of %2$d</string>
@@ -122,6 +135,8 @@
     <string name="enter">Next</string>
 
     <string name="settings_language">Language on screen</string>
+    <string name="settings_aloud">Speak every reply</string>
+    <string name="settings_aloud_hint">Even when you type instead of talking</string>
     <string name="settings_mic">Floating mic</string>
     <string name="settings_mic_hint">Shows the mic over other apps</string>
     <string name="settings_permissions">Permissions</string>

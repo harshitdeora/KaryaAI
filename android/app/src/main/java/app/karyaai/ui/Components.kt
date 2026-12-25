@@ -15,12 +15,15 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
@@ -43,6 +46,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.karyaai.Notice
 import app.karyaai.Phase
@@ -51,14 +55,15 @@ import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.sin
 
-val Round = RoundedCornerShape(18.dp)
+val Round = RoundedCornerShape(20.dp)
+val Pill = RoundedCornerShape(percent = 50)
 
 /**
- * KaryaAI's voice as one pen stroke. It lies still when idle, moves with the user's voice,
+ * KaryaAI's voice as one line. It lies still when idle, moves with the user's voice,
  * and runs along the line while thinking.
  */
 @Composable
-fun VoiceLine(phase: Phase, level: Float, modifier: Modifier = Modifier, color: Color = palette.marker) {
+fun VoiceLine(phase: Phase, level: Float, modifier: Modifier = Modifier, color: Color = palette.blueText) {
     val moving = rememberInfiniteTransition(label = "voice")
     val t by moving.animateFloat(0f, 1f, infiniteRepeatable(tween(1800, easing = LinearEasing)), label = "time")
     val loud by animateFloatAsState(if (phase == Phase.Listening) 0.12f + level * 0.88f else 0f, tween(90), label = "level")
@@ -66,7 +71,8 @@ fun VoiceLine(phase: Phase, level: Float, modifier: Modifier = Modifier, color: 
     val busy by animateFloatAsState(if (phase == Phase.Thinking || phase == Phase.Acting) 1f else 0f, tween(300), label = "busy")
     Canvas(modifier) {
         val mid = size.height / 2
-        val reach = mid - 4.dp.toPx()
+        val pen = (size.height / 10).coerceIn(2.dp.toPx(), 4.dp.toPx())
+        val reach = mid - pen
         val turn = 2 * PI.toFloat()
         val path = Path()
         val steps = 96
@@ -81,7 +87,7 @@ fun VoiceLine(phase: Phase, level: Float, modifier: Modifier = Modifier, color: 
             val x = u * size.width
             if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
         }
-        drawPath(path, color, style = Stroke(5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+        drawPath(path, color, style = Stroke(pen, cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
 }
 
@@ -93,20 +99,11 @@ fun Phase.label(): Int = when (this) {
     Phase.Acting -> R.string.mic_acting
     Phase.Speaking -> R.string.mic_speaking
     Phase.Guiding -> R.string.mic_guiding
+    Phase.Waiting -> R.string.mic_waiting
 }
 
-@StringRes
-fun Phase.hint(): Int? = when (this) {
-    Phase.Idle, Phase.Speaking -> null
-    Phase.Listening -> R.string.mic_listening_hint
-    else -> R.string.mic_stop_hint
-}
-
-@DrawableRes
-fun Phase.icon(): Int = when (this) {
-    Phase.Idle, Phase.Speaking, Phase.Listening -> R.drawable.ic_mic
-    else -> R.drawable.ic_stop
-}
+/** KaryaAI is working, and the button stops it. */
+val Phase.working get() = this == Phase.Thinking || this == Phase.Acting || this == Phase.Guiding || this == Phase.Waiting
 
 @StringRes
 fun Notice.text(): Int = when (this) {
@@ -122,8 +119,8 @@ fun Notice.text(): Int = when (this) {
 @Composable
 fun YesNo(onAnswer: (Boolean) -> Unit, modifier: Modifier = Modifier) {
     Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        BigButton(R.string.no, { onAnswer(false) }, Modifier.weight(1f), icon = R.drawable.ic_close, filled = false)
-        BigButton(R.string.yes, { onAnswer(true) }, Modifier.weight(1f), icon = R.drawable.ic_check, color = palette.go)
+        BigButton(R.string.no, { onAnswer(false) }, Modifier.weight(1f).heightIn(min = 60.dp), icon = R.drawable.ic_close, filled = false)
+        BigButton(R.string.yes, { onAnswer(true) }, Modifier.weight(1f).heightIn(min = 60.dp), icon = R.drawable.ic_check, color = palette.go)
     }
 }
 
@@ -148,35 +145,62 @@ fun BigButton(
         enabled = enabled,
         modifier = modifier.semantics { role = Role.Button },
         shape = Round,
-        color = if (filled && enabled) color else p.surface,
+        color = if (filled && enabled) color else if (enabled) p.paper else p.surface,
         contentColor = content,
-        border = if (filled && enabled) null else BorderStroke(2.dp, if (enabled) p.ink else p.line),
+        border = if (filled || !enabled) null else BorderStroke(1.dp, p.soft.copy(alpha = 0.6f)),
     ) {
         Row(
-            Modifier.heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 12.dp),
+            Modifier.heightIn(min = 54.dp).padding(horizontal = 18.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (icon != null) Icon(painterResource(icon), null, Modifier.size(26.dp))
+            if (icon != null) Icon(painterResource(icon), null, Modifier.size(22.dp))
             Text(stringResource(text), style = Type.strong, textAlign = TextAlign.Center)
         }
     }
 }
 
-/** Small button with only an icon. Its touch area is still 56 dp. */
+/** Small button with only an icon. Its touch area is 48 dp. */
 @Composable
-fun IconTap(@DrawableRes icon: Int, @StringRes name: Int, onClick: () -> Unit, modifier: Modifier = Modifier, tint: Color = palette.ink) {
+fun IconTap(@DrawableRes icon: Int, @StringRes name: Int, onClick: () -> Unit, modifier: Modifier = Modifier, tint: Color = palette.ink, iconSize: Dp = 24.dp) {
     Box(
-        modifier.size(56.dp).clip(Round).clickable(onClickLabel = stringResource(name), role = Role.Button, onClick = onClick),
+        modifier.size(48.dp).clip(CircleShape).clickable(onClickLabel = stringResource(name), role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(painterResource(icon), stringResource(name), Modifier.size(28.dp), tint = tint)
+        Icon(painterResource(icon), stringResource(name), Modifier.size(iconSize), tint = tint)
+    }
+}
+
+/** The one main button beside a text box: mic, send or stop. */
+@Composable
+fun RoundTap(@DrawableRes icon: Int, @StringRes name: Int, onClick: () -> Unit, modifier: Modifier = Modifier, color: Color = palette.blue) {
+    Box(
+        modifier.size(48.dp).clip(CircleShape).background(color).clickable(role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(painterResource(icon), stringResource(name), Modifier.size(24.dp), tint = palette.onBlue)
+    }
+}
+
+/** A small button with words, for the less important things. */
+@Composable
+fun SmallButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Surface(onClick = onClick, modifier = modifier.semantics { role = Role.Button }, shape = Pill, color = palette.blueText.copy(alpha = 0.12f), contentColor = palette.blueText) {
+        Box(Modifier.heightIn(min = 48.dp).padding(horizontal = 18.dp), contentAlignment = Alignment.Center) { Text(text, style = Type.strong) }
+    }
+}
+
+/** The app's mark: the pen stroke from the launcher icon. */
+@Composable
+fun Mark(modifier: Modifier = Modifier) {
+    Box(modifier.size(48.dp).clip(RoundedCornerShape(15.dp)).background(Color(0xFF2336C9)), contentAlignment = Alignment.Center) {
+        Icon(painterResource(R.drawable.ic_mark), null, Modifier.requiredSize(66.dp), tint = Color.Unspecified)
     }
 }
 
 @Composable
 fun TopBar(title: String, onBack: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(end = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 20.dp).heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
         IconTap(R.drawable.ic_back, R.string.back, onBack)
         Text(title, Modifier.padding(start = 4.dp).semantics { heading() }, color = palette.ink, style = Type.heading)
     }
@@ -186,6 +210,12 @@ fun TopBar(title: String, onBack: () -> Unit) {
 fun Rule(modifier: Modifier = Modifier) {
     val color = palette.line
     Canvas(modifier.fillMaxWidth().size(1.dp)) { drawLine(color, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx()) }
+}
+
+/** Rows that belong together, on one card. */
+@Composable
+fun Group(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Surface(modifier.fillMaxWidth(), shape = Round, color = palette.surface) { Column(content = content) }
 }
 
 @Composable
@@ -198,5 +228,5 @@ fun RowScope.Labels(title: String, hint: String?) {
 
 @Composable
 fun Tag(text: String, color: Color) {
-    Text(text, Modifier.background(color.copy(alpha = 0.12f), RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 4.dp), color = color, style = Type.small)
+    Text(text, Modifier.background(color.copy(alpha = 0.12f), Pill).padding(horizontal = 12.dp, vertical = 4.dp), color = color, style = Type.small)
 }

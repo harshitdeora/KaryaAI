@@ -21,6 +21,8 @@ log = logging.getLogger(__name__)
 MAX_CHARS = 4000
 SIGNAL_THRESHOLD = 0.7
 SCAM_THRESHOLD = 0.5
+# Without a single reason to show, only a near-certain answer counts. Ordinary order and booking notices land in between.
+SCAM_THRESHOLD_NO_REASON = 0.9
 
 # Each signal is also a reason the app shows, in the user's language.
 SIGNALS = {
@@ -117,17 +119,24 @@ def check_message(sarvam: Sarvam, text: str, language: str) -> Verdict:
     questions = {k: {"type": "noul", "instructions": q} for k, q in SIGNALS.items()}
     questions["scam"] = {
         "type": "noul",
-        "instructions": "Is this message likely to be a scam, fraud or phishing attempt aimed at someone in India?",
+        "instructions": "Is this message trying to cheat the reader out of money, secrets, or access to their phone or account?",
         "criteria": {
-            "true": "It tries to get money, secrets or access by deception",
-            "false": "It is an ordinary personal, business or service message, even if it mentions money or an OTP",
+            "true": (
+                "It pushes the reader towards handing over money, a secret code or control, using a lie, fear or a false "
+                "promise. Unasked offers of easy jobs, prizes, free gifts or sure profits from strangers count too"
+            ),
+            "false": (
+                "It is ordinary: a personal message, a shop's advert, or a routine notice about an order, delivery, "
+                "feedback, bill, booking, login code or bank transaction. Telling the reader not to share a code, or "
+                "giving a helpline, is ordinary"
+            ),
         },
     }
     try:
         answers = sarvam.decide({"received_message": text}, questions)
         signals = [k for k in SIGNALS if answers[k].noul >= SIGNAL_THRESHOLD]
-        danger = danger or answers["scam"].noul >= SCAM_THRESHOLD
         reasons = signals + reasons
+        danger = danger or answers["scam"].noul >= (SCAM_THRESHOLD if reasons else SCAM_THRESHOLD_NO_REASON)
     except (SarvamError, KeyError, AttributeError, TypeError) as e:
         if isinstance(e, SarvamError) and not danger:
             raise

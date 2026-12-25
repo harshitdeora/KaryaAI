@@ -39,6 +39,31 @@ object Guard {
     fun isSecretField(item: Facts): Boolean =
         item.isPassword || (item.isField && secret.containsMatchIn(item.text) && !postalPin.containsMatchIn(item.text))
 
+    private val digit = Regex("""[0-9०-९]""")
+
+    /** PIN pages often draw their own number keys instead of a text box. */
+    fun isSecretKeypad(words: List<String>): Boolean =
+        words.count { digit.matches(it.trim().lineSequence().first()) } >= 9 &&
+            words.any { it.length <= 80 && secret.containsMatchIn(it) && !postalPin.containsMatchIn(it) }
+
+    private val pays = Regex(
+        """\bpay( now|ment|ments)?\b(?! (settings|history|method))|\b(buy now|place (your )?order|send money|transfer money|add money|recharge now|proceed to (buy|pay))\b|भुगतान|पैसे भेजें|अभी खरीदें|ऑर्डर करें""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** Judged by its first line only: a chat that mentions a payment is not a pay button. */
+    fun isPayButton(label: String): Boolean = pays.containsMatchIn(label.lineSequence().first().take(60))
+
+    private val codeWords = Regex("""\b(otp|m?pin|cvv|code|password|passcode|verification)\b|ओटीपी|पिन|कोड|पासवर्ड""", RegexOption.IGNORE_CASE)
+    private val codeDigits = Regex("""(?<!\d)\d(?:[ -]?\d){3,7}(?!\d)""")
+    private val cardDigits = Regex("""(?<!\d)\d(?:[ -]?\d){12,18}(?!\d)""")
+
+    /** Hides one-time codes and card numbers in messages before the words leave the phone. */
+    fun mask(text: String): String {
+        val noCards = cardDigits.replace(text, "••••")
+        return if (codeWords.containsMatchIn(noCards)) codeDigits.replace(noCards, "••••") else noCards
+    }
+
     fun isPrivate(packageName: String, items: List<Facts>): Boolean =
         isMoneyApp(packageName) || items.any(::isSecretField)
 }

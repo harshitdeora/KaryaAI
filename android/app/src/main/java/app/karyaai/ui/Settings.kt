@@ -41,29 +41,29 @@ import app.karyaai.Route
 @Composable
 fun Settings(app: KaryaApp, go: (Route) -> Unit) {
     val mic by app.prefs.floatingMic.collectAsStateWithLifecycle()
+    val aloud by app.prefs.speakAll.collectAsStateWithLifecycle()
     var forgotten by remember { mutableStateOf(false) }
     var server by remember { mutableStateOf(app.prefs.server) }
     var token by remember { mutableStateOf(app.prefs.token) }
     Column(Modifier.fillMaxSize().background(palette.paper).systemBarsPadding().imePadding()) {
         TopBar(stringResource(R.string.settings)) { go(Route.Home) }
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(24.dp)) {
-            Text(stringResource(R.string.settings_language), Modifier.padding(bottom = 10.dp), color = palette.soft, style = Type.small)
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp)) {
+            Text(stringResource(R.string.settings_language), Modifier.padding(start = 4.dp, bottom = 8.dp), color = palette.soft, style = Type.small)
             LanguageChoice(app)
-            Row(
-                Modifier.padding(top = 16.dp).fillMaxWidth().toggleable(mic, role = Role.Switch, onValueChange = app.prefs::setFloatingMic).padding(vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Labels(stringResource(R.string.settings_mic), stringResource(R.string.settings_mic_hint))
-                Switch(mic, null)
+            Group(Modifier.padding(top = 20.dp)) {
+                Toggle(R.string.settings_aloud, R.string.settings_aloud_hint, aloud, app.prefs::setSpeakAll)
+                Rule(Modifier.padding(horizontal = 18.dp))
+                Toggle(R.string.settings_mic, R.string.settings_mic_hint, mic, app.prefs::setFloatingMic)
             }
-            Rule()
-            Line(stringResource(R.string.settings_permissions)) { go(Route.Setup) }
-            Rule()
-            Line(stringResource(if (forgotten) R.string.settings_forgotten else R.string.settings_forget)) {
-                app.photos.forget()
-                forgotten = true
+            Group(Modifier.padding(top = 20.dp)) {
+                Line(stringResource(R.string.settings_permissions)) { go(Route.Setup) }
+                Rule(Modifier.padding(horizontal = 18.dp))
+                Line(stringResource(if (forgotten) R.string.settings_forgotten else R.string.settings_forget)) {
+                    app.photos.forget()
+                    forgotten = true
+                }
             }
-            Text(stringResource(R.string.settings_advanced), Modifier.padding(top = 32.dp, bottom = 10.dp), color = palette.soft, style = Type.small)
+            Text(stringResource(R.string.settings_advanced), Modifier.padding(start = 4.dp, top = 28.dp, bottom = 8.dp), color = palette.soft, style = Type.small)
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
                     server, { server = it; app.prefs.server = it }, Modifier.fillMaxWidth(), textStyle = Type.body, singleLine = true, shape = Round,
@@ -81,9 +81,20 @@ fun Settings(app: KaryaApp, go: (Route) -> Unit) {
 }
 
 @Composable
+private fun Toggle(title: Int, hint: Int, on: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().toggleable(on, role = Role.Switch, onValueChange = onChange).padding(horizontal = 18.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Labels(stringResource(title), stringResource(hint))
+        Switch(on, null)
+    }
+}
+
+@Composable
 private fun Line(text: String, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = 64.dp),
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(horizontal = 18.dp, vertical = 10.dp).heightIn(min = 40.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(text, Modifier.weight(1f), color = palette.ink, style = Type.strong)
