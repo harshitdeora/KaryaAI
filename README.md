@@ -139,7 +139,9 @@ The first time takes several minutes. When it says `BUILD SUCCESSFUL`, KaryaAI i
 
 ### 6. Talk or type
 
-1. Tap the mic and speak normally. It stops listening when you pause, and answers aloud. Or type in the box and tap send:
+1. Choose **Do it for me** to let KaryaAI carry out a task, or **Show me how** for a guided lesson. The choice also appears in the floating panel.
+2. During a lesson, use the keyboard or mic in the floating panel to ask what the current step means or what might happen. KaryaAI pauses and answers, then returns to the lesson. It warns about some recognisable risky steps; it cannot scan files or determine whether they are safe.
+3. Tap the mic and speak normally. It stops listening when you pause, and answers aloud. Or type in the box and tap send:
    then it answers in text. Tap the speaker under a reply to hear it.
 2. Try one of these:
 

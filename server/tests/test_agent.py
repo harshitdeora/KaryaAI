@@ -288,3 +288,23 @@ def test_voices():
     assert pick_voice("hi-IN", "bulbul:v4-flash") == ("bulbul:v4-flash", "ishita_enhi_customer")
     assert pick_voice("od-IN", "bulbul:v4-flash") == ("bulbul:v3", "ishita")
     assert pick_voice("xx-YY", "bulbul:v4-flash")[1] == "ishita_enhi_customer"
+
+
+def test_explicit_mode_overrides_model_mode_but_not_safety():
+    call = tool_call("use_phone", {"goal": "Turn on dark mode", "app": "Settings"})
+    assert make([call], [prism("do")]).handle("dark mode", "en-IN", requested_mode="teach").action.tool == "guide"
+    assert make([call], [prism("teach")]).handle("dark mode", "en-IN", requested_mode="do").action.tool == "use_phone"
+    blocked = make([call, text_msg("No.")], [prism("stop")]).handle("pay", "en-IN", requested_mode="do")
+    assert blocked.action is None
+
+
+def test_explicit_do_cannot_override_failed_safety_check():
+    call = tool_call("use_phone", {"goal": "Turn on dark mode", "app": "Settings"})
+    result = make([call], [SarvamError("unavailable")]).handle("dark mode", "en-IN", requested_mode="do")
+    assert result.action.tool == "guide"
+
+
+def test_show_me_how_tool_can_be_used_in_explicit_do_mode():
+    call = tool_call("show_me_how", {"goal": "Change notification sound", "app": "Settings"})
+    result = make([call], [prism("teach")]).handle("change notification sound", "en-IN", requested_mode="do")
+    assert result.action.tool == "use_phone"

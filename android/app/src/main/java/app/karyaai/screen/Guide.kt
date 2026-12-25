@@ -18,6 +18,8 @@ class Guide(
     private val service: KaryaService,
     private val api: KaryaApi,
     private val onThink: () -> Unit,
+    private val paused: () -> Boolean,
+    private val warn: suspend (String) -> Boolean,
     private val onStep: suspend (GuideStep) -> Unit,
 ) {
     suspend fun run(goal: String, app: String): Outcome = coroutineScope {
@@ -56,6 +58,12 @@ class Guide(
                     return@repeat
                 }
 
+                val risk = item?.let { warning(it.name) }
+                if (risk != null) {
+                    if (!warn(risk)) return@coroutineScope Outcome("stopped", reason = "the user chose not to continue with a risky step")
+                    val current = service.screen()
+                    if (current == null || current.isPrivate || current.signature != screen.signature) return@repeat
+                }
                 val voice = launch { onStep(step) }
                 waitForUser(screen, item, step.status)?.let { taken += it }
                 voice.cancel()
@@ -83,6 +91,7 @@ class Guide(
         try {
             while (true) {
                 delay(150)
+                if (paused()) continue
                 val now = service.screen()
                 val sliderMoved = item?.kind == "slider" && service.lastTapped != null
                 if (now == null) continue
@@ -117,6 +126,16 @@ class Guide(
             // Follow the item if the list moves under it.
             if (item.node.refresh() && item.node.isVisibleToUser) service.overlayState?.mark(item.bounds) else service.overlayState?.clear()
             delay(120)
+        }
+    }
+
+    private fun warning(label: String): String? {
+        val text = label.lowercase()
+        return when {
+            Regex("\\b(delete|erase|remove all|factory reset|reset phone)\\b|मिटा|डिलीट").containsMatchIn(text) -> "delete"
+            Regex("\\b(install|install unknown apps|unknown sources)\\b|\\.apk\\b|इंस्टॉल").containsMatchIn(text) -> "install"
+            Regex("\\b(disable protection|turn off protection|disable security)\\b").containsMatchIn(text) -> "security"
+            else -> null
         }
     }
 

@@ -143,4 +143,15 @@
     <string name="settings_server">सर्वर का पता</string>
     <string name="settings_token">सर्वर का पासवर्ड</string>
     <string name="settings_advanced">जाँच करने वालों के लिए</string>
+    <string name="mode_do">मेरे लिए करें</string>
+    <string name="mode_teach">मुझे करना सिखाएँ</string>
+    <string name="guide_ask_hint">इस कदम के बारे में पूछें</string>
+    <string name="guide_ask_voice">इस कदम के बारे में बोलकर पूछें</string>
+    <string name="guide_question_failed">अभी जवाब नहीं मिल सका। आप सीखना जारी रख सकते हैं।</string>
+    <string name="guide_warning_delete">इससे डेटा मिट सकता है और वापस लाना मुश्किल हो सकता है। आगे सीखें?</string>
+    <string name="guide_warning_install">अनजान ऐप इंस्टॉल करने से फ़ोन या डेटा को खतरा हो सकता है। मैं इसकी सुरक्षा की पुष्टि नहीं कर सकती। आगे सीखें?</string>
+    <string name="guide_warning_security">यह सुरक्षा बदलने से फ़ोन या डेटा को खतरा हो सकता है। आगे सीखें?</string>
+    <string name="guide_warning_continue">मैं आगे करूँगा / करूँगी</string>
+    <string name="guide_warning_explain">और समझाएँ</string>
+    <string name="guide_warning_stop">सीखना बंद करें</string>
 </resources>

@@ -39,6 +39,7 @@ class Operator(
         start?.let { taken += it }
         service.awaitOtherApp()
         var withoutChange = 0
+        val scrollVisits = mutableMapOf<Pair<Int, String>, Int>()
         try {
             repeat(MAX_STEPS) {
                 val screen = service.settledScreen()
@@ -103,8 +104,15 @@ class Operator(
                 val now = service.screen()
                 if (now == null || now.isPrivate || !stillFits(screen, now, item, step.confirm)) return@repeat
 
+                if (step.status.startsWith("scroll")) {
+                    val visit = screen.fullSignature to step.status
+                    scrollVisits[visit] = (scrollVisits[visit] ?: 0) + 1
+                    if (scrollVisits.getValue(visit) > 2) return Outcome.failed("you kept returning to the same screen, so the task is not finished; offer to show the user how instead")
+                } else {
+                    scrollVisits.clear()
+                }
                 val what = describe(step, item)
-                onStep(item?.name ?: step.text)
+                onStep(what)
                 if (item != null) {
                     service.overlayState?.mark(item.bounds)
                     delay(350) // long enough to see what is being pressed
@@ -123,7 +131,7 @@ class Operator(
                     else -> what + switched(item, after)
                 }
                 withoutChange = if (problem == null && (changed || step.status == "type")) 0 else withoutChange + 1
-                if (withoutChange >= MAX_STUCK) return Outcome.failed("the phone did not respond to the last steps, so the task is not finished")
+                if (withoutChange >= MAX_STUCK) return Outcome.failed("the phone did not respond to the last steps, so the task is not finished; offer to show the user how instead")
             }
             return Outcome.failed("it took too many steps, so the task is not finished")
         } finally {

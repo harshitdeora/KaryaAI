@@ -236,6 +236,11 @@ what they got right and missed.
 
 ## Work log
 
+### Mode and lesson improvements (branch work)
+- Added explicit Do and Teach choices to the chat and floating panel. Safety decisions still take precedence, and a failed safety check falls back to teaching.
+- During a lesson, questions can be typed or spoken from the floating panel. The guide pauses while it answers and then checks the screen again.
+- Added warnings for recognisable installation, deletion and security steps, plus a stop for repeated scrolling. Warnings are label-based and do not scan files. Real-phone testing is still needed.
+
 Newest first.
 
 ### 25 Dec

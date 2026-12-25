@@ -126,3 +126,15 @@ def test_oversized_audio_is_rejected(api):
 def test_rate_limit(api):
     codes = {api.post("/v1/check", json={"session": SID, "text": "hi"}).status_code for _ in range(61)}
     assert codes == {200, 429}
+
+
+def test_mode_and_lesson_question_keep_lesson_active(api, monkeypatch):
+    turn = say(api, "text bada karo", requested_mode="teach")
+    assert turn["action"]["tool"] == "guide"
+    assert api.post("/v1/guide/question", data={"session": SID, "goal": "x", "instruction": "tap", "text": "why?"}).status_code == 409
+    body = {"session": SID, "goal": "Turn Wi-Fi on or off", "elements": [{"id": 3, "label": "Network & internet"}]}
+    assert api.post("/v1/guide", json=body).status_code == 200
+    monkeypatch.setattr(KeywordSarvam, "chat", lambda self, messages, **kwargs: SimpleNamespace(content="This opens network settings."))
+    answer = api.post("/v1/guide/question", data={"session": SID, "goal": body["goal"], "instruction": "Tap Network", "text": "Why?"})
+    assert answer.json() == {"heard": "Why?", "reply": "This opens network settings."}
+    assert api.post("/v1/guide/question", data={"session": SID, "goal": body["goal"], "instruction": "Tap Network", "text": "What is this?"}).status_code == 200

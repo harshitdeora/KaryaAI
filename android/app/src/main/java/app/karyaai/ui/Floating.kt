@@ -73,10 +73,11 @@ fun FloatingPanel(assistant: Assistant, typing: Boolean, onType: (Boolean) -> Un
         shape = RoundedCornerShape(28.dp), color = p.paper, border = BorderStroke(1.dp, p.line), shadowElevation = 10.dp,
     ) {
         Column(Modifier.padding(6.dp)) {
+            ModeChoice(state.mode, !state.phase.working, assistant::selectMode)
             val hasText = state.reply.isNotBlank() || state.heard.isNotBlank() || state.card != null || state.notice != null
             if (hasText) Box(Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 8.dp)) { Latest(state, assistant::answer, assistant::pick) }
             if (typing) {
-                PanelTyping(if (state.card != null) R.string.answer_hint else R.string.ask_hint, onClose) {
+                PanelTyping(if (state.card != null) R.string.answer_hint else if (state.guideQuestions) R.string.guide_ask_hint else R.string.ask_hint, onClose) {
                     onType(false)
                     assistant.submit(it)
                 }
@@ -84,10 +85,11 @@ fun FloatingPanel(assistant: Assistant, typing: Boolean, onType: (Boolean) -> Un
                 Row(Modifier.padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                     VoiceLine(state.phase, level, Modifier.size(44.dp, 32.dp))
                     Text(stringResource(state.phase.label()), Modifier.weight(1f).padding(horizontal = 12.dp), color = p.soft, style = Type.body)
-                    if (!state.phase.working) {
+                    if (!state.phase.working || state.guideQuestions) {
                         IconTap(R.drawable.ic_keyboard, R.string.type_instead, { onType(true) })
                         when {
                             state.phase == Phase.Listening -> RoundTap(R.drawable.ic_check, R.string.mic_listening_hint, assistant::tapMic)
+                            state.guideQuestions && assistant.canHear -> RoundTap(R.drawable.ic_mic, R.string.guide_ask_voice, assistant::askGuideByVoice)
                             assistant.canHear -> RoundTap(R.drawable.ic_mic, R.string.mic_idle, assistant::tapMic)
                         }
                     }

@@ -140,7 +140,7 @@ class Agent:
 
     # -- called by the phone ----------------------------------------------
 
-    def handle(self, text: str, language: str, now: str = "", can_guide: bool = True) -> TurnResult:
+    def handle(self, text: str, language: str, now: str = "", can_guide: bool = True, requested_mode: str = "auto") -> TurnResult:
         """The user said something."""
         text = text.strip()
         if not text:
@@ -155,9 +155,9 @@ class Agent:
                     f"{text}\n(The earlier {pending.action.tool} was cancelled, "
                     "because the user asked for something else.)"
                 )
-                return self._request(said, text, language, now, can_guide)
+                return self._request(said, text, language, now, can_guide, requested_mode)
             # A new request while something was still running replaces it.
-            return self._request(text, text, language, now, can_guide)
+            return self._request(text, text, language, now, can_guide, requested_mode)
         except SarvamError as e:
             return self._failed(e, language)
 
@@ -201,7 +201,7 @@ class Agent:
 
     # -- a new request ----------------------------------------------------
 
-    def _request(self, said: str, text: str, language: str, now: str, can_guide: bool) -> TurnResult:
+    def _request(self, said: str, text: str, language: str, now: str, can_guide: bool, requested_mode: str = "auto") -> TurnResult:
         stamp = f"{language}, {now}" if now else language
         turn: list[dict[str, Any]] = [{"role": "user", "content": f"[{stamp}] {said}"}]
 
@@ -253,8 +253,13 @@ class Agent:
         if mode == "stop":
             return finish({"status": "refused", "reason": "it could lose the user's money or private data"}, mode)
 
-        if name == "show_me_how":
+        if not tool.own_screen and requested_mode in {"do", "teach"} and not any(n.startswith("prism unavailable") for n in notes):
+            mode = requested_mode
+            notes.append(f"user selected {mode} mode")
+        elif name == "show_me_how":
             mode = "teach"
+        if name == "show_me_how" and mode == "do":
+            name, tool = "use_phone", TOOLS["use_phone"]
         action_id = uuid.uuid4().hex
         self.task_said, self.lesson_end = text, ""
         if mode == "teach":

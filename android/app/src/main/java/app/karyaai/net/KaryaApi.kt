@@ -79,6 +79,9 @@ data class ActStep(
 )
 
 @Serializable
+data class GuideAnswer(val heard: String = "", val reply: String = "")
+
+@Serializable
 data class Heard(val heard: String, val answer: String = "other")
 
 @Serializable
@@ -155,16 +158,29 @@ class KaryaApi(private val prefs: Prefs) {
         .build()
 
     /** [voice] is false if the reply will only be read, so that no speech is made for nothing. */
-    suspend fun turn(wav: ByteArray?, text: String?, language: String, canGuide: Boolean, voice: Boolean): Turn {
+    suspend fun turn(wav: ByteArray?, text: String?, language: String, canGuide: Boolean, voice: Boolean, mode: String = "auto"): Turn {
         val body = MultipartBody.Builder().setType(MultipartBody.FORM)
             .addFormDataPart("session", prefs.session)
             .addFormDataPart("language", language)
             .addFormDataPart("now", SimpleDateFormat("EEE d MMM yyyy HH:mm", Locale.ENGLISH).format(Date()))
             .addFormDataPart("can_guide", canGuide.toString())
+            .addFormDataPart("requested_mode", mode)
             .addFormDataPart("voice", voice.toString())
         if (text != null) body.addFormDataPart("text", text)
         if (wav != null) body.addFormDataPart("audio", "speech.wav", wav.toRequestBody("audio/wav".toMediaType()))
         return decode(post("/v1/turn", body.build()))
+    }
+
+    suspend fun guideQuestion(goal: String, instruction: String, title: String, labels: String, text: String?, wav: ByteArray?): GuideAnswer {
+        val body = MultipartBody.Builder().setType(MultipartBody.FORM)
+            .addFormDataPart("session", prefs.session)
+            .addFormDataPart("goal", goal.take(300))
+            .addFormDataPart("instruction", instruction.take(500))
+            .addFormDataPart("title", title.take(200))
+            .addFormDataPart("labels", labels.take(4000))
+        if (text != null) body.addFormDataPart("text", text.take(1000))
+        if (wav != null) body.addFormDataPart("audio", "speech.wav", wav.toRequestBody("audio/wav".toMediaType()))
+        return decode(post("/v1/guide/question", body.build()))
     }
 
     suspend fun confirm(actionId: String, yes: Boolean): Turn =
