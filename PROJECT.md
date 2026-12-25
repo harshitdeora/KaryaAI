@@ -3,7 +3,7 @@
 Everything a teammate needs to know: what we're building, what works, what's next and why we chose it.
 Update this file with every piece of work, in the same commit.
 
-**Last updated:** 25 Dec 2026, 1:27 PM IST
+**Last updated:** 25 Dec 2026, 1:36 PM IST
 
 ## Where we are
 
@@ -180,6 +180,7 @@ what they got right and missed.
 Newest first.
 
 ### 25 Dec
+- Screen access: Android opens its general Accessibility page, where our switch is hard to find. The app now says where to tap, before and on that page.
 - First run on a real phone, with real speech and the real Sarvam API. Fixed the first bug: the alarm was set, but KaryaAI said it wasn't. The phone has two clock apps, so Android asked which one to use, and we gave up after 3 seconds. Now we use the clock app the user already uses, wait if they have to choose, don't add the same alarm twice, and never say it failed when we only couldn't confirm it.
 - Rewrote the README's setup as numbered steps for using the app on a phone, with fixes for common problems. Not yet followed on a real phone.
 - Built the server for the phone, and the first version of the Android app: voice, floating mic, teach mode, text size, alarm, opening apps, WhatsApp photo, photo search, message check, UPI practice, onboarding and settings.

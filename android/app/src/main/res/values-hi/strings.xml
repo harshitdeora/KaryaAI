@@ -50,6 +50,7 @@
     <string name="mic_why">आपकी बात सुनने के लिए। बटन दबाने पर ही सुनता है।</string>
     <string name="access_title">स्क्रीन देखना</string>
     <string name="access_why">यह दिखाने के लिए कि कहाँ दबाना है, और आपके “हाँ” कहने पर WhatsApp फ़ोटो भेजने के लिए।</string>
+    <string name="access_steps">अगली स्क्रीन पर “Downloaded apps” दबाइए, फिर KaryaAI, और उसे चालू कीजिए।</string>
     <string name="access_help">बटन दब नहीं रहा? ऐप की जानकारी खोलिए, ऊपर तीन बिंदु दबाइए, फिर “Allow restricted settings” चुनिए।</string>
     <string name="access_help_button">ऐप की जानकारी खोलिए</string>
     <string name="size_title">अक्षर बड़े करना</string>

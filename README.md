@@ -124,7 +124,8 @@ The first time takes several minutes. When it says `BUILD SUCCESSFUL`, KaryaAI i
    | Change text size (अक्षर बड़े करना) | Making text bigger or smaller |
    | Photos (फ़ोटो) | Finding or sending a photo |
 
-3. For **See the screen**, Android opens its Accessibility settings. Find **KaryaAI** there and switch it on.
+3. For **See the screen**, Android opens its Accessibility settings. Tap **Downloaded apps** (**Installed apps** on
+   some phones), then **KaryaAI**. Turn the switch on and tap **Allow**.
 4. Tap **Start** (शुरू कीजिए).
 
 ### 6. Talk to it

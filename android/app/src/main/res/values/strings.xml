@@ -51,6 +51,8 @@
     <string name="mic_why">To hear you. It listens only after you tap the button.</string>
     <string name="access_title">See the screen</string>
     <string name="access_why">To show you where to tap, and to send a WhatsApp photo after you say yes.</string>
+    <string name="access_steps">On the next screen, tap “Downloaded apps”, then KaryaAI, and turn it on.</string>
+    <string name="access_toast" translatable="false">Downloaded apps → KaryaAI</string>
     <string name="access_help">Switch is grey? Open app info, tap the three dots at the top, then “Allow restricted settings”.</string>
     <string name="access_help_button">Open app info</string>
     <string name="size_title">Change text size</string>

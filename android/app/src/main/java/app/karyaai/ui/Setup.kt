@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
@@ -127,7 +128,9 @@ private fun Permissions(app: KaryaApp, onDone: () -> Unit) {
     Text(stringResource(R.string.setup_title), Modifier.padding(bottom = 20.dp).semantics { heading() }, color = palette.ink, style = Type.heading)
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Permission(R.string.mic_title, R.string.mic_why, hasMic, optional = false) { asker.launch(arrayOf(Manifest.permission.RECORD_AUDIO)) }
-        Permission(R.string.access_title, R.string.access_why, hasAccess, optional = true) {
+        Permission(R.string.access_title, R.string.access_why, hasAccess, optional = true, steps = R.string.access_steps) {
+            // Android lets only system apps open our own switch, so say where it is, on top of the page that opens.
+            Toast.makeText(context, R.string.access_toast, Toast.LENGTH_LONG).show()
             context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
         // Android 13 and later grey out this switch for apps installed outside a store.
@@ -146,7 +149,7 @@ private fun Permissions(app: KaryaApp, onDone: () -> Unit) {
 }
 
 @Composable
-private fun Permission(@StringRes title: Int, @StringRes why: Int, on: Boolean, optional: Boolean, onTurnOn: () -> Unit) {
+private fun Permission(@StringRes title: Int, @StringRes why: Int, on: Boolean, optional: Boolean, @StringRes steps: Int? = null, onTurnOn: () -> Unit) {
     Surface(shape = Round, color = palette.surface) {
         Column(Modifier.fillMaxWidth().padding(18.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -154,6 +157,7 @@ private fun Permission(@StringRes title: Int, @StringRes why: Int, on: Boolean, 
                 if (on) Tag(stringResource(R.string.is_on), palette.go) else if (optional) Text(stringResource(R.string.optional), color = palette.soft, style = Type.small)
             }
             Text(stringResource(why), Modifier.padding(top = 4.dp), color = palette.soft, style = Type.small)
+            if (!on && steps != null) Text(stringResource(steps), Modifier.padding(top = 10.dp), color = palette.ink, style = Type.small)
             if (!on) BigButton(R.string.turn_on, onTurnOn, Modifier.padding(top = 14.dp).fillMaxWidth())
         }
     }
