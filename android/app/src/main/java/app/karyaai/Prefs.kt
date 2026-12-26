@@ -12,6 +12,8 @@ enum class AppLanguage(val tag: String, val speech: String, val label: String) {
     English("en", "en-IN", "English"),
 }
 
+enum class PausedFor { Payment, NotInUse }
+
 class Prefs(context: Context) {
     private val store = context.getSharedPreferences("karya", Context.MODE_PRIVATE)
 
@@ -27,6 +29,21 @@ class Prefs(context: Context) {
 
     /** Speak replies even to someone who typed. */
     val speakAll: StateFlow<Boolean> = _speakAll
+
+    private val _payPause = MutableStateFlow(store.getBoolean("pay_pause", true))
+
+    /** Switch screen access off when a payment app opens. */
+    val payPause: StateFlow<Boolean> = _payPause
+
+    private val _onlyInUse = MutableStateFlow(store.getBoolean("only_in_use", true))
+
+    /** Do nothing while the user is not using KaryaAI: no screen access and no photo work. */
+    val onlyInUse: StateFlow<Boolean> = _onlyInUse
+
+    private val _pausedFor = MutableStateFlow(PausedFor.entries.firstOrNull { it.name == store.getString("paused_for", null) })
+
+    /** Why we switched screen access off, if we did and it has not been turned on since. */
+    val pausedFor: StateFlow<PausedFor?> = _pausedFor
 
     /** A random ID for this conversation. It says nothing about the user or the phone. */
     @Volatile var session: String = UUID.randomUUID().toString()
@@ -62,6 +79,21 @@ class Prefs(context: Context) {
     fun setSpeakAll(value: Boolean) {
         store.edit { putBoolean("speak_all", value) }
         _speakAll.value = value
+    }
+
+    fun setPayPause(value: Boolean) {
+        store.edit { putBoolean("pay_pause", value) }
+        _payPause.value = value
+    }
+
+    fun setOnlyInUse(value: Boolean) {
+        store.edit { putBoolean("only_in_use", value) }
+        _onlyInUse.value = value
+    }
+
+    fun setPausedFor(value: PausedFor?) {
+        store.edit { putString("paused_for", value?.name) }
+        _pausedFor.value = value
     }
 
     fun setFloatingMic(value: Boolean) {

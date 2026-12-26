@@ -18,3 +18,12 @@ def test_cache_only_records_observed_changes_without_marking_verified(tmp_path):
     runlog.save_candidate(tmp_path, {"screen_sig": "abc", "action": "tap", "node_id": 1, "after_sig": "def", "outcome": "changed"})
     with sqlite3.connect(tmp_path / "action_candidates.sqlite") as db:
         assert db.execute("SELECT screen_sig, verified FROM candidates").fetchall() == [("abc", 0)]
+
+
+def test_old_records_are_forgotten(tmp_path):
+    from karya.runlog import append_run
+    for name in ("2020-01-01", "notes"):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "a.jsonl").write_text("x")
+    written = append_run(tmp_path, "s", {"a": 1})
+    assert written.exists() and (tmp_path / "notes").exists() and not (tmp_path / "2020-01-01").exists()

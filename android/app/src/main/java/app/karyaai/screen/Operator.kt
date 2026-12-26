@@ -30,7 +30,7 @@ class Operator(
     /** Opens an app by name, or the home screen if the name is empty. */
     private val open: suspend (String) -> Outcome,
     /** Shows the step that is about to happen. */
-    private val onStep: (String) -> Unit,
+    private val onStep: (ActStep, String) -> Unit,
     /** Puts a question to the user. Null if they never answered. */
     private val ask: suspend (ActStep) -> Answer?,
     /** Android wants the user's own decision. Tell them, and return a function that takes the message away. */
@@ -78,7 +78,7 @@ class Operator(
                 }
 
                 val step = api.act(
-                    goal, screen.packageName, screen.title, budgetScreen(screen.lines(typed)), taken.takeLast(40),
+                    goal, screen.packageName, screen.title, budgetScreen(screen.lines(typed)), taken.takeLast(40).map { it.take(400) }, // the server takes no more
                     (seen - screen.fullLabels.toSet()).toList().takeLast(60), history.takeLast(5), screen.fullSignature.toString(),
                     screen.canScrollDown, screen.canScrollUp,
                 )
@@ -114,8 +114,9 @@ class Operator(
                 val now = service.screen()
                 if (now == null || now.isPrivate || !stillFits(screen, now, item, step.confirm)) return@repeat
 
-                val what = describe(step, item)
-                onStep(what)
+                // Without the question, "tapped Delete" does not say what was deleted, and the user was told that it had never been there.
+                val what = describe(step, item).take(if (step.confirm) 200 else 380) + if (step.confirm) ", which the user agreed to: \"${step.say.take(150)}\"" else ""
+                onStep(step, item?.name.orEmpty())
                 if (item != null) {
                     service.overlayState?.mark(item.bounds)
                     delay(350) // long enough to see what is being pressed
@@ -279,6 +280,7 @@ class Operator(
         return node.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id, to)
     }
 
+    /** For the model, which reads English best. What the user sees comes from `onStep`. */
     private fun describe(step: ActStep, item: Item?): String = when (step.status) {
         "tap" -> "tapped ${item?.name}"
         "type" -> "typed '${step.text}' into ${item?.name}" + if (step.enter) " and pressed Enter" else ""
@@ -287,7 +289,7 @@ class Operator(
         "scroll_up" -> "scrolled up"
         "back" -> "went back"
         else -> "opened ${step.text}"
-    }.take(380)
+    }
 
     /** Slow pages need a moment. Returns the last thing seen, changed or not. */
     private suspend fun waitForChange(before: Screen, timeoutMs: Long = 1500): Screen? {

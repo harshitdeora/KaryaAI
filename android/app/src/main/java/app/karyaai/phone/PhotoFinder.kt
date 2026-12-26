@@ -12,6 +12,7 @@ import android.os.PowerManager
 import android.provider.MediaStore
 import android.util.Log
 import android.util.Size
+import app.karyaai.Prefs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -90,7 +91,7 @@ data class PhotoSearch(val query: String = "", val done: Int = 0, val total: Int
  * Finds photos from a description. Everything happens on this phone. Each photo is looked at once,
  * and what the model made of it is kept in the app's own storage.
  */
-class PhotoFinder(private val context: Context) {
+class PhotoFinder(private val context: Context, private val prefs: Prefs) {
     private val _state = MutableStateFlow(PhotoSearch())
     val state: StateFlow<PhotoSearch> = _state
     private val _ready = MutableStateFlow<Ready?>(null)
@@ -155,13 +156,13 @@ class PhotoFinder(private val context: Context) {
     fun prepare(fullPower: Boolean = false): Job? {
         running?.takeIf { it.isActive }?.let { return it }
         val saving = context.getSystemService(PowerManager::class.java).isPowerSaveMode
-        if (!allowed || saving) return null
+        if (!allowed || saving || (prefs.onlyInUse.value && !open)) return null
         val charging = context.getSystemService(BatteryManager::class.java).isCharging
         return scope.async {
             val index = load()
             val missing = toLookAt(photos(PhotoQuery("")).take(MAX_PHOTOS), index)
             if (missing.isEmpty()) return@async
-            if (!fullPower) PhotoJob.schedule(context)
+            if (!fullPower && !prefs.onlyInUse.value) PhotoJob.schedule(context)
             _ready.value = Ready(index.size, index.size + missing.size)
             try {
                 PhotoModel(context).use { model ->
@@ -175,6 +176,20 @@ class PhotoFinder(private val context: Context) {
 
     fun pause() {
         running?.cancel()
+    }
+
+    /** Our own screen is open. */
+    @Volatile private var open = false
+
+    fun come() {
+        open = true
+        prepare()
+    }
+
+    /** The user has left our screen. A search they asked for goes on, but getting ready does not. */
+    fun leave() {
+        open = false
+        if (prefs.onlyInUse.value && _ready.value != null) pause()
     }
 
     /** What the user took comes first: they ask for that most. Then screenshots and saved pictures. Newest first. */

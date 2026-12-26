@@ -30,21 +30,6 @@ T = TypeVar("T")
 RETRYABLE = {429, 500, 502, 503, 504}
 STT_KEYTERMS = ["dark mode", "alarm", "timer", "wifi", "bluetooth", "brightness", "volume", "ringtone", "wallpaper"]
 
-ACTION_SCHEMA = {
-    "type": "object",
-    "properties": {
-        "action": {"type": "string", "enum": ["click", "long_click", "scroll", "set_text", "back", "open_app", "done", "ask_user"]},
-        "node_id": {"type": ["integer", "null"]},
-        "text": {"type": ["string", "null"]},
-        "reason": {"type": "string"},
-        "confidence": {"type": "number", "minimum": 0, "maximum": 1},
-    },
-    "required": ["action", "node_id", "text", "reason", "confidence"],
-    "additionalProperties": False,
-}
-EMIT_ACTION = {"type": "function", "function": {"name": "emit_action", "description": "Return the proposed action in the required schema.", "parameters": ACTION_SCHEMA}}
-
-
 
 class SarvamError(RuntimeError):
     """A Sarvam call failed in a way the agent should tell the user about."""
@@ -174,7 +159,7 @@ class Sarvam:
             log.warning("llm: the reply hit the token limit, so it is cut off or empty")
         return r.choices[0].message
 
-    def operate(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]], think: bool = True, room: int = 2048):
+    def operate(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]], think: bool = True, room: int = 1000):
         """Choose one step on the phone's screen. The model thinks first here: a wrong tap costs more than two seconds.
 
         tool_choice stays on "auto", because "required" makes the model skip its thinking.
@@ -204,25 +189,6 @@ class Sarvam:
                 except (TypeError, ValueError):
                     raw = "[response could not be serialized]"
                 self.audit.append({"prompt": messages.copy(), "raw_response": raw})
-
-    def emit_action(self, draft: dict[str, Any]) -> str:
-        """Force a schema-only final call; its input contains no screen labels or message text."""
-        import json
-        messages = [
-            {"role": "system", "content": "Return the given action unchanged using emit_action. Add a short reason and confidence. Do not invent target ids or text."},
-            {"role": "user", "content": json.dumps(draft)},
-        ]
-        base = {"model": self.settings.chat_model, "messages": messages, "max_tokens": 600, "temperature": 0.1}
-        if self.settings.chat_model == "sarvam-105b":
-            base["reasoning_effort"] = None
-        try:
-            msg = self._operate_call(messages, {**base, "tools": [EMIT_ACTION], "tool_choice": {"type": "function", "function": {"name": "emit_action"}}})
-            calls = msg.tool_calls or []
-            return calls[0].function.arguments if len(calls) == 1 and calls[0].function.name == "emit_action" else ""
-        except SarvamError:
-            schema = {"type": "json_schema", "json_schema": {"name": "emit_action", "schema": ACTION_SCHEMA, "strict": True}}
-            msg = self._operate_call(messages, {**base, "response_format": schema})
-            return msg.content or ""
 
     # -- Prism: decisions -------------------------------------------------
 

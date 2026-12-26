@@ -3,6 +3,7 @@
   cd server
   python -m evals.run              everything, in under a minute
   python -m evals.run requests     only what the agent decides to do
+  python -m evals.run after        what it does right after setting an alarm
   python -m evals.run messages     only the scam check
   python -m evals.run screens      only the next step on a screen
   python -m evals.run lessons      whole lessons on a pretend phone
@@ -21,7 +22,7 @@ import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from evals.cases import AGAIN, MESSAGES, PHOTO_DATES, REQUESTS
+from evals.cases import AFTER_ALARM, AGAIN, MESSAGES, PHOTO_DATES, REQUESTS
 from evals.lessons import ENDINGS, LESSONS, teach
 from evals.screens import SCREENS, parse
 from evals.spoken import ANSWERS, ASKED, SPOKEN, record
@@ -51,10 +52,13 @@ def outcome(r: TurnResult) -> str:
     return out
 
 
-def check_request(settings, case) -> tuple[bool, str]:
+def check_request(settings, case, before=()) -> tuple[bool, str]:
     text, language, wanted = case
     for _ in range(4):
-        r = Agent(Sarvam(settings)).handle(text, language, NOW)
+        agent = Agent(Sarvam(settings))
+        for said in before:
+            agent.complete(agent.handle(said, language, NOW).action.id, {"status": "done"})
+        r = agent.handle(text, language, NOW)
         if not any("HTTP 429" in n for n in r.notes):
             break
         time.sleep(6)  # too many requests in a minute says nothing about the prompts
@@ -67,6 +71,10 @@ def check_request(settings, case) -> tuple[bool, str]:
     detail = f"{text!r} -> {got}, wanted {wanted}{note}"
     a = r.action or r.confirm
     return ok, detail + (f"\n      {a.args}" if a else f"\n      {r.reply}")
+
+
+def check_after(settings, case) -> tuple[bool, str]:
+    return check_request(settings, case, ["सुबह 6 बजे का अलार्म लगाओ"])
 
 
 def check_again(settings, case) -> tuple[bool, str]:
@@ -200,7 +208,7 @@ if __name__ == "__main__":
     show_all = "-v" in args
     good = [
         run(n, check, cases, show_all)
-        for n, check, cases in (("requests", check_request, REQUESTS), ("again", check_again, AGAIN), ("dates", check_dates, PHOTO_DATES), ("messages", check_message, MESSAGES), ("screens", check_screen, SCREENS), ("lessons", check_lesson, LESSONS), ("endings", check_ending, ENDINGS), ("spoken", check_spoken, aloud(SPOKEN, 0.0)), ("noisy", check_spoken, aloud(SPOKEN, 0.3)), ("answers", check_answer, aloud(ANSWERS, 0.0, 0.3)))
+        for n, check, cases in (("requests", check_request, REQUESTS), ("after", check_after, AFTER_ALARM), ("again", check_again, AGAIN), ("dates", check_dates, PHOTO_DATES), ("messages", check_message, MESSAGES), ("screens", check_screen, SCREENS), ("lessons", check_lesson, LESSONS), ("endings", check_ending, ENDINGS), ("spoken", check_spoken, aloud(SPOKEN, 0.0)), ("noisy", check_spoken, aloud(SPOKEN, 0.3)), ("answers", check_answer, aloud(ANSWERS, 0.0, 0.3)))
         if n in wanted
     ]
     if "photos" in wanted:

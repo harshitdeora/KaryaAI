@@ -6,6 +6,7 @@ import app.karyaai.phone.bestApp
 import app.karyaai.phone.bestMatches
 import app.karyaai.phone.nextTextSize
 import app.karyaai.phone.pickClock
+import app.karyaai.phone.sameApp
 import app.karyaai.screen.Guard
 import app.karyaai.screen.Guard.Facts
 import app.karyaai.screen.mostlySame
@@ -22,8 +23,17 @@ class GuardTest {
     private fun field(text: String) = Facts(text, isPassword = false, isField = true)
 
     @Test fun `payment and bank apps are private`() {
-        for (app in listOf("com.phonepe.app", "net.one97.paytm", "com.google.android.apps.nbu.paisa.user", "in.org.npci.upiapp", "com.somebank.mobile", "in.co.unionbank"))
+        for (app in listOf("com.phonepe.app", "net.one97.paytm", "com.google.android.apps.nbu.paisa.user", "in.org.npci.upiapp", "com.somebank.mobile", "in.co.unionbank", "com.samsung.android.spay", "com.axis.mobile", "com.google.android.apps.walletnfcrel"))
             assertTrue(app, Guard.isMoneyApp(app))
+    }
+
+    @Test fun `of two clocks the one with the alarms opens`() {
+        val both = listOf("google.clock", "oneplus.clock")
+        assertEquals("oneplus.clock", sameApp("google.clock", both, both, null, "oneplus.clock"))
+        assertEquals("oneplus.clock", sameApp("google.clock", both, both, "oneplus.clock", "google.clock"))
+        assertEquals("google.clock", sameApp("google.clock", both, both, "some.calendar", null))
+        assertEquals("google.clock", sameApp("google.clock", listOf("google.clock"), both, null, "oneplus.clock")) // called something else
+        assertEquals("whatsapp", sameApp("whatsapp", listOf("whatsapp"), both, "oneplus.clock", null))
     }
 
     @Test fun `ordinary apps are not`() {

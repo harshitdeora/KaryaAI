@@ -100,12 +100,15 @@ def test_its_own_work_is_not_called_already_done():
 
     assert detail(["tapped Dark theme, which turned it on"], "Dark mode was already on") == "You did this just now: tapped Dark theme, which turned it on"
     assert detail(["tapped Display"], "Dark mode was already on") == "Dark mode was already on"
+    deleted = 'tapped Delete, which the user agreed to: "6:00 AM अलार्म को हटा दूँ?"'
+    assert detail([deleted], "6 बजे वाला अलार्म पहले ही हटाया जा चुका है") == f"You did this just now: {deleted}"
+    assert "already" in detail([deleted + ", but nothing on the screen changed"], "It was already deleted")
 
 
 def test_the_model_sees_the_users_own_words():
     s = ScriptedSarvam([tool_call("type_text", {"item": 4, "text": "hi"})], [ok()])
     operate.next_move(s, "Send Mummy: hello", "en-IN", "app", "Chat", LINES, [], [], (False, False), said="Mummy ko hi bhejo")
-    assert "OWN WORDS: Mummy ko hi bhejo" in s.chat_calls[0][0][1]["content"]
+    assert "what counts): Mummy ko hi bhejo" in s.chat_calls[0][0][1]["content"]
 
 
 def test_a_message_in_other_words_is_sent_back_once():
@@ -184,12 +187,24 @@ def test_it_does_not_scroll_up_and_down_for_ever(before, goes_on):
     assert m.status == ("scroll_down" if goes_on else "stop")
 
 
-def test_describe_renders_actionable_metadata():
+def test_describe_leaves_out_technical_details():
     lines = [{"id": 12, "label": "Send", "kind": "button", "view_id_resource_name": "app:id/send", "class_name": "android.widget.Button", "is_clickable": True, "bounds": {"left": 10, "top": 20, "right": 50, "bottom": 70}}]
     shown = operate.describe("app", "Chat", lines, [], (False, False))
-    assert "[12] button: Send" in shown
-    assert "id=app:id/send" in shown and "class=android.widget.Button" in shown
-    assert "clickable=true" in shown and "bounds=10,20,50,70" in shown
+    assert "[12] button: Send\n" in shown
+    assert "android.widget" not in shown and "bounds" not in shown
+
+
+def test_the_model_sees_what_was_done_and_answered():
+    steps = [{"step": 1, "screen_sig": "-1687707943", "action": "ask", "node_id": None, "outcome": "changed"}]
+    s = ScriptedSarvam([tool_call("go_back", {})])
+    before = ["tapped Alarms", 'asked the user "Which one?", they answered "6:00"']
+    operate.next_move(s, "delete the alarm", "en-IN", "app", "Alarms", LINES, before, [], (False, False), structured=steps, screen_sig="abc")
+    prompt = str(s.chat_calls[-1][0])
+    assert "tapped Alarms" in prompt and "6:00" in prompt and "-1687707943" not in prompt
+
+
+def test_a_scroll_needs_a_direction():
+    assert operate._to_move("scroll", {"direction": ["down"]}, {}, (True, True), "")[0] is None
 
 
 def test_fuzzy_resolver_requires_a_close_unique_safe_target():
@@ -221,7 +236,7 @@ def test_failed_structured_step_is_not_repeated():
     result = operate.next_move(s, "turn on dark mode", "en-IN", "app", "Display", LINES, [], [], (False, False), structured=failed, screen_sig="abc")
     assert result.status == "back"
     prompt = str(s.chat_calls[-1][0])
-    assert "RECENT STEPS" in prompt and "already failed" in prompt
+    assert "already failed" in prompt
 
 
 def test_fuzzy_threshold_is_inclusive():
@@ -250,3 +265,37 @@ def test_an_earlier_failed_structured_step_is_not_repeated():
     sarvam = ScriptedSarvam([tool_call("tap", {"item": 3}), tool_call("go_back", {})])
     result = operate.next_move(sarvam, "turn on dark mode", "en-IN", "app", "Display", LINES, [], [], (False, False), structured=history, screen_sig="abc")
     assert result.status == "back" and any("already failed" in note for note in result.notes)
+
+
+def test_thinking_that_was_cut_off_is_handed_back():
+    from types import SimpleNamespace
+    cut = SimpleNamespace(tool_calls=None, content="", reasoning_content="Bluetooth is off, so tap it.")
+    s = ScriptedSarvam([cut, tool_call("go_back", {})])
+    assert operate.next_move(s, "x", "en-IN", "app", "Display", LINES, [], [], (False, False)).status == "back"
+    assert "Bluetooth is off, so tap it." in str(s.chat_calls[-1][0])
+
+
+def test_an_open_item_is_marked_as_open():
+    lines = [{"id": 0, "label": "Collapse 6:00 AM alarm", "kind": "button", "on": None}, {"id": 1, "label": "Collapse", "kind": "button", "on": None}]
+    shown = operate.describe("clock", "Alarm", lines, [], (False, False)).split("\n")
+    assert "open now" in shown[1] and "open now" not in shown[2]
+
+
+def test_pressing_what_is_selected_already_is_questioned_once():
+    lines = [{"id": 0, "label": "6 o'clock", "kind": "item", "on": True}, {"id": 1, "label": "Cancel", "kind": "button", "on": None}]
+
+    def run(*chats):
+        return operate.next_move(ScriptedSarvam(chats, [ok()]), "Delete the 6 am alarm", "en-IN", "clock", "", lines, ["opened Clock"], [], (False, False))
+
+    assert run(tool_call("tap", {"item": 0}), tool_call("tap", {"item": 1})).item == 1
+    assert run(tool_call("tap", {"item": 0}), tool_call("tap", {"item": 0})).item == 0
+
+
+def test_a_tap_that_led_nowhere_is_undone_before_asking():
+    def run(last):
+        chats = [tool_call("tap", {"item": 99})] * operate.MAX_TRIES
+        return operate.next_move(ScriptedSarvam(chats, []), "Delete the 6 am alarm", "en-IN", "clock", "", LINES, ["opened Clock", last], [], (False, False))
+
+    assert run("tapped 6:00 AM").status == "back"
+    assert run("went back").status == "ask"
+    assert run('tapped Send, which the user agreed to: "Send hi to Mummy?"').status == "ask"

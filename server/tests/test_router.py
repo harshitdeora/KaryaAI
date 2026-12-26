@@ -17,23 +17,18 @@ from tests.fakes import ScriptedSarvam
     ("turn Wi-Fi off", "open_system_setting", {"setting": "wifi", "direction": "off"}),
     ("turn on bluetooth", "open_system_setting", {"setting": "bluetooth", "direction": "on"}),
     ("turn bluetooth off", "open_system_setting", {"setting": "bluetooth", "direction": "off"}),
-    ("turn on dark mode", "open_system_setting", {"setting": "dark mode", "direction": "on"}),
-    ("turn dark mode off", "open_system_setting", {"setting": "dark mode", "direction": "off"}),
     ("set brightness to 70%", "set_brightness", {"percent": 70}),
 ])
-def test_exact_patterns_require_confirmation_without_model(text, tool, args):
+def test_exact_patterns_run_without_the_model(text, tool, args):
     sarvam = ScriptedSarvam()
-    agent = Agent(sarvam)
-    result = agent.handle(text, "en-IN", requested_mode="do")
-    assert result.confirm and result.action is None
-    assert (result.confirm.tool, result.confirm.args) == (tool, args)
+    result = Agent(sarvam).handle(text, "en-IN")
+    assert result.confirm is None
+    assert (result.action.tool, result.action.args) == (tool, args)
     assert not sarvam.chat_calls
-    accepted = agent.confirm(result.confirm.id, True, "en-IN")
-    assert accepted.action and accepted.action.id == result.confirm.id
 
 
 @pytest.mark.parametrize("text", [
-    "open WhatsApp and send a message", "open Paytm", "set alarm for 7", "set alarm for 13pm",
+    "open WhatsApp and send a message", "open Paytm", "turn on dark mode", "set alarm for 7", "set alarm for 13pm",
     "set alarm for 7:99am", "teach me to set an alarm for 7am", "delete WhatsApp", "set a timer for 0 seconds",
     "set a timer for 25 hours", "set brightness to 101%", "turn off wifi and delete photos",
 ])

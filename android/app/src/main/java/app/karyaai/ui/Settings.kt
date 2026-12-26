@@ -36,14 +36,19 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.karyaai.KaryaApp
+import app.karyaai.PausedFor
 import app.karyaai.R
 import app.karyaai.Route
+import app.karyaai.screen.KaryaService
 import kotlinx.coroutines.launch
 
 @Composable
 fun Settings(app: KaryaApp, go: (Route) -> Unit) {
     val mic by app.prefs.floatingMic.collectAsStateWithLifecycle()
     val aloud by app.prefs.speakAll.collectAsStateWithLifecycle()
+    val onlyInUse by app.prefs.onlyInUse.collectAsStateWithLifecycle()
+    val payPause by app.prefs.payPause.collectAsStateWithLifecycle()
+    val service by KaryaService.running.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var forgotten by remember { mutableStateOf(false) }
     var server by remember { mutableStateOf(app.prefs.server) }
@@ -57,6 +62,15 @@ fun Settings(app: KaryaApp, go: (Route) -> Unit) {
                 Toggle(R.string.settings_aloud, R.string.settings_aloud_hint, aloud, app.prefs::setSpeakAll)
                 Rule(Modifier.padding(horizontal = 18.dp))
                 Toggle(R.string.settings_mic, R.string.settings_mic_hint, mic, app.prefs::setFloatingMic)
+            }
+            Group(Modifier.padding(top = 20.dp)) {
+                Toggle(R.string.settings_in_use, R.string.settings_in_use_hint, onlyInUse, app.prefs::setOnlyInUse)
+                Rule(Modifier.padding(horizontal = 18.dp))
+                Toggle(R.string.settings_pay, R.string.settings_pay_hint, payPause, app.prefs::setPayPause)
+                service?.let {
+                    Rule(Modifier.padding(horizontal = 18.dp))
+                    Line(stringResource(R.string.settings_pay_now)) { it.switchOff(PausedFor.Payment) }
+                }
             }
             Group(Modifier.padding(top = 20.dp)) {
                 Line(stringResource(R.string.settings_permissions)) { go(Route.Setup) }

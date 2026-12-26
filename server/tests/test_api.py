@@ -29,8 +29,9 @@ def say(api, text, **extra):
 def test_a_task_from_speech_to_spoken_reply(api, monkeypatch):
     monkeypatch.setattr(KeywordSarvam, "transcribe", ScriptedSarvam.transcribe)
     heard = api.post("/v1/turn", data={"session": SID}, files={"audio": ("s.wav", silence(), "audio/wav")}).json()
-    assert heard["heard"] == "text bada karo" and heard["confirm"]["tool"] == "confirm_transcript"
-    r = api.post("/v1/confirm", json={"session": SID, "action_id": heard["confirm"]["id"], "yes": True}).json()
+    # It starts at once. The words are shown, and anything that sends or deletes still asks.
+    assert heard["heard"] == "text bada karo" and heard["confirm"] is None
+    r = heard
     assert r["action"]["tool"] == "set_text_size"
     done = api.post("/v1/result", json={"session": SID, "action_id": r["action"]["id"], "status": "done"}).json()
     assert done["reply"] == "हो गया।"
@@ -157,13 +158,15 @@ def test_screen_metadata_is_accepted_on_both_endpoints(api):
     assert api.post("/v1/act", json={"session": SID, "goal": "Change display", "lines": [element]}).status_code == 200
 
 
-def test_declining_spoken_transcript_does_not_start_a_task(api, monkeypatch):
-    monkeypatch.setattr(KeywordSarvam, "transcribe", ScriptedSarvam.transcribe)
-    response = api.post("/v1/turn", data={"session": SID}, files={"audio": ("s.wav", silence(), "audio/wav")}).json()
-    action = response["confirm"]
-    declined = api.post("/v1/confirm", json={"session": SID, "action_id": action["id"], "yes": False}).json()
-    assert declined["action"] is None and declined["confirm"] is None
-    assert api.post("/v1/confirm", json={"session": SID, "action_id": action["id"], "yes": True}).json()["action"] is None
+def test_a_spoken_request_to_send_still_asks_once(api, monkeypatch):
+    heard = iter(["Rahul ko photo bhejo", "yes"])
+    def transcribe(self, wav, language=None, app_terms=None):
+        return SimpleNamespace(text=next(heard), language="hi-IN")
+    monkeypatch.setattr(KeywordSarvam, "transcribe", transcribe)
+    first = api.post("/v1/turn", data={"session": SID}, files={"audio": ("s.wav", silence(), "audio/wav")}).json()
+    assert first["action"] is None and first["confirm"]["tool"] == "send_whatsapp_photo"
+    second = api.post("/v1/turn", data={"session": SID}, files={"audio": ("s.wav", silence(), "audio/wav")}).json()
+    assert second["action"]["id"] == first["confirm"]["id"]
 
 
 def test_app_names_are_received_for_voice_keyterms(api, monkeypatch):
@@ -176,23 +179,12 @@ def test_app_names_are_received_for_voice_keyterms(api, monkeypatch):
     assert response.status_code == 200 and seen == [["WhatsApp", "Camera"]]
 
 
-def test_spoken_yes_confirms_transcript_without_skipping_action_confirmation(api, monkeypatch):
-    heard = iter(["Rahul ko photo bhejo", "yes"])
-    def transcribe(self, wav, language=None, app_terms=None):
-        return SimpleNamespace(text=next(heard), language="hi-IN")
-    monkeypatch.setattr(KeywordSarvam, "transcribe", transcribe)
-    first = api.post("/v1/turn", data={"session": SID}, files={"audio": ("s.wav", silence(), "audio/wav")}).json()
-    assert first["confirm"]["tool"] == "confirm_transcript"
-    second = api.post("/v1/turn", data={"session": SID}, files={"audio": ("s.wav", silence(), "audio/wav")}).json()
-    assert second["action"] is None and second["confirm"]["tool"] == "send_whatsapp_photo"
-
-
-def test_numeric_routed_voice_has_one_confirmation(api, monkeypatch):
+def test_a_plain_spoken_command_just_runs(api, monkeypatch):
     def transcribe(self, wav, language=None, app_terms=None):
         return SimpleNamespace(text="set an alarm for 7am", language="en-IN")
     monkeypatch.setattr(KeywordSarvam, "transcribe", transcribe)
     first = api.post("/v1/turn", data={"session": SID, "language": "en-IN"}, files={"audio": ("s.wav", silence(), "audio/wav")}).json()
-    assert first["confirm"]["tool"] == "set_alarm" and first["action"] is None
+    assert first["confirm"] is None and first["action"]["tool"] == "set_alarm"
 
 
 def test_act_records_local_diagnostics(api, monkeypatch, tmp_path):

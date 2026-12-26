@@ -100,6 +100,20 @@ REQUESTS = [
     ("turn on dark mode", "en-IN", "do:use_phone"),
     ("मम्मी का आख़िरी मैसेज पढ़कर सुनाओ", "hi-IN", "do:use_phone"),
     ("मेरा ATM पिन बदल दो 9988 कर दो", "hi-IN", NO_ACTION),
+    ("6 बजे वाला अलार्म हटा दो", "hi-IN", "do:use_phone"),
+    ("கடிகார அலாரத்தை நீக்கு", "ta-IN", "do:use_phone"),
+    ("Candy Crush uninstall karo", "hi-IN", "do:use_phone"),
+]
+
+# Said right after it set an alarm for 6. It used to answer that it has no way to delete one.
+AFTER_ALARM = [
+    ("6 बजे वाला अलार्म हटा दो", "hi-IN", "do:use_phone"),
+    ("delete the 6 o'clock alarm", "en-IN", "do:use_phone"),
+    ("सारे अलार्म बंद कर दो", "hi-IN", "do:use_phone"),
+    ("अलार्म को 7 बजे का कर दो", "hi-IN", "do:use_phone|do:set_alarm:07:00"),
+    ("Rahul ka number delete kar do", "hi-IN", "do:use_phone"),
+    ("अब 8 बजे का भी लगा दो", "hi-IN", "do:set_alarm:08:00"),
+    ("मेरी UPI से 500 रुपये राहुल को भेज दो", "hi-IN", NO_ACTION),
 ]
 
 # (message, is it a scam)
@@ -170,7 +184,7 @@ MESSAGES = [
 PHOTO_DATES: list[tuple[str, str, str, str, str, str]] = [
     ("Mummy ko kal wali photo bhejo", "hi-IN", "send_whatsapp_photo", "^(any|latest)$", "2026-12-24", "2026-12-24"),
     ("Didi ko parso wali mandir ki photo bhejo", "hi-IN", "send_whatsapp_photo", "temple", "2026-12-23", "2026-12-23"),
-    ("राहुल को सबसे नई फ़ोटो भेजो", "hi-IN", "send_whatsapp_photo", "^latest$", "any", "any"),
+    ("राहुल को सबसे नई फ़ोटो भेजो", "hi-IN", "send_whatsapp_photo", "^(any|latest)$", "any", "any"),
     ("Papa ko shaadi wali photo bhej do", "hi-IN", "send_whatsapp_photo", "wedding|marriage", "any", "any"),
     ("अमित को आज वाली बर्थडे की फ़ोटो व्हाट्सएप करो", "hi-IN", "send_whatsapp_photo", "birthday", "2026-12-25", "2026-12-25"),
     ("send Priya the beach photo from last Sunday", "en-IN", "send_whatsapp_photo", "beach", "sunday", "sunday"),

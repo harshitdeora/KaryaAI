@@ -219,6 +219,8 @@ In build order. Each step should work before the next one starts.
 | 25 Dec | A fair chance that a request is a payment is enough to refuse it | A Paytm recharge once passed the first check. Payments score 0.37 or more on our examples, other requests 0.06 or less |
 | 25 Dec | In teach mode too, 105B with thinking picks the step and Prism checks it. This replaces Prism choosing alone from a plan written at the start | The plan came from memory and was sometimes nonsense, mostly for questions in Hindi. The old way got 11 of 18 lessons right |
 
+| 26 Dec | No question to confirm what was heard, and Do or Teach is only an override | Checking every sentence made each task slower, and steps that last ask anyway. With Do always chosen, nobody was taught unless they pressed a button |
+| 26 Dec | Screen access goes off when KaryaAI is not in use, and when a payment app opens | Users don't want it running when they are not using it, and payment apps can refuse to work beside it. The cost: Android makes the user turn it on again each time |
 | 25 Dec | The refusal of a payment is a fixed line, and Prism also checks requests where no tool was used | When asked to send ₹500, the model asked "shall I open WhatsApp or GPay?" in Tamil and opened the practice screen in Kannada |
 | 25 Dec | One spoken word does not change the language of the conversation | A lone "no" in Odia is heard as Bengali, and in Malayalam as English |
 | 25 Dec | Photos are searched on the phone, with SigLIP inside the app. This replaces Gemma 4 on the server | People don't want their photos sent anywhere, even as small copies. It finds them about as well. The app grows from 16 MB to about 260 MB |
@@ -254,7 +256,7 @@ what they got right and missed.
 ## Known limits
 
 - Google Play doesn't allow the accessibility API to power autonomous agents, so users install the APK directly.
-- Some bank apps refuse to run while an accessibility service is on.
+- Some bank and payment apps refuse to run while an accessibility service is on. KaryaAI switches its own off when a payment app it knows opens, but only the user can turn it on again. An app that objects to KaryaAI being installed at all would still refuse.
 - Speech and screen text are processed on Sarvam's servers, not on the phone.
 - iPhones aren't supported: apps there can't control other apps.
 
@@ -262,9 +264,9 @@ what they got right and missed.
 
 ### Precision checklist: in progress
 - Screen capture compares successive accessibility snapshots, and Do mode rechecks the target just before acting. Off-screen nodes are filtered and the Do-mode screen payload uses an estimated character budget that prioritises controls.
-- Added a richer phone/server screen payload, content/full signatures, a shared loop guard and step budget, confirmation-first English routing, Saaras v4 app/settings keyterms, transcript confirmation, and rejection of previously doubted Do-mode steps. Wi-Fi, Bluetooth and dark-mode routes open settings for the user; they do not claim to toggle them.
+- Added a richer phone/server screen payload, content/full signatures, a shared loop guard and step budget, English routing for simple commands, Saaras v4 app/settings keyterms, and rejection of previously doubted Do-mode steps. Wi-Fi and Bluetooth routes open settings for the user; they do not claim to toggle them.
 - The requested work remains incomplete: the existing server sends screen labels to Sarvam, while the requirement says screen text stays on the local server. Remote LLM grounding requires that text. Do not assume the current implementation meets the privacy rule. Screen details still leave the local server on the existing path.
-- Added structured recent-step history, a forced schema-only final action call with local validation, local fuzzy recovery requiring confirmation, guarded gesture retry, timer routing, spoken-transcript confirmation, and local redacted JSONL task diagnostics with a non-replaying candidate-cache scaffold. Final formatting calls receive an abstract draft, not screen labels. The existing remote-model screen-text conflict remains unresolved.
+- Added structured recent-step history, local fuzzy recovery requiring confirmation, guarded gesture retry, timer routing, and local redacted JSONL task diagnostics with a non-replaying candidate-cache scaffold. The existing remote-model screen-text conflict remains unresolved.
 - Android build and unit tests and server tests pass. Real-device settling, filtering, signatures, gesture dispatch and loop behaviour have not been measured. The loop guard can stop on legitimate repeated content; gesture retry requires fresh user approval and is excluded for confirmed or consequential actions, system apps and known system permission windows. The 220-element cap remains; the privacy requirement is not satisfied by the current remote screen-walking architecture.
 
 ### Mode and lesson improvements (branch work)
@@ -274,7 +276,24 @@ what they got right and missed.
 
 Newest first.
 
-### 27 Dec
+### 26 Dec
+- Requests to delete, turn off or change something that is already there now reach the screen tool. Right after setting an alarm it used to say that it had no way to delete one: 26 of 48 such requests got through before, 44 of 48 with the first new wording. The final, simpler wording got 6 and then 7 of 7 in the new `after` set, and 81 and then 80 of 81 requests. The miss was "set an alarm" without a time, where it once made up a time instead of asking.
+- Do mode in the Clock app, from a failed run: an open item ("Collapse 6:00 AM alarm") is marked as open, pressing something that is already selected is questioned once, and a tap that led nowhere is undone before the user is asked. Screen evals: 51 of 51 in one run and 49 in the next, since the model varies. Setting and then deleting an alarm in Hindi works from start to finish on the emulator.
+- After a yes, the step now records what the user agreed to. Before, it deleted the alarm and then said that it might never have existed.
+- A task that waits for screen access goes on once access works again. After an app update Android can bring the same service object back, and the task then waited for a new one until it timed out. That exact case has not come up again on the emulator since the fix.
+- The second spelling of a contact's name no longer copies an example from the prompt (it gave "Ravi" for राहुल in about half the tries; the phone already refused such a spelling, so nobody wrong was picked).
+- Thinking about a step is limited to 1000 tokens, and thoughts that were cut off are handed back for the decision. Slow steps went from about 5.8 to 3.5 seconds, with the same score on the evals.
+- Steps on the panel and in the chat are shown in the app's language, and it says that it is waiting while screen access is off. Local logs are deleted after 3 days.
+- Fixed what a session on the OnePlus showed. "Delete the 6 o'clock alarm" failed there because the phone has two clock apps: the alarm was in the OnePlus Clock, and the task opened Google's. "Clock" now opens the one that has the alarms.
+- In tasks, the model again sees what was done so far in plain words, with the user's own answers. After the merge it got only codes and numbers, so an answer to "which one?" never reached it.
+- Steps in tasks are faster. Class names and positions no longer go to the model, and it is no longer asked to repeat each step back. On six real screens from the phone the typical step went from 4.1 to 2.7 seconds. It can still think for 8 seconds or more on a hard screen. 47 of 48 test screens right (46 before).
+- The spoken "did you say ...?" question before every task is gone. It added 2 to 6 seconds each time. The words are shown in the chat, and sending, calling or deleting still needs a Haan.
+- KaryaAI decides between doing and teaching from what the user says, as planned. The two buttons are optional, and tapping a chosen one again turns it off. Before, "Do it for me" was always on, so "sikhao" did the task instead of teaching it.
+- Simple English commands ("set a timer for 5 minutes") run at once, without a question. "Turn on dark mode" is no longer one of them: that only opened the settings page, while KaryaAI can do it itself.
+- If Android has stopped our screen access although its switch still says "on", KaryaAI says so, opens the page, and goes on with the task once it works.
+- The server no longer prints a logging error for every request, and tests no longer write among the logs of real tasks.
+- KaryaAI now works only while it is being used (on by default, can be changed in Settings). Screen access goes off 2 minutes after the last use, or as soon as the phone locks. Photos are prepared only while KaryaAI is open, so the first preparation takes longer to finish. If a task needs screen access that KaryaAI gave up, it opens Android's page, waits up to 2 minutes, and goes on by itself. Tried on the emulator with the real models: "How much storage is free?" waited, then gave the right answer.
+- A payment was blocked on a real phone, probably because KaryaAI had screen access. It now switches that access off completely when a payment app it knows opens. A notification and a line on the home screen lead back to Android's page to turn it on, or the user holds both volume keys once that shortcut is set up. Settings has a switch for this, and a button to switch access off by hand for apps we don't know. Tried on the emulator (Android 16) with a stand-in bank app: off within a second, and back on with the volume keys. Not yet tried with a real payment app.
 - Merged `feature/clear-modes-and-teaching` into `first-version`. Conflicts were small and both sides were kept. Server tests (215) and Android unit tests (41) pass, and the app builds. The merged version has not been tried on a phone yet.
 
 ### 25 Dec

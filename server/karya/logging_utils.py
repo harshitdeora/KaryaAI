@@ -15,8 +15,12 @@ class RedactKey(logging.Filter):
         return value.replace(self.secret, "[redacted]") if self.secret else value
 
     def filter(self, record: logging.LogRecord) -> bool:
-        record.msg = self._clean(record.getMessage())
-        record.args = ()
+        if record.name == "uvicorn.access" and isinstance(record.args, tuple):
+            # Its formatter needs the details one by one.
+            record.args = tuple(self._clean(a) if isinstance(a, str) else a for a in record.args)
+        else:
+            record.msg = self._clean(record.getMessage())
+            record.args = ()
         if record.exc_info:
             record.exc_text = self._clean("".join(traceback.format_exception(*record.exc_info)))
             record.exc_info = None

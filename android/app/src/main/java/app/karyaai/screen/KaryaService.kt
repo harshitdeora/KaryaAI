@@ -9,6 +9,8 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import app.karyaai.KaryaApp
+import app.karyaai.PausedFor
+import app.karyaai.phone.PausedNotice
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -30,6 +32,11 @@ class KaryaService : AccessibilityService() {
         overlay?.stop() // Android may connect the same service twice
         overlay = Overlay(this, application as KaryaApp).also { it.start() }
         _running.value = this
+        (application as KaryaApp).let {
+            it.prefs.setPausedFor(null)
+            PausedNotice.clear(it)
+        }
+        refreshFront()
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
@@ -48,6 +55,17 @@ class KaryaService : AccessibilityService() {
     }
 
     override fun onInterrupt() = Unit
+
+    /**
+     * Give the access up completely, when the user is done with us or is about to pay. Payment apps refuse to work
+     * beside an app that can see and tap the screen, and they are right to. Android lets only the user turn it on again.
+     */
+    fun switchOff(why: PausedFor) {
+        val app = application as KaryaApp
+        app.prefs.setPausedFor(why)
+        if (why == PausedFor.Payment) PausedNotice.show(app)
+        disableSelf()
+    }
 
     override fun onUnbind(intent: android.content.Intent?): Boolean {
         shutDown()
@@ -74,6 +92,18 @@ class KaryaService : AccessibilityService() {
         val window = appWindow() ?: return
         // A window we may not read is still not ours, so the panel has to show over it.
         overlay?.frontApp?.value = window.root?.packageName?.toString().orEmpty()
+    }
+
+    /**
+     * After Android has killed or updated us, the switch can still say "on" while nothing reaches us any more.
+     * Then there are no windows at all, not even the status bar.
+     */
+    suspend fun works(): Boolean {
+        repeat(5) {
+            if (windows.isNotEmpty()) return true
+            delay(200)
+        }
+        return false
     }
 
     /** Something is in front that Android does not let us read, such as a permission box on newer phones. */

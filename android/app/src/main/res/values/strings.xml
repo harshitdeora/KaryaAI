@@ -157,4 +157,22 @@
     <string name="guide_warning_continue">Continue myself</string>
     <string name="guide_warning_explain">Explain more</string>
     <string name="guide_warning_stop">Stop lesson</string>
+    <string name="notice_title">Notifications</string>
+    <string name="notice_why">Only to remind you to turn screen access on again after a payment.</string>
+    <string name="paused_title">Screen access is off</string>
+    <string name="paused_hint">I switched it off so that you could pay. Finished? Turn it on again.</string>
+    <string name="access_shortcut">To switch it on quickly later: on KaryaAI\'s page there, also turn on the shortcut and choose the volume keys. Then hold both volume keys for 3 seconds.</string>
+    <string name="settings_pay">Switch off for payments</string>
+    <string name="settings_pay_hint">When a payment app opens, KaryaAI gives up its screen access. You turn it on again after.</string>
+    <string name="settings_pay_now">Switch screen access off now</string>
+    <string name="paused_unused_hint">I switch it off when you are not using me. Turn it on for tasks in other apps.</string>
+    <string name="settings_in_use">Only while I am using it</string>
+    <string name="settings_in_use_hint">Screen access goes off 2 minutes after you finish, or when the phone locks. Photos are prepared only while KaryaAI is open.</string>
+    <string name="access_stuck">KaryaAI’s access has stopped. Turn it off, then on again.</string>
+    <string name="step_tap">“%1$s”</string>
+    <string name="step_type">Writing: %1$s</string>
+    <string name="step_slide">%1$s: %2$d%%</string>
+    <string name="step_scroll">Looking through the page</string>
+    <string name="step_back">Going back</string>
+    <string name="step_open">Opening %1$s</string>
 </resources>

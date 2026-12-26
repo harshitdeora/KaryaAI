@@ -57,13 +57,18 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.karyaai.Assistant
 import app.karyaai.AssistantState
 import app.karyaai.Card
 import app.karyaai.Entry
+import app.karyaai.PausedFor
 import app.karyaai.Phase
+import app.karyaai.Prefs
 import app.karyaai.R
 import app.karyaai.Route
 import app.karyaai.TaskMode
@@ -71,7 +76,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 @Composable
-fun Home(assistant: Assistant, go: (Route) -> Unit) {
+fun Home(assistant: Assistant, prefs: Prefs, go: (Route) -> Unit) {
     val state by assistant.state.collectAsStateWithLifecycle()
     val level by assistant.level.collectAsStateWithLifecycle()
     val entries by assistant.chat.entries.collectAsStateWithLifecycle()
@@ -81,16 +86,15 @@ fun Home(assistant: Assistant, go: (Route) -> Unit) {
             if (entries.isNotEmpty()) IconTap(R.drawable.ic_new_chat, R.string.new_chat, assistant::newChat)
             IconTap(R.drawable.ic_settings, R.string.settings, { go(Route.Settings) })
         }
+        val pausedFor by prefs.pausedFor.collectAsStateWithLifecycle()
+        pausedFor?.let { Paused(it) }
         AnimatedContent(
             entries.isEmpty() && !state.phase.working,
             Modifier.weight(1f),
             transitionSpec = { fadeIn() togetherWith fadeOut() },
             label = "home",
         ) { fresh ->
-            if (fresh) Welcome({ example ->
-                assistant.selectMode(if (example == assistant.teachExample()) TaskMode.Teach else TaskMode.Do)
-                assistant.submit(example)
-            }, go) else Chat(assistant, state, entries)
+            if (fresh) Welcome(assistant::submit, go) else Chat(assistant, state, entries)
         }
         ModeChoice(state.mode, !state.phase.working, assistant::selectMode)
         Composer(assistant, state.phase, level, go)
@@ -100,19 +104,31 @@ fun Home(assistant: Assistant, go: (Route) -> Unit) {
 @Composable
 fun ModeChoice(mode: TaskMode, enabled: Boolean, onSelect: (TaskMode) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        TaskMode.entries.forEach { choice ->
+        listOf(TaskMode.Do, TaskMode.Teach).forEach { choice ->
             val selected = mode == choice
             Surface(
                 onClick = { if (enabled) onSelect(choice) },
-                modifier = Modifier.weight(1f).semantics { role = Role.Button },
+                modifier = Modifier.weight(1f).semantics { role = Role.Switch; toggleableState = ToggleableState(selected) },
                 shape = RoundedCornerShape(22.dp),
                 color = if (selected) palette.blue else palette.surface,
                 border = BorderStroke(1.dp, if (selected) palette.blue else palette.line),
             ) {
                 Text(stringResource(if (choice == TaskMode.Do) R.string.mode_do else R.string.mode_teach),
-                    Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                    color = if (selected) palette.onBlue else palette.ink, style = Type.small)
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                    color = if (selected) palette.onBlue else palette.ink, style = Type.small, textAlign = TextAlign.Center)
             }
+        }
+    }
+}
+
+/** Only the user can turn the access on again, so take them to the page for it. */
+@Composable
+private fun Paused(why: PausedFor) {
+    val context = LocalContext.current
+    Group(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+        Row(Modifier.padding(horizontal = 18.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Labels(stringResource(R.string.paused_title), stringResource(if (why == PausedFor.Payment) R.string.paused_hint else R.string.paused_unused_hint))
+            SmallButton(stringResource(R.string.turn_on), { openAccessSettings(context) })
         }
     }
 }

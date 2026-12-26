@@ -35,6 +35,7 @@ STRANGE_THRESHOLD = 0.75
 OTHER_NAME_THRESHOLD = 0.6
 FINISHED_THRESHOLD = 0.5
 MAX_TRIES = 4
+THOUGHTS = 1500  # characters
 _AFFECTS = "this would affect"
 _DOUBTFUL = "that does not seem to move the task forward"
 
@@ -122,8 +123,11 @@ PAYS = re.compile(
 )
 
 _ABOUT_VOLUME = re.compile(r"mute|silent|silence|volume|sound (on|off)|आवाज|म्यूट|साइलेंट|वॉल्यूम", re.IGNORECASE)
-_CHANGED = re.compile(r", which turned it (on|off)$|^set .* to \d+%$")
+_AGREED = ", which the user agreed to: "
+_CHANGED = re.compile(r", which turned it (on|off)$|^set .* to \d+%$|" + _AGREED + '".*"$', re.DOTALL)
 _ALREADY = re.compile(r"\balready\b|पहले से|पहले ही|\bpehle (se|hi)\b", re.IGNORECASE)
+# "Collapse 6:00 AM alarm": the model took this for a closed one, and pressed the time instead of the Delete below it.
+_OPEN_NOW = re.compile(r"collapse \S", re.IGNORECASE)
 # In a chat, Enter can send the message, and nobody would have said yes to that.
 _SEARCH = re.compile(r"search|find|url|web address|खोज|ढूँढ|ढूंढ|सर्च", re.IGNORECASE)
 
@@ -176,17 +180,19 @@ def next_move(
     lines = lines[:MAX_LINES]
     items = {e["id"]: e for e in lines if e["kind"] != "text"}
     screen = describe(app, title, lines, seen, can_scroll)
-    own_words = f"THE USER'S OWN WORDS: {said[:500]}\n" if said else ""
-    recent = (structured or [{"step": i + 1, "screen_sig": "", "action": "previous", "node_id": None, "outcome": value} for i, value in enumerate(taken[-5:])])[-5:]
+    # It may be only an answer, such as "yes, I did that", and the model took that for the task.
+    own_words = f"THE USER'S OWN WORDS (perhaps only an answer; the TASK is what counts): {said[:500]}\n" if said else ""
+    recent = (structured or [])[-5:]
     messages = [
         {"role": "system", "content": PROMPT.format(language=language)},
-        {"role": "user", "content": f"TASK: {goal}\n{own_words}\nRECENT STEPS: {json.dumps(recent, ensure_ascii=False)}\n\nSCREEN NOW:\n{screen}"},
+        {"role": "user", "content": f"TASK: {goal}\n{own_words}\nSO FAR:\n{history(taken)}\n\nSCREEN NOW:\n{screen}"},
     ]
     notes: list[str] = []
     think = True
-    wrong_place = reworded = False
+    wrong_place = reworded = selected = False
     for _ in range(MAX_TRIES):
-        name, args = _propose(sarvam, messages, think)
+        msg = sarvam.operate(messages, TOOLS, think)
+        name, args = read_call(msg)
         fuzzy = False
         if name in {"tap", "type_text"} and not _valid_item_id(args.get("item"), items):
             candidate = fuzzy_resolve(name, str(args.get("target_hint") or ""), goal, items)
@@ -204,6 +210,10 @@ def next_move(
                 "that is already in this box or was searched here before, and it did not help. If it is a person's name, type it in the other "
                 "script, since the contact may be saved that way: सीता for Sita, Sita for सीता. Otherwise look another way, for example start a new chat"
             )
+        if move and not problem and not selected and move.status == "tap" and items[move.item]["kind"] in {"item", "option"} and items[move.item].get("on"):
+            # Said once. Pressing a chosen tab again can lead back to its first page, so it may insist.
+            selected = True
+            problem = "that one is selected already, so pressing it changes nothing. If this page or dialog is not what the task needs, go back"
         if move and not problem and screen_sig and recent:
             if any(previous.get("screen_sig") == screen_sig and previous.get("outcome") in {"failed", "unchanged"}
                    and previous.get("action") == move.status and previous.get("node_id") == move.item for previous in recent):
@@ -234,13 +244,19 @@ def next_move(
         # Tell the model what was wrong with its idea, and let it think again.
         notes.append(f"rejected {name} {args}: {problem}")
         if name == "nothing":
-            think = False  # It thought until it ran out of room. Make it choose.
+            think = False  # It thought until it ran out of room. Make it choose, with what it had worked out.
+            thoughts = (getattr(msg, "reasoning_content", None) or "").strip()[-THOUGHTS:]
+            if thoughts:
+                messages.append({"role": "user", "content": f"Your own thinking so far, cut off:\n…{thoughts}\n\nDecide now and call one tool."})
+                continue
         candidates = ""
         if "no item with that number" in problem:
             candidates = "; visible targets: " + "; ".join(f"[{n}] {e['kind']}: {e['label'].splitlines()[0][:60]}" for n, e in list(items.items())[:30])
         messages.append({"role": "user", "content": f"You chose {name} {json.dumps(args, ensure_ascii=False)}. Not possible: {problem}{candidates}. Choose again."})
     if wrong_place:  # Someone else's chat or page. Leave it rather than tap around in it.
         return Move("back", notes=[*notes, "wrong person or thing on screen, so going back"])
+    if taken and taken[-1].startswith("tapped ") and _AGREED not in taken[-1]:  # That tap led nowhere. Undo it and look again, before troubling the user.
+        return Move("back", notes=[*notes, "no good step after the last tap, so going back"])
     return Move("ask", say=phrase("next_step_uncertain", language), notes=[*notes, "no sufficiently grounded next step"])
 
 
@@ -258,18 +274,10 @@ def describe(app: str, title: str, lines: list[dict[str, Any]], seen: list[str],
         state = "" if e.get("on") is None else " (on)" if e["on"] else " (off)"
         if kind == "option":
             state = " (selected now)" if e.get("on") else ""
-        metadata = []
-        if e.get("view_id_resource_name"):
-            metadata.append(f"id={e['view_id_resource_name']}")
-        if e.get("class_name"):
-            metadata.append(f"class={e['class_name']}")
-        if e.get("is_clickable") is not None:
-            metadata.append(f"clickable={str(e['is_clickable']).lower()}")
-        if e.get("bounds"):
-            b = e["bounds"]
-            metadata.append(f"bounds={b['left']},{b['top']},{b['right']},{b['bottom']}")
-        suffix = " [" + " ".join(metadata) + "]" if metadata else ""
-        out.append(f"[{e['id']}] {kind}: {words}{state}{suffix}")
+        if _OPEN_NOW.match(words):
+            state += " (open now; the items below it are its own)"
+        # Class names and positions are left out: on real screens they made each step half as slow again.
+        out.append(f"[{e['id']}] {kind}: {words}{state}")
     down, up = can_scroll
     out.append(f"(More below: {'yes' if down else 'no'}. More above: {'yes' if up else 'no'}.)")
     return "\n".join(out)
@@ -277,41 +285,6 @@ def describe(app: str, title: str, lines: list[dict[str, Any]], seen: list[str],
 
 def history(taken: list[str]) -> str:
     return "\n".join(f"{i}. {t}" for i, t in enumerate(taken[-20:], 1)) or "nothing yet"
-
-
-def _propose(sarvam: Sarvam, messages: list[dict[str, Any]], think: bool) -> tuple[str, dict[str, Any]]:
-    name, args = read_call(sarvam.operate(messages, TOOLS, think))
-    emit = getattr(sarvam, "emit_action", None)
-    mapping = {"tap": "click", "type_text": "set_text", "set_slider": "set_text", "scroll": "scroll",
-               "go_back": "back", "open_app": "open_app", "finish": "done", "give_up": "ask_user", "ask_user": "ask_user"}
-    if emit is None or name not in mapping:
-        return name, args
-    node_id = args.get("item") if name in {"tap", "type_text", "set_slider"} else None
-    if node_id is not None and (not isinstance(node_id, int) or isinstance(node_id, bool)):
-        return "invalid_emit", {"error": "node id must be an integer"}
-    # The second call must not receive screen labels or the message to be typed.
-    text = args.get("direction") if name == "scroll" else "[local value]" if name in {"type_text", "set_slider", "open_app", "finish", "give_up", "ask_user"} else None
-    if name == "scroll" and (not isinstance(text, str) or text not in {"up", "down"}):
-        return "invalid_emit", {"error": "scroll direction is invalid"}
-    draft = {"action": mapping[name], "node_id": node_id, "text": text}
-    try:
-        data = json.loads(emit(draft))
-        if not isinstance(data, dict) or set(data) != {"action", "node_id", "text", "reason", "confidence"}:
-            raise ValueError("wrong fields")
-        if data["node_id"] is not None and (not isinstance(data["node_id"], int) or isinstance(data["node_id"], bool)):
-            raise ValueError("node id is invalid")
-        if data["text"] is not None and not isinstance(data["text"], str):
-            raise ValueError("text is invalid")
-        if data["action"] != draft["action"] or data["node_id"] != draft["node_id"] or data["text"] != draft["text"]:
-            raise ValueError("action differs from the grounded draft")
-        if not isinstance(data["reason"], str) or not data["reason"].strip():
-            raise ValueError("reason is missing")
-        confidence = data["confidence"]
-        if isinstance(confidence, bool) or not isinstance(confidence, (int, float)) or not 0 <= confidence <= 1:
-            raise ValueError("confidence is invalid")
-    except (TypeError, ValueError, KeyError, json.JSONDecodeError):
-        return "invalid_emit", {"error": "the final action failed schema validation"}
-    return name, args
 
 
 def read_call(msg: Any) -> tuple[str, dict[str, Any]]:
@@ -390,7 +363,9 @@ def _to_move(name: str, args: dict[str, Any], items: dict[int, dict], can_scroll
         except (KeyError, TypeError, ValueError):
             return None, "no percent given"
     if name == "scroll":
-        down = args.get("direction") != "up"
+        if args.get("direction") not in ("up", "down"):
+            return None, "the direction must be up or down"
+        down = args["direction"] == "down"
         if not can_scroll[0 if down else 1]:
             return None, f"there is nothing more {'below' if down else 'above'}"
         return Move("scroll_down" if down else "scroll_up"), ""
@@ -409,8 +384,6 @@ def _to_move(name: str, args: dict[str, Any], items: dict[int, dict], can_scroll
         return Move("done", detail=text("result") or "finished"), ""
     if name == "give_up":
         return Move("stop", detail=text("reason") or "this could not be done"), ""
-    if name == "invalid_emit":
-        return None, "the final action failed schema validation; propose a valid action"
     return None, "call one of the tools"
 
 

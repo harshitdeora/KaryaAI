@@ -30,7 +30,7 @@ class MainActivity : ComponentActivity() {
                 val home = { app.navigator.go(Route.Home) }
                 BackHandler(enabled = route != Route.Home && app.prefs.welcomed, onBack = home)
                 when (val r = route) {
-                    Route.Home -> Home(app.assistant, app.navigator::go)
+                    Route.Home -> Home(app.assistant, app.prefs, app.navigator::go)
                     Route.Setup -> Setup(app, home)
                     Route.Settings -> Settings(app, app.navigator::go)
                     Route.Practice -> Practice(app, home)
@@ -44,7 +44,12 @@ class MainActivity : ComponentActivity() {
     /** Also after the user has just allowed photos. */
     override fun onResume() {
         super.onResume()
-        app.photos.prepare()
+        app.photos.come()
+    }
+
+    override fun onStop() {
+        app.photos.leave()
+        super.onStop()
     }
 
     override fun onNewIntent(intent: Intent) {

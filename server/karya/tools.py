@@ -117,10 +117,11 @@ TOOLS: dict[str, Tool] = {
             properties={
                 "contact_name": _text("Who to send it to, exactly as the user said it."),
                 "other_spelling": _text(
-                    "The same name in the other script, because the contact may be saved that way. Never the same as contact_name. "
-                    "If contact_name is in an Indian script, write it in English letters: Rahul for राहुल, Ravi for ரவி. "
-                    "If it is in English letters, write it in the script of the message's language code: Ravi is ਰਵੀ for pa-IN, ரவி for ta-IN, "
-                    "and रवि for hi-IN and en-IN."
+                    "contact_name again, the same person, written in the other script, because the contact may be saved that way. Never the same as contact_name. "
+                    "If contact_name is in an Indian script, write how it sounds in English letters. "
+                    # A common name here gets copied into the answer: it gave Ravi for राहुल.
+                    "If it is in English letters, write how it sounds in the script of the message's language code: Zubin is ਜ਼ੁਬਿਨ for pa-IN, ஜுபின் for ta-IN, "
+                    "and ज़ुबिन for hi-IN and en-IN."
                 ),
                 "photo_in_english": _text(
                     "'latest' for the newest photo, else what can be seen in it, in a few ENGLISH words. The search knows only English, so translate Hindi words even when they are typed in English letters: mandir is temple, shaadi is wedding. "
@@ -146,8 +147,8 @@ TOOLS: dict[str, Tool] = {
             name="use_phone",
             description=(
                 "Do any other task on the phone by reading the screen and tapping through apps, step by step: change a "
-                "setting, look something up on the phone, send a text message, make a call, block a number. It asks the "
-                "user before anything is sent, called or deleted. Never to find or show photos: find_photo does that. Never for payments, banking, PINs, passwords or OTPs."
+                "setting, look something up on the phone, send a text message, make a call, block a number, or change, turn off "
+                "or delete something that is already there, such as an alarm, a contact or an app. It asks the user before anything is sent, called or deleted. Never to find or show photos: find_photo does that. Never for payments, banking, PINs, passwords or OTPs."
             ),
             properties={
                 "goal": _text(

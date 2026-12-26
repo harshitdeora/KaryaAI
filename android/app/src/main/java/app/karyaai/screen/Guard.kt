@@ -21,6 +21,10 @@ object Guard {
         "com.freecharge.android",
         "com.mobikwik_new",
         "com.jio.myjio.finance",
+        "com.samsung.android.spay", // Samsung Wallet
+        "com.axis.mobile",
+        "com.google.android.apps.walletnfcrel", // Google Wallet
+        "com.naviapp",
     )
     private val moneyWords = setOf("bank", "banking", "upi", "wallet", "pay", "payments", "netbanking", "mpin", "paisa")
     private val secret = Regex(

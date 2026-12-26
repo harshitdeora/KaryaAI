@@ -1,8 +1,13 @@
 package app.karyaai.screen
 
 import android.app.KeyguardManager
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.PixelFormat
 import android.graphics.Rect
+import android.os.PowerManager
 import android.util.Log
 import android.view.Gravity
 import android.view.View
@@ -12,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.ComposeView
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -22,6 +28,7 @@ import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import app.karyaai.AssistantState
 import app.karyaai.KaryaApp
+import app.karyaai.PausedFor
 import app.karyaai.Phase
 import app.karyaai.ui.FloatingMic
 import app.karyaai.ui.FloatingPanel
@@ -36,6 +43,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** What the pen mark shows right now. */
@@ -75,6 +83,13 @@ class Overlay(private val service: KaryaService, private val app: KaryaApp) {
     /** The user is typing in the panel, so it has the keyboard. */
     private val typing = MutableStateFlow(false)
 
+    private val screenOn = MutableStateFlow(true)
+    private val screenChange = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            screenOn.value = intent.action == Intent.ACTION_SCREEN_ON
+        }
+    }
+
     private val markView = MarkView(service)
     private val micView = compose { FloatingMic(onTap = ::onTap, onDrag = ::moveMic) }
     private val panelView = compose {
@@ -113,6 +128,31 @@ class Overlay(private val service: KaryaService, private val app: KaryaApp) {
                 }
             }
         }
+        scope.launch {
+            // A task that ran into the payment app first gets to say why it stopped.
+            combine(app.assistant.state, frontApp, app.prefs.payPause) { assistant, front, on -> on && !assistant.busy && Guard.isMoneyApp(front) }
+                .first { it }
+            service.switchOff(PausedFor.Payment)
+        }
+        screenOn.value = service.getSystemService(PowerManager::class.java).isInteractive
+        ContextCompat.registerReceiver(
+            service, screenChange, IntentFilter(Intent.ACTION_SCREEN_OFF).apply { addAction(Intent.ACTION_SCREEN_ON) }, ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+        scope.launch {
+            combine(app.assistant.state, frontApp, app.prefs.onlyInUse, typing, screenOn) { assistant, front, on, typing, screenOn ->
+                when {
+                    !on || assistant.busy || typing -> null
+                    !screenOn -> 0L
+                    front == app.packageName -> null
+                    else -> UNUSED_MS
+                }
+            }.distinctUntilChanged().collectLatest { wait ->
+                if (wait != null) {
+                    delay(wait)
+                    service.switchOff(PausedFor.NotInUse)
+                }
+            }
+        }
         // Give the keyboard back before the task goes on in the app below.
         scope.launch { app.assistant.state.collect { if (it.phase.working) setTyping(false) } }
         scope.launch {
@@ -137,6 +177,7 @@ class Overlay(private val service: KaryaService, private val app: KaryaApp) {
 
     fun stop() {
         scope.cancel()
+        service.unregisterReceiver(screenChange)
         listOf(markView, micView, panelView).forEach { toggle(it, markLayout, false) }
         owner.destroy()
     }
@@ -199,6 +240,9 @@ class Overlay(private val service: KaryaService, private val app: KaryaApp) {
         setContent { Localized(app.prefs, content) }
     }
 }
+
+/** How long the floating mic stays after the last use. */
+private const val UNUSED_MS = 2 * 60_000L
 
 private data class Showing(val busy: Boolean, val front: String, val micOn: Boolean)
 

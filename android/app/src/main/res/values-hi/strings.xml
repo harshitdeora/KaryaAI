@@ -155,4 +155,22 @@
     <string name="guide_warning_continue">मैं आगे करूँगा / करूँगी</string>
     <string name="guide_warning_explain">और समझाएँ</string>
     <string name="guide_warning_stop">सीखना बंद करें</string>
+    <string name="notice_title">नोटिफ़िकेशन</string>
+    <string name="notice_why">सिर्फ़ यह याद दिलाने के लिए कि पेमेंट के बाद स्क्रीन देखना फिर से चालू करना है।</string>
+    <string name="paused_title">स्क्रीन देखना बंद है</string>
+    <string name="paused_hint">आप पेमेंट कर सकें, इसलिए मैंने इसे बंद किया। हो गया? फिर से चालू कीजिए।</string>
+    <string name="access_shortcut">बाद में जल्दी चालू करने के लिए: वहीं KaryaAI के पेज पर शॉर्टकट भी चालू कीजिए और वॉल्यूम बटन चुनिए। फिर दोनों वॉल्यूम बटन 3 सेकंड दबाए रखिए।</string>
+    <string name="settings_pay">पेमेंट के समय बंद</string>
+    <string name="settings_pay_hint">पेमेंट ऐप खुलते ही KaryaAI स्क्रीन देखना बंद कर देती है। बाद में आप इसे चालू कीजिए।</string>
+    <string name="settings_pay_now">स्क्रीन देखना अभी बंद कीजिए</string>
+    <string name="paused_unused_hint">जब आप मुझे इस्तेमाल नहीं करते, मैं इसे बंद कर देती हूँ। दूसरे ऐप में काम के लिए चालू कीजिए।</string>
+    <string name="settings_in_use">सिर्फ़ इस्तेमाल के समय</string>
+    <string name="settings_in_use_hint">काम के 2 मिनट बाद, या फ़ोन लॉक होते ही, स्क्रीन देखना बंद हो जाता है। फ़ोटो भी तभी तैयार होती हैं, जब KaryaAI खुला हो।</string>
+    <string name="access_stuck">KaryaAI का काम रुक गया है। इसे बंद करके फिर चालू कीजिए।</string>
+    <string name="step_tap">“%1$s”</string>
+    <string name="step_type">लिख रही हूँ: %1$s</string>
+    <string name="step_slide">%1$s: %2$d%%</string>
+    <string name="step_scroll">पेज देख रही हूँ</string>
+    <string name="step_back">वापस जा रही हूँ</string>
+    <string name="step_open">%1$s खोल रही हूँ</string>
 </resources>

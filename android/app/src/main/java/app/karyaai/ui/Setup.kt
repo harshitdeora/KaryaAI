@@ -1,6 +1,8 @@
 package app.karyaai.ui
 
 import android.Manifest
+import android.app.NotificationManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -48,6 +50,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.karyaai.AppLanguage
 import app.karyaai.KaryaApp
 import app.karyaai.R
+import app.karyaai.localized
 import app.karyaai.phone.PhoneActions
 import app.karyaai.phone.PhotoFinder
 import app.karyaai.screen.KaryaService
@@ -110,6 +113,7 @@ private fun Permissions(app: KaryaApp, onDone: () -> Unit) {
     }
     val hasMic = remember(look) { app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED }
     val hasAccess = remember(look) { KaryaService.isEnabled(app) }
+    val hasNotices = remember(look) { app.getSystemService(NotificationManager::class.java).areNotificationsEnabled() }
     val hasSize = remember(look) { actions.canChangeSettings }
     val hasPhotos = remember(look) { app.photos.allowed && !app.photos.onlySome }
 
@@ -124,16 +128,18 @@ private fun Permissions(app: KaryaApp, onDone: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Permission(R.string.mic_title, R.string.mic_why, hasMic) { asker.launch(arrayOf(Manifest.permission.RECORD_AUDIO)) }
         Permission(R.string.access_title, R.string.access_why, hasAccess, steps = R.string.access_steps) {
-            // Android lets only system apps open our own switch, so say where it is, on top of the page that opens.
-            Toast.makeText(context, R.string.access_toast, Toast.LENGTH_LONG).show()
-            context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            openAccessSettings(context)
         }
+        Text(stringResource(R.string.access_shortcut), Modifier.padding(horizontal = 18.dp), color = palette.soft, style = Type.small)
         // Android 13 and later grey out this switch for apps installed outside a store.
         if (!hasAccess && Build.VERSION.SDK_INT >= 33) {
             Column(Modifier.padding(horizontal = 18.dp)) {
                 Text(stringResource(R.string.access_help), color = palette.soft, style = Type.small)
                 BigButton(R.string.access_help_button, ::appInfo, Modifier.padding(top = 10.dp).fillMaxWidth(), filled = false)
             }
+        }
+        if (Build.VERSION.SDK_INT >= 33) {
+            Permission(R.string.notice_title, R.string.notice_why, hasNotices) { asker.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS)) }
         }
         Permission(R.string.size_title, R.string.size_why, hasSize) { actions.askToChangeSettings() }
         val ready by app.photos.ready.collectAsStateWithLifecycle()
@@ -143,6 +149,12 @@ private fun Permissions(app: KaryaApp, onDone: () -> Unit) {
     Text(stringResource(R.string.privacy_title), Modifier.padding(top = 28.dp), color = palette.ink, style = Type.strong)
     Text(stringResource(R.string.privacy_body), Modifier.padding(top = 4.dp, bottom = 28.dp), color = palette.soft, style = Type.body)
     BigButton(if (hasMic) R.string.setup_done else R.string.setup_later, onDone, Modifier.fillMaxWidth(), filled = hasMic)
+}
+
+fun openAccessSettings(context: Context, stuck: Boolean = false) {
+    // Android lets only system apps open our own switch, so say where it is, on top of the page that opens.
+    Toast.makeText(context, if (stuck) context.localized((context.applicationContext as KaryaApp).prefs.language.value).getString(R.string.access_stuck) else context.getString(R.string.access_toast), Toast.LENGTH_LONG).show()
+    context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 }
 
 @Composable

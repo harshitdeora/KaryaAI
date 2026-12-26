@@ -135,6 +135,7 @@ The first time takes several minutes, because it also downloads the model for ph
    |---|---|
    | Mic (माइक) | Hearing you |
    | See the screen (स्क्रीन देखना) | Doing tasks in other apps, showing you where to tap, the floating mic, and WhatsApp photos |
+   | Notifications (नोटिफ़िकेशन) | A reminder to turn screen access on again after a payment |
    | Change text size (अक्षर बड़े करना) | Making text bigger or smaller |
    | Photos (फ़ोटो) | Finding or sending a photo |
 
@@ -144,7 +145,7 @@ The first time takes several minutes, because it also downloads the model for ph
 
 ### 6. Talk or type
 
-1. Choose **Do it for me** to let KaryaAI carry out a task, or **Show me how** for a guided lesson. The choice also appears in the floating panel.
+1. Just ask. KaryaAI does the task, or shows you how if you ask it to teach you. To decide yourself, tap **Do it for me** or **Show me how** first; tap it again to turn it off.
 2. During a lesson, use the keyboard or mic in the floating panel to ask what the current step means or what might happen. KaryaAI pauses and answers, then returns to the lesson. It warns about some recognisable risky steps; it cannot scan files or determine whether they are safe.
 3. Tap the mic and speak normally. It stops listening when you pause, and answers aloud. Or type in the box and tap send:
    then it answers in text. Tap the speaker under a reply to hear it.
@@ -216,7 +217,12 @@ cd android
   and numbers that look like card numbers or codes are hidden.
 - Each photo has to be looked at once before it can be found, about 11 a second on our phone. KaryaAI starts on this by itself once
   Photos is allowed, for the newest 5,000, beginning with those from the camera. If you search before it is done, you get what it has seen so far, and more appears as it goes on.
-- Do-mode diagnostic logs are stored locally in `server/logs/` and can contain screen text, messages and model responses. The folder is ignored by Git; delete it when the records are no longer needed.
+- Do-mode diagnostic logs are stored locally in `server/logs/` and can contain screen text, messages and model responses. The folder is ignored by Git, and records older than 3 days are deleted when a new day's first task runs.
+- KaryaAI works only while you use it. Screen access goes off 2 minutes after you finish, or when the phone locks, and the floating mic goes with it. Turn it on again
+  the same way as after a payment, below. To keep it on, turn off **Only while I am using it** in Settings.
+- Payment apps can refuse to work while KaryaAI can see the screen, so it switches that access off when one it knows opens. Android lets only you
+  turn it on again: tap the notification, or hold both volume keys if you set up that shortcut on KaryaAI's accessibility page. For other payment apps, use
+  **Switch screen access off now** in Settings first. If the app still refuses, close it fully and open it again.
 - It can't do things that need a sideways swipe, a long press or dragging, or things that are only a picture.
 - Google Play does not allow autonomous agents to use the accessibility API, so the app is installed directly.
 - Android 14 and later can hide sensitive switches, such as Wi-Fi and Airplane mode, from apps like ours. KaryaAI can

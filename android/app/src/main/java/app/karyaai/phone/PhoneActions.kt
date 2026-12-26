@@ -147,7 +147,11 @@ class PhoneActions(private val context: Context, private val prefs: Prefs) {
         val apps = context.packageManager.queryIntentActivities(intent, 0).map {
             App(it.loadLabel(context.packageManager).toString(), it.activityInfo.packageName, it.activityInfo.name)
         }
-        return bestApp(name, apps.map { it.label to it.packageName })?.let(apps::get)
+        val found = bestApp(name, apps.map { it.label to it.packageName })?.let(apps::get) ?: return null
+        // With two apps called Clock, the user means the one that has their alarms.
+        val clocks = context.packageManager.queryIntentActivities(Intent(AlarmClock.ACTION_SET_ALARM), PackageManager.MATCH_DEFAULT_ONLY).map { it.activityInfo.packageName }
+        val used = sameApp(found.packageName, apps.filter { it.label.equals(found.label, ignoreCase = true) || name.trim().lowercase() in setOf("clock", "alarm", "alarms") }.map { it.packageName }, clocks, nextAlarmApp, prefs.clockApp)
+        return apps.first { it.packageName == used }
     }
 
     fun launch(intent: Intent): Boolean = try {
@@ -171,6 +175,10 @@ fun nextTextSize(now: Float, level: String, max: Float): Float = when (level) {
 /** The clock app to use, or null to let the user choose. Some phones come with one clock and people add another. */
 fun pickClock(clocks: List<String>, default: String?, nextAlarmApp: String?, lastUsed: String?): String? =
     clocks.singleOrNull() ?: listOf(default, nextAlarmApp, lastUsed).firstOrNull { it in clocks }
+
+/** Of several clock apps with the same name, the one that rings next or that last took an alarm from us. Any other app stays as it is. */
+fun sameApp(found: String, sameName: List<String>, clocks: List<String>, nextAlarmApp: String?, lastUsed: String?): String =
+    if (found !in clocks) found else listOf(nextAlarmApp, lastUsed).firstOrNull { it in clocks && it in sameName } ?: found
 
 /** Position of the app the user means, or null if nothing really matches. Pairs are (label, package). */
 fun bestApp(name: String, apps: List<Pair<String, String>>): Int? {

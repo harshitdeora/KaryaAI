@@ -18,6 +18,7 @@ import app.karyaai.screen.Guide
 import app.karyaai.screen.Answer
 import app.karyaai.screen.KaryaService
 import app.karyaai.screen.Operator
+import app.karyaai.ui.openAccessSettings
 import app.karyaai.ui.text
 import app.karyaai.voice.Recorder
 import app.karyaai.voice.Speaker
@@ -29,6 +30,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -36,7 +38,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
 
-enum class TaskMode(val wire: String) { Do("do"), Teach("teach") }
+/** Auto goes by what the user says. The other two are for someone who wants to decide it themselves. */
+enum class TaskMode(val wire: String) { Auto("auto"), Do("do"), Teach("teach") }
 
 enum class Phase { Idle, Listening, Thinking, Acting, Speaking, Guiding, Waiting }
 
@@ -57,7 +60,7 @@ data class AssistantState(
     val reply: String = "",
     val card: Card? = null,
     val notice: Notice? = null,
-    val mode: TaskMode = TaskMode.Do,
+    val mode: TaskMode = TaskMode.Auto,
     val guideQuestions: Boolean = false,
 )
 
@@ -113,10 +116,9 @@ class Assistant(
 
     // -- what the user can do ----------------------------------------------
 
-    fun teachExample(): String = words().getString(R.string.try_teach)
-
+    /** Choosing the same one again goes back to Auto. */
     fun selectMode(mode: TaskMode) {
-        if (_state.value.phase == Phase.Idle || _state.value.phase == Phase.Speaking) _state.update { it.copy(mode = mode) }
+        if (_state.value.phase == Phase.Idle || _state.value.phase == Phase.Speaking) _state.update { it.copy(mode = if (it.mode == mode) TaskMode.Auto else mode) }
     }
 
     /** The one button: talk, finish talking, or stop whatever is happening. */
@@ -245,7 +247,28 @@ class Assistant(
 
     // -- one exchange --------------------------------------------------------
 
-    private val canGuide get() = KaryaService.running.value != null
+    /** We can see the screen, or the user can let us again when a task needs it. */
+    private val canGuide get() = KaryaService.running.value != null || prefs.pausedFor.value != null || KaryaService.isEnabled(app)
+
+    /** Screen access for a task. If it is off, open the page to turn it on, and go on as soon as it is. */
+    private suspend fun access(): KaryaService? {
+        KaryaService.running.value?.let { if (it.works()) return it }
+        val stuck = KaryaService.isEnabled(app)
+        // Someone who never had it on needs our own page first, which explains it.
+        if (prefs.pausedFor.value == null && !stuck) app.navigator.open(app, Route.Setup) else openAccessSettings(app, stuck)
+        _state.update { it.copy(phase = Phase.Waiting) }
+        // Ask whether it works, not whether it is a new one: after an update Android can bring the same one back.
+        val service = withTimeoutOrNull(180_000) {
+            var live: KaryaService? = null
+            while (live == null) {
+                delay(300)
+                live = KaryaService.running.value?.takeIf { it.works() }
+            }
+            live
+        }
+        _state.update { it.copy(phase = Phase.Acting) }
+        return service
+    }
 
     /** This app's text, in the chosen language. */
     private fun words() = app.localized(prefs.language.value)
@@ -393,10 +416,7 @@ class Assistant(
     private suspend fun prepare(action: Action, turn: Turn): Outcome? {
         waitingPhoto = null
         if (action.tool == "send_whatsapp_photo") {
-            if (!canGuide) {
-                app.navigator.open(app, Route.Setup)
-                return Outcome.failed("the user must first turn on screen access for KaryaAI, on the screen now open")
-            }
+            access() ?: return noAccess()
             photoProblem()?.let { return it }
             val photo = app.photos.find(action.photoQuery(), patienceMs = 15_000).firstOrNull() // only one can be sent, so look longer
             waitingPhoto = (photo ?: return noPhoto()).uri
@@ -415,7 +435,7 @@ class Assistant(
         "set_brightness" -> actions.setBrightness(action.number("percent") ?: -1)
         "open_app" -> actions.openApp(action.text("app_name"))
         "send_whatsapp_photo" -> {
-            val service = KaryaService.running.value
+            val service = access()
             val photo = waitingPhoto
             if (service == null || photo == null) Outcome.failed("screen access is off") else {
                 val name = action.text("contact_name")
@@ -490,7 +510,7 @@ class Assistant(
     }
 
     private suspend fun teach(goal: String, start: String): Outcome {
-        val service = KaryaService.running.value ?: return Outcome.failed("screen access is off")
+        val service = access() ?: return noAccess()
         openFor(start)?.let { return it }
         // The last instruction is out of date as soon as the user has followed it.
         val think = { _state.update { it.copy(phase = Phase.Thinking, reply = "", guideQuestions = false) } }
@@ -534,21 +554,30 @@ class Assistant(
         }
     }
 
+    /** A step as the user sees it. */
+    private fun ActStep.inWords(name: String): String = when (status) {
+        "tap" -> words().getString(R.string.step_tap, name)
+        "type" -> words().getString(R.string.step_type, text)
+        "slide" -> words().getString(R.string.step_slide, name, percent)
+        "scroll_down", "scroll_up" -> words().getString(R.string.step_scroll)
+        "back" -> words().getString(R.string.step_back)
+        else -> words().getString(R.string.step_open, text)
+    }
+
+    private fun noAccess() = Outcome.failed("the user must first turn on screen access for KaryaAI, on the screen now open")
+
     /** Do the task on the screen, one step at a time. */
     private suspend fun operate(goal: String, start: String): Outcome {
-        val service = KaryaService.running.value
-        if (service == null) {
-            app.navigator.open(app, Route.Setup)
-            return Outcome.failed("the user must first turn on screen access for KaryaAI, on the screen now open")
-        }
+        val service = access() ?: return noAccess()
         // If the app is not there, start from the home screen and let the task find another way.
         val problem = openFor(start)?.also { openFor("") }?.reason
         val operator = Operator(
             service, api,
             open = { name -> openFor(name) ?: Outcome.done() },
-            onStep = { name ->
-                chat.step(name)
-                _state.update { it.copy(phase = Phase.Acting, reply = if (name.isBlank()) "" else "“$name”") }
+            onStep = { step, name ->
+                val text = step.inWords(name)
+                chat.step(text)
+                _state.update { it.copy(phase = Phase.Acting, reply = text) }
             },
             ask = ::askUser,
             onPermission = { asked ->

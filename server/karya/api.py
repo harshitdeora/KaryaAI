@@ -27,8 +27,8 @@ from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, Respon
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from . import guide, operate, router, runlog, safety
-from .agent import Action, Agent, TurnResult, failure_reply
+from . import guide, operate, runlog, safety
+from .agent import Agent, TurnResult, failure_reply
 from .config import Settings, load_settings
 from .phrases import phrase
 from .logging_utils import protect_handlers
@@ -42,16 +42,7 @@ SESSION_TTL = 30 * 60
 MAX_SESSIONS = 500
 MAX_CLIPS = 300
 REQUESTS_PER_MINUTE = 60
-
-
-@dataclass
-class PendingTranscript:
-    action: Action
-    text: str
-    language: str
-    now: str
-    can_guide: bool
-    mode: str
+LOGS = Path(__file__).resolve().parents[1] / "logs"
 
 
 @dataclass
@@ -65,7 +56,6 @@ class Session:
     started: bool = False
     lesson: guide.Lesson | None = None
     app_terms: list[str] = field(default_factory=list)
-    transcript: PendingTranscript | None = None
     last_used: float = field(default_factory=time.monotonic)
     lock: threading.Lock = field(default_factory=threading.Lock)
 
@@ -358,24 +348,6 @@ def create_app(settings: Settings, make_sarvam: Callable[[], Sarvam] | None = No
             if text.strip() and not (s.started and one_word):
                 s.language = normalize_language(language)
                 s.started = True
-            pending = s.transcript
-            if pending is not None and text.strip():
-                answer = s.agent.read_answer(text, "Is the transcript correct?")
-                s.transcript = None
-                if answer == "yes":
-                    result = s.agent.handle(pending.text, pending.language, pending.now, pending.can_guide, pending.mode)
-                    s.language = result.language
-                    return turn_out(s, result, heard=text)
-                if answer == "no":
-                    return turn_out(s, TurnResult(reply=phrase("not_done", s.language), language=s.language), heard=text)
-                # A different request cancels the unconfirmed transcript and is handled below.
-            waiting_for_action = s.agent.pending is not None and s.agent.pending.stage == "confirm"
-            routed = language == "en-IN" and requested_mode != "teach" and router.route(text) is not None
-            if audio is not None and text.strip() and not waiting_for_action and not routed:
-                action = Action(uuid.uuid4().hex, "confirm_transcript", {})
-                s.transcript = PendingTranscript(action, text, s.language, now, can_guide, requested_mode)
-                question = phrase("confirm_transcript", s.language, x=text[:300].replace("{", "").replace("}", ""))
-                return turn_out(s, TurnResult(reply=question, language=s.language, confirm=action), heard=text)
             r = s.agent.handle(text, s.language, now, can_guide, requested_mode)
             s.language = r.language
             return turn_out(s, r, heard=text)
@@ -385,12 +357,6 @@ def create_app(settings: Settings, make_sarvam: Callable[[], Sarvam] | None = No
         s = store.session(body.session)
         with s.lock:
             s.sarvam.timings.stages.clear()
-            pending = s.transcript
-            if pending is not None and pending.action.id == body.action_id:
-                s.transcript = None
-                if not body.yes:
-                    return turn_out(s, TurnResult(reply=phrase("not_done", s.language), language=s.language))
-                return turn_out(s, s.agent.handle(pending.text, pending.language, pending.now, pending.can_guide, pending.mode))
             return turn_out(s, s.agent.confirm(body.action_id, body.yes, s.language))
 
     @app.post("/v1/result", dependencies=secured)
@@ -485,11 +451,10 @@ def create_app(settings: Settings, make_sarvam: Callable[[], Sarvam] | None = No
                     "sig_before": previous.get("screen_sig"), "sig_after": previous.get("after_sig"),
                     "latency_ms": round((time.perf_counter() - started) * 1000),
                 }
-                root = Path(__file__).resolve().parents[1] / "logs"
                 try:
                     secrets = (getattr(settings, "api_key", ""), settings.app_token or "")
-                    runlog.append_run(root, body.session, record, secrets)
-                    runlog.save_candidate(root, runlog.redact(previous, secrets))
+                    runlog.append_run(LOGS, body.session, record, secrets)
+                    runlog.save_candidate(LOGS, runlog.redact(previous, secrets))
                 except (OSError, sqlite3.Error) as e:
                     log.warning("could not write local task diagnostics: %s", e)
             # Labels and typed text can be private, so the log only says what kind of step it was.

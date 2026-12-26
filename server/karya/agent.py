@@ -229,11 +229,11 @@ class Agent:
         # Keep this narrow: unclear requests, teaching, other languages and unknown apps use the normal safety path.
         routed = router.route(text) if language == "en-IN" and requested_mode != "teach" else None
         if routed:
-            name, args, question = routed
+            name, args = routed
             action = Action(uuid.uuid4().hex, name, args)
             self.task_said, self.lesson_end = text, ""
-            self.pending = _Pending(action, language, "confirm", turn)
-            return TurnResult(reply=question, language=language, tool=name, mode="do", confirm=action, notes=["deterministic router"])
+            self.pending = _Pending(action, language, "running", turn)
+            return TurnResult(reply="", language=language, tool=name, mode="do", action=action, notes=["deterministic router"])
 
         msg = self.sarvam.chat(self._messages(turn), tools=tool_schemas())
         calls = msg.tool_calls or []
