@@ -21,7 +21,7 @@ class PhoneActions(private val context: Context, private val prefs: Prefs) {
 
     val canChangeSettings: Boolean get() = Settings.System.canWrite(context)
 
-    fun askToChangeSettings() = launch(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${context.packageName}")))
+    fun askToChangeSettings() = launchSettings(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${context.packageName}")))
 
     suspend fun setTextSize(level: String): Outcome {
         if (!canChangeSettings) {
@@ -103,17 +103,29 @@ class PhoneActions(private val context: Context, private val prefs: Prefs) {
         else Outcome.failed("this phone has no clock app that takes timers")
     }
 
-    /** Android requires the user to change these settings themselves. */
-    fun openSystemSetting(setting: String, direction: String): Outcome {
+    /** Android lets no app change these settings itself. [wholePage]: not the small Wi-Fi panel at the bottom of the screen. */
+    fun openSystemSetting(setting: String, direction: String, wholePage: Boolean = false): Outcome {
         if (direction !in setOf("on", "off")) return Outcome.failed("the requested setting is invalid")
         val target = when (setting) {
-            "wifi" -> if (Build.VERSION.SDK_INT >= 29) Settings.Panel.ACTION_WIFI else Settings.ACTION_WIFI_SETTINGS
+            "wifi" -> if (Build.VERSION.SDK_INT >= 29 && !wholePage) Settings.Panel.ACTION_WIFI else Settings.ACTION_WIFI_SETTINGS
             "bluetooth" -> Settings.ACTION_BLUETOOTH_SETTINGS
             "dark mode" -> Settings.ACTION_DISPLAY_SETTINGS
             else -> return Outcome.failed("the requested setting is not supported")
         }
-        return if (launch(Intent(target))) Outcome.shown("opened $setting settings; the user must turn it $direction themselves")
+        val wanted = direction == "on"
+        if (isOn(setting) == wanted) return Outcome.done("$setting was already $direction")
+        return if (launchSettings(Intent(target))) Outcome.shown("opened $setting settings; the user must turn it $direction themselves")
         else Outcome.failed("this phone could not open $setting settings")
+    }
+
+    /** Whether Wi-Fi or Bluetooth is on. Null if the phone does not say. */
+    fun isOn(setting: String): Boolean? {
+        val name = when (setting) {
+            "wifi" -> Settings.Global.WIFI_ON
+            "bluetooth" -> Settings.Global.BLUETOOTH_ON
+            else -> return null
+        }
+        return Settings.Global.getInt(context.contentResolver, name, -1).takeIf { it >= 0 }?.let { it > 0 }
     }
 
     suspend fun setBrightness(percent: Int): Outcome {
@@ -131,6 +143,10 @@ class PhoneActions(private val context: Context, private val prefs: Prefs) {
         val after = Settings.System.getInt(resolver, Settings.System.SCREEN_BRIGHTNESS, -1)
         return if (after == target) Outcome.done("screen brightness set to $percent percent") else Outcome("unsure", detail = "asked for $percent percent brightness but could not verify the exact value")
     }
+
+    /** Only for addresses that the server has on its own list. */
+    fun openSite(url: String): Boolean =
+        url.startsWith("https://") && launch(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE))
 
     // -- apps -------------------------------------------------------------
 
@@ -153,6 +169,9 @@ class PhoneActions(private val context: Context, private val prefs: Prefs) {
         val used = sameApp(found.packageName, apps.filter { it.label.equals(found.label, ignoreCase = true) || name.trim().lowercase() in setOf("clock", "alarm", "alarms") }.map { it.packageName }, clocks, nextAlarmApp, prefs.clockApp)
         return apps.first { it.packageName == used }
     }
+
+    /** If Settings is already open on some page, Android would show that page again instead of the one asked for. */
+    private fun launchSettings(intent: Intent) = launch(intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK))
 
     fun launch(intent: Intent): Boolean = try {
         context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

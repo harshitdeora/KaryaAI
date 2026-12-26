@@ -154,7 +154,7 @@ private fun Permissions(app: KaryaApp, onDone: () -> Unit) {
 fun openAccessSettings(context: Context, stuck: Boolean = false) {
     // Android lets only system apps open our own switch, so say where it is, on top of the page that opens.
     Toast.makeText(context, if (stuck) context.localized((context.applicationContext as KaryaApp).prefs.language.value).getString(R.string.access_stuck) else context.getString(R.string.access_toast), Toast.LENGTH_LONG).show()
-    context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
 }
 
 @Composable

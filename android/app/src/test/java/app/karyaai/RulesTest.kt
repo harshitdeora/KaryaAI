@@ -289,6 +289,16 @@ class ScreenBudgetTest {
 
 
 class LoopDetectorTest {
+    @Test
+    fun `an answer from the user is progress, even on the same screen`() {
+        val detector = app.karyaai.screen.LoopDetector()
+        repeat(6) {
+            assertFalse(detector.observe(7))
+            assertFalse(detector.observe(7))
+            detector.forget()
+        }
+    }
+
     @Test fun `three successive identical signatures stop`() {
         val detector = app.karyaai.screen.LoopDetector()
         assertFalse(detector.observe(7))

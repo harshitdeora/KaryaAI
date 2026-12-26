@@ -24,6 +24,8 @@ class Settings:
     decision_model: str
     app_token: str | None
     cache_dir: Path
+    # An address or web page where Wikipedia can reach whoever runs this server.
+    wikipedia_contact: str = ""
 
 
 def load_settings() -> Settings:
@@ -44,4 +46,5 @@ def load_settings() -> Settings:
         decision_model=os.getenv("DECISION_MODEL", "sarvam-prism"),
         app_token=os.getenv("APP_TOKEN", "").strip() or None,
         cache_dir=Path(os.getenv("CACHE_DIR", REPO_ROOT / ".cache")),
+        wikipedia_contact=os.getenv("WIKIPEDIA_CONTACT", "").strip(),
     )

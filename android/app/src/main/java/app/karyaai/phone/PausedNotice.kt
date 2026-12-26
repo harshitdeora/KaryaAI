@@ -19,7 +19,7 @@ object PausedNotice {
         val words = app.localized(app.prefs.language.value)
         val manager = app.getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(NotificationChannel(CHANNEL, words.getString(R.string.paused_title), NotificationManager.IMPORTANCE_LOW))
-        val settings = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val settings = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
         val text = words.getString(R.string.paused_hint)
         manager.notify(
             ID,

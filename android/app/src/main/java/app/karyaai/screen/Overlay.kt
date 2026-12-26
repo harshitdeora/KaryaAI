@@ -75,6 +75,9 @@ class Overlay(private val service: KaryaService, private val app: KaryaApp) {
     val state = OverlayState()
     val frontApp = MutableStateFlow("")
 
+    /** Android can be late to report that a picture chooser has closed over our own screen, but the screen itself knows. */
+    private val front = combine(frontApp, app.inFront) { other, us -> if (us) app.packageName else other }
+
     private val windows = service.getSystemService(WindowManager::class.java)
     private val keyguard = service.getSystemService(KeyguardManager::class.java)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -113,7 +116,7 @@ class Overlay(private val service: KaryaService, private val app: KaryaApp) {
     fun start() {
         owner.resume()
         scope.launch {
-            combine(app.assistant.state, frontApp, app.prefs.floatingMic, typing) { assistant, front, micOn, typing ->
+            combine(app.assistant.state, front, app.prefs.floatingMic, typing) { assistant, front, micOn, typing ->
                 Showing(assistant.busy || typing, front, micOn)
             }.distinctUntilChanged().collectLatest { (busy, front, micOn) ->
                 val hidden = front == app.packageName || (Guard.isMoneyApp(front) && !busy)
@@ -139,7 +142,7 @@ class Overlay(private val service: KaryaService, private val app: KaryaApp) {
             service, screenChange, IntentFilter(Intent.ACTION_SCREEN_OFF).apply { addAction(Intent.ACTION_SCREEN_ON) }, ContextCompat.RECEIVER_NOT_EXPORTED,
         )
         scope.launch {
-            combine(app.assistant.state, frontApp, app.prefs.onlyInUse, typing, screenOn) { assistant, front, on, typing, screenOn ->
+            combine(app.assistant.state, front, app.prefs.onlyInUse, typing, screenOn) { assistant, front, on, typing, screenOn ->
                 when {
                     !on || assistant.busy || typing -> null
                     !screenOn -> 0L

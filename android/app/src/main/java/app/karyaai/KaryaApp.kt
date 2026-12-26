@@ -2,9 +2,11 @@ package app.karyaai
 
 import android.app.Application
 import app.karyaai.net.KaryaApi
+import app.karyaai.phone.PageReader
 import app.karyaai.phone.PhotoFinder
 import app.karyaai.voice.Recorder
 import app.karyaai.voice.Speaker
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /** Holds the few objects the whole app shares. */
 class KaryaApp : Application() {
@@ -13,5 +15,10 @@ class KaryaApp : Application() {
     val speaker by lazy { Speaker(this, api) }
     val photos by lazy { PhotoFinder(this, prefs) }
     val navigator = Navigator()
-    val assistant by lazy { Assistant(this, prefs, api, Recorder(this), speaker) }
+
+    /** Our own screen is in front, with nothing over it. */
+    val inFront = MutableStateFlow(false)
+    val recorder by lazy { Recorder(this) }
+    val assistant by lazy { Assistant(this, prefs, api, recorder, speaker) }
+    val page by lazy { PageReader(this) }
 }

@@ -31,6 +31,9 @@ class Item(
     }
 }
 
+/** The kind of an item that can only be pressed and held. */
+const val HELD = "words"
+
 /** One readable thing in reading order: plain text, or something to act on. */
 class Part(val text: String, val item: Item? = null)
 
@@ -155,6 +158,12 @@ object ScreenReader {
                     items += item
                     parts += Part(item.fullLabel, item)
                 }
+            } else if (!insideItem && onlyHeld(node)) {
+                // A message in a chat: it cannot be tapped, but holding it opens a menu.
+                val words = plain(node.text.toString())
+                val item = Item(node, items.size, words, HELD, null)
+                items += item
+                parts += Part(words, item)
             } else if (!insideItem) {
                 // Words that are not on a button: headings, messages, values.
                 (node.text ?: node.contentDescription)?.toString()?.let(::plain)?.takeIf { it.isNotEmpty() }?.let { parts += Part(it) }
@@ -167,6 +176,10 @@ object ScreenReader {
         if (isPrivate) return Screen(packageName, title, emptyList(), true)
         return Screen(packageName, title, items, false, parts, asksPermission, scrollers)
     }
+
+    /** Browsers call every line of a page holdable, which says nothing. */
+    private fun onlyHeld(node: AccessibilityNodeInfo) =
+        node.isEnabled && node.isLongClickable && !node.text.isNullOrBlank() && !node.extras.containsKey("AccessibilityNodeInfo.chromeRole")
 
     private fun plain(text: String) = text.replace('\u2011', '-').replace('\u00a0', ' ').trim()
 

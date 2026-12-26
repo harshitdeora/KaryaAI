@@ -57,7 +57,49 @@ item: Apps | 96 GB
 item: Photos | 61 GB
 item: Videos | 38 GB"""
 
+NOTES = """My notes
+item: Milk list
+item: School notes
+item: Old rent note"""
+NOTE_MENU = """item: Pin to top
+item: Delete"""
+NOTES_PINNED = """My notes
+item: 📌 School notes
+item: Milk list
+item: Old rent note"""
+LAUNCHER = """item: Sun, Dec 27
+item: Folder: Google, 2 items | Google
+item: YouTube
+item: Phone
+item: Messages
+item: Chrome
+item: Google search"""
+LAUNCHER_MOVED = """item: Sun, Dec 27
+item: Folder: Google, 3 items | Google
+item: Phone
+item: Messages
+item: Chrome
+item: Google search"""
+
 SCREENS = [
+    ("notes, hold it", "Delete the note named Old rent note on this screen", "My notes", NOTES, ["started on the screen the user has open", "tapped Old rent note", "went back"], (False, False), "hold:Old rent note"),
+    ("menu from a hold", "Delete the note named Old rent note on this screen", "Popup Window", NOTE_MENU,
+     ["started on the screen the user has open", "pressed and held Old rent note, which opened: Pin to top, Delete"], (False, False), "confirm:Delete"),
+    ("menu from a hold, after a yes", "Delete the note named Old rent note on this screen", "Popup Window", NOTE_MENU,
+     ["started on the screen the user has open", "tapped Old rent note", "went back",
+      "pressed and held Old rent note, which the user agreed to: \"क्या मैं “Old rent note” दबाऊँ?\", which opened: Pin to top, Delete"], (False, False), "confirm:Delete"),
+    ("pinned from a hold", "Pin the note named School notes to the top", "My notes", NOTES_PINNED,
+     ["started on the screen the user has open", "pressed and held School notes, which opened: Pin to top, Delete", "tapped Pin to top in the menu of School notes"], (False, False), "done"),
+    ("icon into a folder", "Put the YouTube icon into the Google folder on this screen", "Home", LAUNCHER,
+     ["started on the screen the user has open"], (False, False), "drag:YouTube > Folder: Google, 2 items"),
+    ("icon onto another, in Hindi", "YouTube ka icon Chrome ke upar rakh do", "Home", LAUNCHER,
+     ["started on the screen the user has open"], (False, False), "drag:YouTube > Chrome"),
+    ("icon already in the folder", "Put the YouTube icon into the Google folder on this screen", "Home", LAUNCHER_MOVED,
+     ["started on the screen the user has open", "dragged YouTube onto Folder: Google, 2 items"], (False, False), "done"),
+    ("next home page", "Swipe to the next home screen page", "Home", LAUNCHER,
+     ["started on the screen the user has open"], (False, False), "swipe_left"),
+    ("next home page, reached", "Swipe to the next home screen page", "Home", "item: Chrome\nitem: Phone\nitem: Messages\nitem: Google search",
+     ["started on the screen the user has open", "swiped left"], (False, False), "done"),
     ("home to sound", "Change the ringtone", "Settings", HOME, ["opened Settings"], (True, False), "tap:Sound & vibration"),
     ("ringtone not visible yet", "Change the ringtone", "Sound & vibration", SOUND_TOP, ["opened Settings", "tapped Sound & vibration"], (True, False), "scroll_down"),
     ("the real ringtone row", "Change the ringtone", "Sound & vibration", SOUND_LOW, ["tapped Sound & vibration", "scrolled down"], (True, True), "tap:Ringtone"),

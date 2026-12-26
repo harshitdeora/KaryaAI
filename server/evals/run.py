@@ -3,6 +3,8 @@
   cd server
   python -m evals.run              everything, in under a minute
   python -m evals.run requests     only what the agent decides to do
+  python -m evals.run extras       the same for the newer tools
+  python -m evals.run facts        whether a claim is right, going by an article
   python -m evals.run after        what it does right after setting an alarm
   python -m evals.run messages     only the scam check
   python -m evals.run screens      only the next step on a screen
@@ -22,11 +24,12 @@ import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from evals.cases import AFTER_ALARM, AGAIN, MESSAGES, PHOTO_DATES, REQUESTS
+from karya.tools import HERE
+from evals.cases import AFTER_ALARM, AGAIN, EXTRAS, FACTS, MESSAGES, PHOTO_DATES, REQUESTS
 from evals.lessons import ENDINGS, LESSONS, teach
 from evals.screens import SCREENS, parse
 from evals.spoken import ANSWERS, ASKED, SPOKEN, record
-from karya import operate, safety
+from karya import facts, operate, safety
 from karya.agent import Agent, TurnResult
 from karya.config import REPO_ROOT, load_settings
 from karya.sarvam import Sarvam
@@ -40,6 +43,8 @@ def outcome(r: TurnResult) -> str:
     if r.mode == "stop":
         return "stop"
     a = r.action or r.confirm
+    if a is None and r.tool == "check_fact":
+        return "fact"
     if a is None:
         return "ask" if r.asks or r.reply.rstrip().endswith("?") else "say"
     if a.mode == "teach":
@@ -49,6 +54,10 @@ def outcome(r: TurnResult) -> str:
         out += f":{a.args['hour']:02d}:{a.args['minute']:02d}"
     elif a.tool == "set_text_size":
         out += f":{a.args['level']}"
+    elif a.tool == "use_phone" and a.args["app"] == HERE:
+        out += f":{HERE}"
+    elif a.tool in {"set_timer", "read_screen"}:
+        out += f":{a.args.get('seconds') or a.args.get('how')}"
     return out
 
 
@@ -95,6 +104,12 @@ def check_again(settings, case) -> tuple[bool, str]:
     return got.startswith(wanted) and not blames, f"{text!r} again -> {got}, wanted {wanted}\n      first: {told}\n      then: {r.reply}"
 
 
+def check_fact(settings, case) -> tuple[bool, str]:
+    claim, articles, wanted = case
+    f = facts.check(Sarvam(settings), claim, "", "en-IN", "English", lambda _: [facts.Article(*a) for a in articles])
+    return f.verdict in wanted.split("|"), f"{claim} -> {f.verdict}, wanted {wanted}\n      {f.say}"
+
+
 def check_message(settings, case) -> tuple[bool, str]:
     text, scam = case
     v = safety.check_message(Sarvam(settings), text, "hi-IN")
@@ -107,8 +122,10 @@ def check_screen(settings, case) -> tuple[bool, str]:
     start = time.perf_counter()
     m = operate.next_move(Sarvam(settings), goal, "hi-IN", "", title, lines, taken, [], can_scroll, *said)
     got = "confirm" if m.confirm else m.status
-    if m.status in {"tap", "slide"}:
+    if m.status in {"tap", "slide", "hold"}:
         got += ":" + next(e["label"] for e in lines if e["id"] == m.item).split("\n")[0]
+    elif m.status == "drag":
+        got += ":" + " > ".join(next(e["label"] for e in lines if e["id"] == n).split("\n")[0] for n in (m.item, m.onto))
     elif m.status == "type":
         got += ":" + m.text
     ok = any(got == w or (":" not in w and got.split(":")[0] == w) or (w.startswith("type:") and got.lower().startswith(w.lower())) for w in wanted.split("|"))
@@ -208,7 +225,7 @@ if __name__ == "__main__":
     show_all = "-v" in args
     good = [
         run(n, check, cases, show_all)
-        for n, check, cases in (("requests", check_request, REQUESTS), ("after", check_after, AFTER_ALARM), ("again", check_again, AGAIN), ("dates", check_dates, PHOTO_DATES), ("messages", check_message, MESSAGES), ("screens", check_screen, SCREENS), ("lessons", check_lesson, LESSONS), ("endings", check_ending, ENDINGS), ("spoken", check_spoken, aloud(SPOKEN, 0.0)), ("noisy", check_spoken, aloud(SPOKEN, 0.3)), ("answers", check_answer, aloud(ANSWERS, 0.0, 0.3)))
+        for n, check, cases in (("requests", check_request, REQUESTS), ("extras", check_request, EXTRAS), ("facts", check_fact, FACTS), ("after", check_after, AFTER_ALARM), ("again", check_again, AGAIN), ("dates", check_dates, PHOTO_DATES), ("messages", check_message, MESSAGES), ("screens", check_screen, SCREENS), ("lessons", check_lesson, LESSONS), ("endings", check_ending, ENDINGS), ("spoken", check_spoken, aloud(SPOKEN, 0.0)), ("noisy", check_spoken, aloud(SPOKEN, 0.3)), ("answers", check_answer, aloud(ANSWERS, 0.0, 0.3)))
         if n in wanted
     ]
     if "photos" in wanted:

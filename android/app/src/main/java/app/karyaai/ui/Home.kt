@@ -149,6 +149,7 @@ private fun Welcome(say: (String) -> Unit, go: (Route) -> Unit) = BoxWithConstra
                 val text = stringResource(example)
                 Suggestion(icon, text) { say(text) }
             }
+            Suggestion(R.drawable.ic_page, stringResource(R.string.tool_page)) { go(Route.Page) }
             Suggestion(R.drawable.ic_shield, stringResource(R.string.tool_check)) { go(Route.Check()) }
             Suggestion(R.drawable.ic_rupee, stringResource(R.string.tool_practice)) { go(Route.Practice) }
         }

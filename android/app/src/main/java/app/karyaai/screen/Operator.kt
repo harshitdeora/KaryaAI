@@ -3,6 +3,7 @@ package app.karyaai.screen
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.graphics.Path
+import android.graphics.Rect
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Build
@@ -33,6 +34,8 @@ class Operator(
     private val onStep: (ActStep, String) -> Unit,
     /** Puts a question to the user. Null if they never answered. */
     private val ask: suspend (ActStep) -> Answer?,
+    /** The question before a tap is tried a second time. */
+    private val again: (String) -> String,
     /** Android wants the user's own decision. Tell them, and return a function that takes the message away. */
     private val onPermission: (String) -> (() -> Unit),
 ) {
@@ -47,6 +50,8 @@ class Operator(
         start?.let { taken += it }
         service.awaitOtherApp()
         var withoutChange = 0
+        // A menu from a long press does not say what it belongs to, so the steps have to.
+        var menuOf: String? = null
         val loops = LoopDetector()
         try {
             repeat(TASK_STEP_BUDGET) {
@@ -89,13 +94,15 @@ class Operator(
                     "ask" -> {
                         val answer = ask(step) ?: return Outcome("cancelled", reason = "you asked \"${step.say}\" but got no answer, so you did not go on")
                         taken += "asked the user \"${step.say}\", they answered \"${answer.words}\""
+                        loops.forget() // the screen is the same, but we now know more
                         return@repeat
                     }
                 }
 
                 val item = step.item?.let { id -> screen.items.firstOrNull { it.id == id } ?: return@repeat }
+                val onto = step.onto?.let { id -> screen.items.firstOrNull { it.id == id } ?: return@repeat }
                 // The last word on money is here on the phone.
-                if (item != null && step.status == "tap" && Guard.isPayButton(item.fullLabel)) {
+                if (item != null && step.status in PRESSES && Guard.isPayButton(item.fullLabel)) {
                     return stopped("the next step is a payment, which the user must do themselves")
                 }
                 if (step.confirm) {
@@ -115,7 +122,8 @@ class Operator(
                 if (now == null || now.isPrivate || !stillFits(screen, now, item, step.confirm)) return@repeat
 
                 // Without the question, "tapped Delete" does not say what was deleted, and the user was told that it had never been there.
-                val what = describe(step, item).take(if (step.confirm) 200 else 380) + if (step.confirm) ", which the user agreed to: \"${step.say.take(150)}\"" else ""
+                val inMenu = menuOf?.takeIf { step.status == "tap" }?.let { " in the menu of ${it.take(80)}" }.orEmpty()
+                val what = (describe(step, item, onto).take(if (step.confirm) 200 else 300) + inMenu) + if (step.confirm) ", which the user agreed to: \"${step.say.take(150)}\"" else ""
                 onStep(step, item?.name.orEmpty())
                 if (item != null) {
                     service.overlayState?.mark(item.bounds)
@@ -126,15 +134,12 @@ class Operator(
                 val beforeAct = service.screen()
                 if (beforeAct == null || beforeAct.isPrivate || !stillFits(screen, beforeAct, item, step.confirm)) return@repeat
                 service.expectChange()
-                var problem = perform(step, item, beforeAct)
+                var problem = perform(step, item, onto, beforeAct)
                 var after = if (problem == null || step.status == "tap") waitForChange(beforeAct, if (step.status == "tap") 800 else 1500) else service.screen()
                 var changed = after != null && after.fullSignature != beforeAct.fullSignature
                 if (!changed && after != null && item != null && !isSystemPackage(beforeAct.packageName) && !isSystemDialogPackage(beforeAct.packageName) && mayOfferGesture(step.status, step.confirm, beforeAct.asksPermission, beforeAct.isPrivate, item.fullLabel)) {
                     // A click may have succeeded without a visible change. Never silently repeat it.
-                    val question = if (step.language.startsWith("hi"))
-                        "स्क्रीन नहीं बदली। क्या मैं “${item.name}” फिर दबाने की कोशिश करूँ? इससे वही काम दोबारा हो सकता है।"
-                    else "The screen did not change. Try tapping “${item.name}” again? This may repeat the action."
-                    val answer = ask(step.copy(status = "ask", say = question, confirm = true))
+                    val answer = ask(step.copy(status = "ask", say = again(item.name), confirm = true, speech = null))
                     if (answer?.yes == true) {
                         val fresh = service.screen()
                         if (fresh != null && !fresh.isPrivate && !fresh.asksPermission && !isSystemPackage(fresh.packageName) && !isSystemDialogPackage(fresh.packageName) && stillFits(beforeAct, fresh, item, true)) {
@@ -153,6 +158,7 @@ class Operator(
                     problem != null -> "$what: $problem"
                     // A text box may not show us its words, so silence there is not failure.
                     !changed && step.status != "type" -> "$what, but nothing on the screen changed"
+                    step.status == "hold" -> what + opened(beforeAct, after)
                     else -> what + switched(item, after)
                 }
                 val outcome = when {
@@ -160,6 +166,7 @@ class Operator(
                     !changed && step.status != "type" -> "unchanged"
                     else -> "changed"
                 }
+                menuOf = item?.name?.takeIf { step.status == "hold" && changed }
                 history += TaskStep(history.size + 1, beforeAct.fullSignature.toString(), step.status, step.item, outcome, after?.fullSignature?.toString().orEmpty())
                 withoutChange = if (problem == null && (changed || step.status == "type")) 0 else withoutChange + 1
                 if (withoutChange >= MAX_STUCK) return Outcome.failed("the phone did not respond to the last steps, so the task is not finished; offer to show the user how instead")
@@ -185,16 +192,34 @@ class Operator(
 
     private fun fields(screen: Screen) = screen.items.filter { it.kind == "field" }.map { it.label to it.words }
 
-    /** ", which turned it on", so that the task's own work is not mistaken for how the phone already was. */
-    private fun switched(item: Item?, after: Screen?): String {
-        if (item?.kind != "switch" || item.on == null) return ""
-        val on = after?.items?.firstOrNull { it.kind == "switch" && it.name == item.name }?.on ?: return ""
-        return if (on == item.on) "" else ", which turned it ${if (on) "on" else "off"}"
+    /** ", which opened: Pin, Delete". */
+    private fun opened(before: Screen, after: Screen?): String {
+        val new = after?.items.orEmpty().map { it.name } - before.items.map { it.name }.toSet()
+        return if (new.isEmpty()) "" else new.distinct().take(6).joinToString(prefix = ", which opened: ") { it.take(40) }
     }
 
-    private suspend fun perform(step: ActStep, item: Item?, screen: Screen): String? {
+    /** ", which turned it on", so that the task's own work is not mistaken for how the phone already was. */
+    private suspend fun switched(item: Item?, after: Screen?): String {
+        if (item?.kind != "switch" || item.on == null) return ""
+        fun state(screen: Screen?) = screen?.items?.firstOrNull { it.kind == "switch" && it.name == item.name }?.on
+        // Bluetooth takes a moment to go off, and until then its switch shows the old state.
+        val on = withTimeoutOrNull(1500) {
+            var now = state(after)
+            while (now == item.on) {
+                delay(150)
+                now = state(service.screen())
+            }
+            now
+        } ?: return ""
+        return ", which turned it ${if (on) "on" else "off"}"
+    }
+
+    private suspend fun perform(step: ActStep, item: Item?, onto: Item?, screen: Screen): String? {
         val ok = when (step.status) {
             "tap" -> press(item!!.node)
+            "hold" -> hold(item!!)
+            "drag" -> onto != null && onto.node.refresh() && onto.node.isVisibleToUser && drag(item!!, onto)
+            "swipe_left", "swipe_right" -> swipe(item, left = step.status == "swipe_left")
             "type" -> return type(item!!, step.text, step.enter)
             "slide" -> {
                 if (ScreenReader.position(item!!.node) == step.percent) return "it is already there"
@@ -225,6 +250,65 @@ class Operator(
         return false
     }
 
+    /** Holding opens a menu or selects. Ask the app for it, and use a finger only if the app does not offer it. */
+    private suspend fun hold(item: Item): Boolean {
+        var at: AccessibilityNodeInfo? = item.node
+        repeat(4) {
+            val n = at ?: return@repeat
+            if (n.isLongClickable) return n.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK)
+            at = n.parent
+        }
+        val (x, y) = middle(item) ?: return false
+        return finger(GestureDescription.StrokeDescription(line(x, y, x, y), 0, HOLD_MS)) != null
+    }
+
+    /** Sideways, in the row of [item], or across the middle of the page, away from our own panel. */
+    private suspend fun swipe(item: Item?, left: Boolean): Boolean {
+        val metrics = service.resources.displayMetrics
+        val y = item?.let { middle(it)?.second ?: return false } ?: (metrics.heightPixels * 0.4f)
+        // Not from the very edge, where Android takes a swipe for "back".
+        val far = metrics.widthPixels * 0.82f
+        val near = metrics.widthPixels * 0.18f
+        val path = if (left) line(far, y, near, y) else line(near, y, far, y)
+        return finger(GestureDescription.StrokeDescription(path, 0, 250)) != null
+    }
+
+    private suspend fun drag(item: Item, onto: Item): Boolean {
+        val (x, y) = middle(item) ?: return false
+        val (toX, centre) = middle(onto) ?: return false
+        // On a home screen the name is below the icon, and everything shrinks a little once something is picked up. The
+        // icon itself is then a bit above the middle. In a list this is still the same row.
+        val toY = centre - onto.bounds.height() * 0.15f
+        // The finger stays down through all the parts. It holds with a movement too small to matter, because Android ends a
+        // part that does not move at once.
+        val grip = finger(GestureDescription.StrokeDescription(line(x, y, x + 1, y), 0, HOLD_MS, true)) ?: return false
+        val there = finger(grip.continueStroke(line(x + 1, y, toX, toY), 0, 700, true)) ?: return false
+        return finger(there.continueStroke(line(toX, toY, toX + 1, toY), 0, 400, false)) != null
+    }
+
+    private fun line(x: Float, y: Float, toX: Float, toY: Float) = Path().apply {
+        moveTo(x, y)
+        if (x != toX || y != toY) lineTo(toX, toY)
+    }
+
+    /** The middle of an item, if it is on the screen. */
+    private fun middle(item: Item): Pair<Float, Float>? {
+        val bounds = item.bounds
+        val metrics = service.resources.displayMetrics
+        val inside = !bounds.isEmpty && bounds.centerX() in 0 until metrics.widthPixels && bounds.centerY() in 0 until metrics.heightPixels
+        return if (inside) bounds.exactCenterX() to bounds.exactCenterY() else null
+    }
+
+    /** Move a finger on the screen. Returns the stroke if Android carried it out. */
+    private suspend fun finger(stroke: GestureDescription.StrokeDescription): GestureDescription.StrokeDescription? {
+        val result = CompletableDeferred<Boolean>()
+        val sent = service.dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), object : AccessibilityService.GestureResultCallback() {
+            override fun onCompleted(gestureDescription: GestureDescription) { result.complete(true) }
+            override fun onCancelled(gestureDescription: GestureDescription) { result.complete(false) }
+        }, null)
+        return stroke.takeIf { sent && withTimeoutOrNull(3000) { result.await() } == true }
+    }
+
     /** Fail closed for system apps and packages Android will not identify, including vendor permission UIs. */
     private fun isSystemPackage(name: String): Boolean = try {
         val info = service.packageManager.getApplicationInfo(name, 0)
@@ -238,18 +322,8 @@ class Operator(
     /** The caller checks the current screen and asks before dispatching this tap. */
     private suspend fun gestureTap(item: Item): Boolean {
         if (!item.node.refresh() || !item.node.isVisibleToUser) return false
-        val bounds = item.bounds
-        if (bounds.isEmpty) return false
-        val metrics = service.resources.displayMetrics
-        if (bounds.centerX() !in 0 until metrics.widthPixels || bounds.centerY() !in 0 until metrics.heightPixels) return false
-        val path = Path().apply { moveTo(bounds.exactCenterX(), bounds.exactCenterY()) }
-        val gesture = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, 80)).build()
-        val result = CompletableDeferred<Boolean>()
-        val dispatched = service.dispatchGesture(gesture, object : AccessibilityService.GestureResultCallback() {
-            override fun onCompleted(gestureDescription: GestureDescription) { result.complete(true) }
-            override fun onCancelled(gestureDescription: GestureDescription) { result.complete(false) }
-        }, null)
-        return dispatched && (withTimeoutOrNull(2000) { result.await() } == true)
+        val (x, y) = middle(item) ?: return false
+        return finger(GestureDescription.StrokeDescription(line(x, y, x, y), 0, 80)) != null
     }
 
     private suspend fun type(item: Item, text: String, enter: Boolean): String? {
@@ -281,8 +355,12 @@ class Operator(
     }
 
     /** For the model, which reads English best. What the user sees comes from `onStep`. */
-    private fun describe(step: ActStep, item: Item?): String = when (step.status) {
+    private fun describe(step: ActStep, item: Item?, onto: Item?): String = when (step.status) {
         "tap" -> "tapped ${item?.name}"
+        "hold" -> "pressed and held ${item?.name}"
+        "drag" -> "dragged ${item?.name} onto ${onto?.name}"
+        "swipe_left" -> "swiped left"
+        "swipe_right" -> "swiped right"
         "type" -> "typed '${step.text}' into ${item?.name}" + if (step.enter) " and pressed Enter" else ""
         "slide" -> "set ${item?.name} to ${step.percent}%"
         "scroll_down" -> "scrolled down"
@@ -318,6 +396,8 @@ class Operator(
 
     private companion object {
         const val MAX_STUCK = 4
+        const val HOLD_MS = 700L
+        val PRESSES = setOf("tap", "hold", "drag")
     }
 }
 

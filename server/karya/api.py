@@ -27,13 +27,13 @@ from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, Respon
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from . import guide, operate, runlog, safety
+from . import guide, operate, pages, runlog, safety
 from .agent import Agent, TurnResult, failure_reply
 from .config import Settings, load_settings
 from .phrases import phrase
 from .logging_utils import protect_handlers
 from .sarvam import Sarvam, SarvamError
-from .voices import DEFAULT_LANGUAGE, normalize_language, typed_language
+from .voices import LANGUAGE_NAMES, DEFAULT_LANGUAGE, normalize_language, typed_language
 
 log = logging.getLogger("karya")
 
@@ -142,9 +142,9 @@ class TurnOut(BaseModel):
 class ResultIn(BaseModel):
     session: SessionId
     action_id: str = Field(max_length=64)
-    status: Literal["done", "shown", "unsure", "cancelled", "stopped", "error"]
+    status: Literal["done", "shown", "told", "opened_site", "unsure", "cancelled", "stopped", "error"]
     reason: str = Field("", max_length=200)
-    detail: str = Field("", max_length=300)
+    detail: str = Field("", max_length=1000)
 
 
 class ConfirmIn(BaseModel):
@@ -173,7 +173,7 @@ class Element(BaseModel):
 
 class GuideIn(BaseModel):
     session: SessionId
-    goal: str = Field(min_length=1, max_length=300)
+    goal: str = Field(min_length=1, max_length=900)
     app: str = Field("", max_length=100)
     screen: str = Field("", max_length=100)
     title: str = Field("", max_length=100)
@@ -197,7 +197,7 @@ class Line(BaseModel):
 
     id: int
     label: str = Field(min_length=1, max_length=400)
-    kind: Literal["text", "button", "item", "switch", "slider", "slider icon", "field", "tab"] = "item"
+    kind: Literal["text", "button", "item", "switch", "slider", "slider icon", "field", "tab", "words"] = "item"
     on: bool | None = None
     view_id_resource_name: str = Field("", max_length=200)
     class_name: str = Field("", max_length=200)
@@ -216,7 +216,7 @@ class TaskStep(BaseModel):
 
 class ActIn(BaseModel):
     session: SessionId
-    goal: str = Field(min_length=1, max_length=300)
+    goal: str = Field(min_length=1, max_length=900)
     screen: str = Field("", max_length=100)
     title: str = Field("", max_length=100)
     lines: list[Line] = Field(max_length=300)
@@ -232,6 +232,7 @@ class ActOut(BaseModel):
     status: str
     say: str
     item: int | None
+    onto: int | None = None
     text: str
     percent: int
     enter: bool
@@ -259,6 +260,33 @@ class CheckOut(BaseModel):
     reasons: list[str]
     say: str
     speech: str | None = None
+
+
+class PageIn(BaseModel):
+    session: SessionId
+    # Lines of the screen, or of a page the phone has read off a photo.
+    lines: list[Annotated[str, Field(max_length=4000)]] = Field(min_length=1, max_length=400)
+    how: Literal["aloud", "explain"] = "aloud"
+    # A screen has menus and buttons around the text. A page does not.
+    screen: bool = False
+    # Without one, the language of the conversation.
+    language: str | None = None
+
+
+class PartOut(BaseModel):
+    text: str
+    language: str
+
+
+class PageOut(BaseModel):
+    parts: list[PartOut]
+    language: str
+
+
+class StudyIn(BaseModel):
+    session: SessionId
+    text: str = Field(min_length=20, max_length=20_000)
+    language: str = DEFAULT_LANGUAGE
 
 
 class SpeakIn(BaseModel):
@@ -325,9 +353,12 @@ def create_app(settings: Settings, make_sarvam: Callable[[], Sarvam] | None = No
         requested_mode: Annotated[str, Form(pattern="^(auto|do|teach)$")] = "auto",
         app_label: Annotated[list[str], Form()] = [],
         voice: Annotated[bool, Form()] = True,
+        earlier: Annotated[str, Form(max_length=12_000)] = "",
     ) -> TurnOut:
         s = store.session(session)
         with s.lock:
+            if earlier:
+                s.agent.recall(_earlier(earlier))
             s.voice = voice
             s.sarvam.timings.stages.clear()
             if audio is not None:
@@ -496,6 +527,52 @@ def create_app(settings: Settings, make_sarvam: Callable[[], Sarvam] | None = No
         v = safety.check_message(s.sarvam, body.text, language)
         return CheckOut(**asdict(v), speech=store.say(s.sarvam, v.say, language))
 
+    @app.post("/v1/page", dependencies=secured)
+    def page(body: PageIn) -> PageOut:
+        """A screen or a page, to be read aloud in its own words or explained in the user's language."""
+        s = store.session(body.session)
+        with s.lock:
+            text = "\n".join(body.lines)
+            language = normalize_language(body.language) if body.language else s.language
+            if body.how == "explain":
+                said = pages.explain(s.sarvam, text, language, LANGUAGE_NAMES[language])
+                return PageOut(parts=[PartOut(text=said, language=language)], language=language)
+            text = pages.main_text(s.sarvam, body.lines) if body.screen else text
+            return PageOut(parts=[PartOut(**asdict(p)) for p in pages.split(text, language)], language=language)
+
+    @app.post("/v1/study", dependencies=secured)
+    def study(body: StudyIn) -> dict[str, Any]:
+        """The test is in the language of the page: someone with a Hindi book has to answer in Hindi at school."""
+        s = store.session(body.session)
+        language = typed_language(body.text, body.language)
+        with s.lock:
+            return {"questions": pages.questions(s.sarvam, body.text, LANGUAGE_NAMES[language]), "language": language}
+
+    @app.post("/v1/study/answer", dependencies=secured)
+    def study_answer(
+        session: Annotated[SessionId, Form()],
+        question: Annotated[str, Form(max_length=400)],
+        right_answer: Annotated[str, Form(max_length=400)],
+        language: Annotated[str, Form(max_length=10)] = DEFAULT_LANGUAGE,
+        text: Annotated[str, Form(max_length=1000)] = "",
+        audio: Annotated[UploadFile | None, File()] = None,
+    ) -> dict[str, str]:
+        s = store.session(session)
+        wav = audio.file.read(MAX_AUDIO_BYTES + 1) if audio is not None else None
+        if wav is not None and len(wav) > MAX_AUDIO_BYTES:
+            raise HTTPException(413, "recording is too long")
+        language = normalize_language(language)
+        with s.lock:
+            heard = (s.sarvam.transcribe(wav).text if wav is not None else text).strip()
+            if not heard:
+                return {"heard": "", "verdict": "", "say": ""}
+            try:
+                verdict = pages.judge(s.sarvam, question, right_answer, heard)
+            except (KeyError, AttributeError, TypeError) as e:
+                raise SarvamError("the answer could not be judged") from e
+            say = phrase(f"study_{verdict}", language, x=right_answer.replace("{", "").replace("}", ""))
+            return {"heard": heard, "verdict": verdict, "say": say}
+
     @app.post("/v1/speak", dependencies=secured)
     def speak(body: SpeakIn) -> dict[str, str | None]:
         s = store.session(body.session)
@@ -509,6 +586,15 @@ def create_app(settings: Settings, make_sarvam: Callable[[], Sarvam] | None = No
         return Response(future.result(timeout=40), media_type="audio/mpeg")
 
     return app
+
+
+def _earlier(sent: str) -> list[tuple[str, str]]:
+    """The last messages from the chat on the phone, as (what they said, what we answered)."""
+    try:
+        pairs = json.loads(sent)
+        return [(str(p[0])[:500], str(p[1])[:500]) for p in pairs if isinstance(p, list) and len(p) == 2 and p[0] and p[1]]
+    except (ValueError, TypeError):
+        return []
 
 
 def _came_from_outside(request: Request) -> bool:

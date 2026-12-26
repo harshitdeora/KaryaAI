@@ -22,6 +22,16 @@ object Names {
         }
     }
 
+    /** Which of the [names] on the buttons the user said. Null if none, or if it could be more than one. */
+    fun choose(said: String, names: List<String>, latin: (String) -> String = ::latin): String? {
+        names.firstOrNull { it == said }?.let { return it }
+        val matches = names.map { it to compare(it, said, latin) }
+        return matches.singleOrNull { it.second == Match.Exact }?.first
+            ?: names.singleOrNull { compare(said, it, latin) != Match.None }
+            // "Rahul Office wale ko" has more words than the name.
+            ?: matches.filter { it.second == Match.Partial }.map { it.first }.let { found -> found.singleOrNull { name -> found.all { it == name || it in name } } }
+    }
+
     /**
      * Whether two spellings can be one name: Deepak and दीपक, but not राहुल and Ravi, which the model has offered as
      * a second spelling. A photo must not go to someone else because of that. Vowels are written in too many ways to count.

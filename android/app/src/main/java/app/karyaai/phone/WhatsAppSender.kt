@@ -13,11 +13,16 @@ import kotlinx.coroutines.delay
 /**
  * Sends one photo on WhatsApp, after the user has said yes.
  *
- * Every step checks what is on screen before touching it. If the name matches nobody, or
- * more than one person, it stops and says so. It only presses Send while the chosen
+ * Every step checks what is on screen before touching it. If the name matches nobody it stops and
+ * says so, and if it matches more than one person the user picks. It only presses Send while the chosen
  * person's name is on the screen.
  */
-class WhatsAppSender(private val context: Context, private val actions: PhoneActions) {
+class WhatsAppSender(
+    private val context: Context,
+    private val actions: PhoneActions,
+    /** Lets the user say which of these contacts they meant. Null if they did not. */
+    private val choose: suspend (List<String>) -> String?,
+) {
 
     /** [contact] is the name in every script it may be saved in, as the user said it first. */
     suspend fun send(service: KaryaService, photo: Uri, contact: List<String>): Outcome {
@@ -36,7 +41,17 @@ class WhatsAppSender(private val context: Context, private val actions: PhoneAct
 
         val person = when (val pick = pick(service, ::root, contact)) {
             is Pick.One -> pick
-            is Pick.Many -> return Outcome.failed("more than one contact matches ${contact.first()}: ${pick.names.joinToString()}. Ask the user which one")
+            is Pick.Many -> {
+                val name = choose(pick.found.map { it.name }) ?: return Outcome("cancelled", reason = "more than one contact matches ${contact.first()}, and the user did not say which one")
+                val chosen = pick.found.first { it.name == name }
+                look(service, ::root, chosen.spelling)
+                when (val row = rowOf(::root, chosen)) {
+                    is Pick.One -> row
+                    is Pick.Twins -> return twins(row.name)
+                    else -> return Outcome.failed("${chosen.name} is no longer in the list")
+                }
+            }
+            is Pick.Twins -> return twins(pick.name)
             Pick.Nobody -> return Outcome.failed("no WhatsApp contact called ${contact.first()} was found")
         }
         if (!person.row.press()) return Outcome.failed("could not choose ${person.name}")
@@ -62,7 +77,9 @@ class WhatsAppSender(private val context: Context, private val actions: PhoneAct
 
     private sealed interface Pick {
         class One(val name: String, val row: AccessibilityNodeInfo) : Pick
-        class Many(val names: List<String>) : Pick
+        class Many(val found: List<Found>) : Pick
+        /** More than one row with this very name. Nothing on the screen says who is who. */
+        class Twins(val name: String) : Pick
         data object Nobody : Pick
     }
 
@@ -71,27 +88,37 @@ class WhatsAppSender(private val context: Context, private val actions: PhoneAct
      * spelling before choosing: which one we heard first says nothing about which contact was meant.
      */
     private suspend fun pick(service: KaryaService, root: () -> AccessibilityNodeInfo?, contact: List<String>): Pick {
-        // The visible list may show one "Rahul" while others are further down, so search if possible.
-        suspend fun look(spelling: String): Boolean {
-            val typed = root()?.let { openSearch(it, root) }?.let { type(it, spelling) } == true
-            if (typed) service.settledScreen(quietMs = 700)
-            return typed
-        }
-
         val found = mutableListOf<Found>()
         var searched = true
         for (spelling in contact) {
-            searched = look(spelling) && searched
+            searched = look(service, root, spelling) && searched
             root()?.let { matches(it, spelling) }.orEmpty().mapTo(found) { (row, match) -> Found(row.words(), spelling, match) }
         }
         val best = bestMatches(found)
-        val one = best.singleOrNull() ?: return if (best.isEmpty()) Pick.Nobody else Pick.Many(best.map { it.name }.take(4))
+        val one = best.singleOrNull() ?: return if (best.isEmpty()) Pick.Nobody else Pick.Many(best.take(6))
         // Without a search we have not seen everyone, so only an exact name is good enough.
         if (!searched && one.match != Names.Match.Exact) return Pick.Nobody
         // The list now shows the last search. Go back to the one that found them.
-        if (one.spelling != contact.last()) look(one.spelling)
-        val row = root()?.let { matches(it, one.spelling) }.orEmpty().firstOrNull { it.first.words() == one.name }?.first
-        return if (row == null) Pick.Nobody else Pick.One(one.name, row)
+        if (one.spelling != contact.last()) look(service, root, one.spelling)
+        return rowOf(root, one) ?: Pick.Nobody
+    }
+
+    private fun rowOf(root: () -> AccessibilityNodeInfo?, one: Found): Pick? {
+        val rows = root()?.let { matches(it, one.spelling) }.orEmpty().map { it.first }.filter { it.words() == one.name }.distinctBy { it.pressable() }
+        return if (rows.size > 1) Pick.Twins(one.name) else rows.firstOrNull()?.let { Pick.One(one.name, it) }
+    }
+
+    private fun twins(name: String) = Outcome(
+        "stopped",
+        reason = "nothing was sent, because more than one WhatsApp contact is saved as exactly $name and you cannot tell them apart. " +
+            "The list is open with the photo ready: the user can tap the right $name there and then the send button",
+    )
+
+    /** The visible list may show one "Rahul" while others are further down, so search if possible. */
+    private suspend fun look(service: KaryaService, root: () -> AccessibilityNodeInfo?, spelling: String): Boolean {
+        val typed = root()?.let { openSearch(it, root) }?.let { type(it, spelling) } == true
+        if (typed) service.settledScreen(quietMs = 700)
+        return typed
     }
 
     private suspend fun openSearch(screen: AccessibilityNodeInfo, root: () -> AccessibilityNodeInfo?): AccessibilityNodeInfo? {

@@ -4,6 +4,9 @@ import android.net.Uri
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import java.io.File
 
 /** One entry in the chat, oldest first. */
 sealed interface Entry {
@@ -12,7 +15,7 @@ sealed interface Entry {
     /** What the user said or typed. */
     data class Said(override val id: Long, val text: String) : Entry
 
-    /** What KaryaAI answered. [retry] is the request to send again, if this is about a problem on the way. */
+    /** What KaryaAI answered. [retry] is the request to send again, if this is about a problem on the way. [failed]: it tried, and could not. */
     data class Reply(
         override val id: Long,
         val text: String,
@@ -20,6 +23,7 @@ sealed interface Entry {
         val photo: Uri? = null,
         val problem: Boolean = false,
         val retry: String? = null,
+        val failed: Boolean = false,
     ) : Entry
 
     /** A task in other apps, with the steps so far. */
@@ -28,15 +32,15 @@ sealed interface Entry {
     enum class Status { Running, Done, Stopped, Unfinished }
 }
 
-/** The chat on the home screen. Kept in memory only, so it is gone when the app closes. */
-class Conversation {
-    private val _entries = MutableStateFlow<List<Entry>>(emptyList())
+/** The chat on the home screen. [saved] is what was in it when the app last closed. */
+class Conversation(saved: List<Entry> = emptyList()) {
+    private val _entries = MutableStateFlow(saved)
     val entries: StateFlow<List<Entry>> = _entries
-    private var last = 0L
+    private var last = saved.maxOfOrNull { it.id } ?: 0L
 
     fun said(text: String) = add(Entry.Said(++last, text.trim()))
 
-    fun reply(text: String, language: String, photo: Uri? = null) = add(Entry.Reply(++last, text, language, photo))
+    fun reply(text: String, language: String, photo: Uri? = null, failed: Boolean = false) = add(Entry.Reply(++last, text, language, photo, failed = failed))
 
     fun problem(text: String, language: String, retry: String? = null) = add(Entry.Reply(++last, text, language, problem = true, retry = retry))
 
@@ -59,5 +63,67 @@ class Conversation {
 
     private companion object {
         const val MAX = 200
+    }
+}
+
+/** What was asked and answered, oldest first, for a server that has forgotten it. Problems on the way were never part of it. */
+fun List<Entry>.asked(most: Int = 6): List<Pair<String, String>> {
+    val pairs = mutableListOf<Pair<String, String>>()
+    var said: String? = null
+    for (entry in this) when (entry) {
+        is Entry.Said -> said = entry.text
+        is Entry.Reply -> if (!entry.problem && said != null) {
+            // The reason may be gone by the next try, but the model would go on repeating it.
+            pairs += said to if (entry.failed) "That did not work this time." else entry.text
+            said = null
+        }
+        is Entry.Task -> Unit
+    }
+    return pairs.takeLast(most)
+}
+
+/** Keeps the chat in a file in the app's own storage, which other apps cannot read. "New chat" empties it. */
+class ChatFile(private val file: File) {
+    @Serializable
+    private data class Row(
+        val id: Long, val kind: String, val text: String = "", val language: String = "", val photo: String? = null, val problem: Boolean = false,
+        val steps: List<String> = emptyList(), val status: String = "", val failed: Boolean = false,
+    )
+
+    private val json = Json { ignoreUnknownKeys = true }
+
+    fun read(photo: (String) -> Uri? = Uri::parse): List<Entry> = try {
+        json.decodeFromString<List<Row>>(file.readText()).map { row ->
+            when (row.kind) {
+                "said" -> Entry.Said(row.id, row.text)
+                "reply" -> Entry.Reply(row.id, row.text, row.language, row.photo?.let(photo), row.problem, failed = row.failed)
+                else -> {
+                    val status = Entry.Status.valueOf(row.status)
+                    // Whatever was running when the app closed is not running any more.
+                    Entry.Task(row.id, row.kind == "lesson", row.steps, if (status == Entry.Status.Running) Entry.Status.Stopped else status)
+                }
+            }
+        }
+    } catch (e: java.io.IOException) {
+        emptyList() // there is none yet
+    } catch (e: IllegalArgumentException) {
+        emptyList() // half written, or from another version
+    }
+
+    fun write(entries: List<Entry>) {
+        if (entries.isEmpty()) {
+            file.delete()
+            return
+        }
+        val rows = entries.map {
+            when (it) {
+                is Entry.Said -> Row(it.id, "said", it.text)
+                is Entry.Reply -> Row(it.id, "reply", it.text, it.language, it.photo?.toString(), it.problem, failed = it.failed)
+                is Entry.Task -> Row(it.id, if (it.teaching) "lesson" else "task", steps = it.steps, status = it.status.name)
+            }
+        }
+        val whole = File(file.path + ".new")
+        whole.writeText(json.encodeToString(rows))
+        if (!whole.renameTo(file)) whole.delete()
     }
 }

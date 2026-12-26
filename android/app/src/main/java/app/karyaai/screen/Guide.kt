@@ -10,6 +10,9 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+/** A task that starts on the screen the user is looking at, so nothing is opened first. */
+const val HERE = "@here"
+
 /**
  * Teach mode. Marks the next thing to tap and waits for the user to do it.
  * It scrolls to find that thing, but never taps anything itself.
@@ -24,7 +27,7 @@ class Guide(
 ) {
     suspend fun run(goal: String, app: String): Outcome = coroutineScope {
         val taken = mutableListOf<String>()
-        if (app.isNotEmpty()) taken += "opened $app"
+        if (app == HERE) taken += "had the right screen open already" else if (app.isNotEmpty()) taken += "opened $app"
         var lostInARow = 0
         val loops = LoopDetector()
         service.awaitOtherApp()
@@ -38,7 +41,7 @@ class Guide(
                 onThink()
                 service.lastTapped = null
                 val step = api.guide(
-                    goal, app, screen.packageName, screen.title, screen.items.map(Item::forServer), taken.takeLast(40), screen.moreBelow, screen.canScrollUp,
+                    goal, if (app == HERE) "" else app, screen.packageName, screen.title, screen.items.filter { it.kind != HELD }.map(Item::forServer), taken.takeLast(40), screen.moreBelow, screen.canScrollUp,
                 )
                 if (step.status == "done") return@coroutineScope Outcome.done(step.detail)
                 if (step.status == "stop") return@coroutineScope Outcome("stopped", reason = step.detail)

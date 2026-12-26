@@ -4,6 +4,7 @@ import pytest
 
 from karya import operate
 from karya.sarvam import SarvamError
+from karya.voices import in_language
 from tests.fakes import ScriptedSarvam, noul, text_msg, tool_call
 
 LINES = [
@@ -61,8 +62,9 @@ def test_it_never_enters_a_secret():
 
 
 def test_a_lasting_step_nobody_asked_for_is_dropped():
-    m, _ = move([tool_call("tap", {"item": 1}), tool_call("go_back", {})], [ok(commits=0.9), {"wanted": noul(0.1)}])
-    assert m.status == "back"
+    # Who it is for is compared at the same time, so that answer is there as well. It does not save the step.
+    m, _ = move([tool_call("tap", {"item": 1}), SAME, tool_call("go_back", {})], [ok(commits=0.9), {"wanted": noul(0.1)}])
+    assert m.status == "back" and "the user did not ask for that" in " ".join(m.notes)
 
 
 def test_nothing_is_sent_to_the_wrong_person():
@@ -101,6 +103,7 @@ def test_its_own_work_is_not_called_already_done():
     assert detail(["tapped Dark theme, which turned it on"], "Dark mode was already on") == "You did this just now: tapped Dark theme, which turned it on"
     assert detail(["tapped Display"], "Dark mode was already on") == "Dark mode was already on"
     deleted = 'tapped Delete, which the user agreed to: "6:00 AM अलार्म को हटा दूँ?"'
+    assert detail(["tapped Pin in the menu of Notes"], "Notes is pinned") == "Notes is pinned (You did this just now: tapped Pin in the menu of Notes)"
     assert detail([deleted], "6 बजे वाला अलार्म पहले ही हटाया जा चुका है") == f"You did this just now: {deleted}"
     assert "already" in detail([deleted + ", but nothing on the screen changed"], "It was already deleted")
 
@@ -299,3 +302,32 @@ def test_a_tap_that_led_nowhere_is_undone_before_asking():
     assert run("tapped 6:00 AM").status == "back"
     assert run("went back").status == "ask"
     assert run('tapped Send, which the user agreed to: "Send hi to Mummy?"').status == "ask"
+
+
+def test_a_question_is_in_the_users_language_and_without_our_numbers():
+    ask = tool_call("ask_user", {"question": "क्या मैं YouTube (आइटम 3) को Google फ़ोल्डर (item 2) में डालूँ?"})
+    sarvam = ScriptedSarvam([ask, text_msg("YouTube-ஐ Google ஃபோல்டரில் வைக்கட்டுமா?")], [{"strange": noul(0.0)}])
+    move = operate.next_move(sarvam, "Put YouTube into the Google folder", "ta-IN", "Launcher", "Home", [], [], [], (False, False))
+    assert move.status == "ask" and move.say == "YouTube-ஐ Google ஃபோல்டரில் வைக்கட்டுமா?"
+    assert sarvam.chat_calls[-1][0][1]["content"] == "क्या मैं YouTube को Google फ़ोल्डर में डालूँ?"
+
+
+@pytest.mark.parametrize(("text", "language", "calls"), [
+    ("Send it to राहुल शर्मा?", "en-IN", 0),
+    ("क्या राहुल को भेजूँ?", "en-IN", 1),
+    ("SIM (1) or SIM (2)?", "en-IN", 0),
+    ("राहुल-க்கு அனுப்பவா? சரியா?", "ta-IN", 0),
+    ("Messages icon Google folder-ukkul maatrappattullathu.", "ta-IN", 1),
+    ("Google Pay", "ta-IN", 0),
+])
+def test_only_a_sentence_in_the_wrong_language_is_translated(text, language, calls):
+    sarvam = ScriptedSarvam([text_msg("ok")] * calls)
+    assert in_language(sarvam, text, language) == ("ok" if calls else text)
+
+
+@pytest.mark.parametrize(("listed", "told"), [("Folder: Google, 3 items", True), ("YouTube", False)])
+def test_a_drop_that_worked_is_told_to_the_model(listed, told):
+    sarvam = ScriptedSarvam([tool_call("finish", {"result": "It is in the folder."})], [{"finished": noul(0.9)}])
+    operate.next_move(sarvam, "Put YouTube into Google", "en-IN", "", "Home", [{"id": 0, "label": listed, "kind": "item", "on": None}],
+                      ["dragged YouTube onto Folder: Google, 2 items"], [], (False, False))
+    assert ("and it worked" in str(sarvam.chat_calls)) == told

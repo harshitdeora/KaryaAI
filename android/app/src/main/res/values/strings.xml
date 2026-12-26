@@ -52,7 +52,7 @@
     <string name="notice_not_heard">I didn\'t hear anything. Tap the mic and speak again, or type.</string>
 
     <string name="setup_language">Choose your language</string>
-    <string name="setup_language_hint">You can speak in 11 languages. This only changes the words on screen.</string>
+    <string name="setup_language_hint">This is for the words on screen. You can speak in any of these languages at any time.</string>
     <string name="next">Next</string>
     <string name="setup_title">Give KaryaAI permission</string>
     <string name="setup_done">Start</string>
@@ -72,7 +72,7 @@
     <string name="photos_title">Photos</string>
     <string name="photos_why">To find or send a photo when you ask. The search happens on your phone, and no photo is sent to a server.</string>
     <string name="privacy_title">What leaves your phone</string>
-    <string name="privacy_body">What you say or type goes to KaryaAI\'s server and to Sarvam AI to be understood. When you speak, names of up to 41 launchable apps also go to Sarvam to help recognise them. So do the words on the screen while KaryaAI does a task, including messages and names that are showing, and the names of buttons while it teaches you. Screens that ask for a PIN, OTP or password, and payment apps it knows, are not read.\n\nPhotos are searched on your phone itself. A photo leaves it only if you say yes to sending it to someone.</string>
+    <string name="privacy_body">What you say or type goes to KaryaAI\'s server and to Sarvam AI to be understood. When you speak, names of up to 41 launchable apps also go to Sarvam to help recognise them. So do the words on the screen while KaryaAI does a task, including messages and names that are showing, and the names of buttons while it teaches you. Screens that ask for a PIN, OTP or password, and payment apps it knows, are not read.\n\nPhotos are searched on your phone itself. A photo leaves it only if you say yes to sending it to someone.\n\nWhen you have a page explained, your phone reads the words in the photo, and only those words are sent. When you ask if something is true, KaryaAI may search for it on Wikipedia.</string>
 
     <string name="permission_yours">Android asks: “%1$s” This is your decision. Tap your answer on the screen.</string>
     <string name="permission_hidden">Only you can answer what is on the screen now. Tap your answer, and I will carry on.</string>
@@ -175,4 +175,27 @@
     <string name="step_scroll">Looking through the page</string>
     <string name="step_back">Going back</string>
     <string name="step_open">Opening %1$s</string>
+    <string name="tool_page">Read a page</string>
+    <string name="page_title">Read a page</string>
+    <string name="page_hint">Take a picture of a book page, letter or bill. I can read it aloud, explain it, or ask you questions about it.</string>
+    <string name="page_camera">Take a picture</string>
+    <string name="page_gallery">Choose a picture</string>
+    <string name="page_paste">Or paste or type the words here</string>
+    <string name="page_no_words">I found no words I can read in this picture. Try again in good light, with the page flat.</string>
+    <string name="page_read">Read it aloud</string>
+    <string name="page_explain">Explain it simply</string>
+    <string name="page_test">Ask me questions</string>
+    <string name="page_clear">Clear</string>
+    <string name="page_looking">Reading the picture</string>
+    <string name="page_reading">Reading aloud</string>
+    <string name="page_note">Pictures are read on your phone and are not sent anywhere. Only the words go to KaryaAI\'s server and Sarvam AI. In pictures I can read Hindi, Marathi and English print. In other languages, paste the words.</string>
+    <string name="test_count">Question %1$d of %2$d</string>
+    <string name="test_speak">Tap and answer</string>
+    <string name="test_score">You got %1$s out of %2$d</string>
+    <string name="test_again">New questions</string>
+    <string name="which_contact">I found more than one. Who should I send it to?</string>
+    <string name="tap_again">The screen did not change. Shall I tap “%1$s” again? This may repeat the action.</string>
+    <string name="step_hold">Holding “%1$s”</string>
+    <string name="step_drag">Moving “%1$s”</string>
+    <string name="step_swipe">Swiping sideways</string>
 </resources>

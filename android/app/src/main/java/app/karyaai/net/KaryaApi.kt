@@ -77,6 +77,8 @@ data class ActStep(
     val status: String,
     val say: String = "",
     val item: Int? = null,
+    /** Where to drop it, for a drag. */
+    val onto: Int? = null,
     val text: String = "",
     val percent: Int = 0,
     val enter: Boolean = false,
@@ -138,6 +140,29 @@ private data class ActBody(
 @Serializable
 private data class CheckBody(val session: String, val text: String, val language: String)
 
+/** A piece of a page to read aloud, in the language it is written in. */
+@Serializable
+data class PagePart(val text: String, val language: String)
+
+@Serializable
+data class PageResult(val parts: List<PagePart>, val language: String)
+
+@Serializable
+private data class PageBody(val session: String, val lines: List<String>, val how: String, val screen: Boolean, val language: String?)
+
+@Serializable
+data class StudyQuestion(val question: String, val answer: String)
+
+@Serializable
+private data class StudyBody(val session: String, val text: String, val language: String)
+
+@Serializable
+data class StudyQuestions(val questions: List<StudyQuestion>, val language: String? = null)
+
+/** [verdict] is "right", "partly" or "wrong", or empty if nothing was heard. */
+@Serializable
+data class StudyVerdict(val heard: String = "", val verdict: String = "", val say: String = "")
+
 @Serializable
 private data class SpeakBody(val session: String, val text: String, val language: String)
 
@@ -162,7 +187,7 @@ class KaryaApi(private val prefs: Prefs, private val context: Context) {
         .build()
 
     /** [voice] is false if the reply will only be read, so that no speech is made for nothing. */
-    suspend fun turn(wav: ByteArray?, text: String?, language: String, canGuide: Boolean, voice: Boolean, mode: String = "auto"): Turn {
+    suspend fun turn(wav: ByteArray?, text: String?, language: String, canGuide: Boolean, voice: Boolean, mode: String = "auto", earlier: List<Pair<String, String>> = emptyList()): Turn {
         val body = MultipartBody.Builder().setType(MultipartBody.FORM)
             .addFormDataPart("session", prefs.session)
             .addFormDataPart("language", language)
@@ -170,6 +195,8 @@ class KaryaApi(private val prefs: Prefs, private val context: Context) {
             .addFormDataPart("can_guide", canGuide.toString())
             .addFormDataPart("requested_mode", mode)
             .addFormDataPart("voice", voice.toString())
+        // The server forgets a conversation when it restarts or after half an hour. The chat on the phone does not.
+        if (earlier.isNotEmpty()) body.addFormDataPart("earlier", json.encodeToString(earlier.map { listOf(it.first.take(500), it.second.take(500)) }))
         if (text != null) body.addFormDataPart("text", text)
         if (wav != null) {
             body.addFormDataPart("audio", "speech.wav", wav.toRequestBody("audio/wav".toMediaType()))
@@ -203,7 +230,7 @@ class KaryaApi(private val prefs: Prefs, private val context: Context) {
     suspend fun result(actionId: String, outcome: Outcome): Turn = decode(
         post(
             "/v1/result",
-            encode(ResultBody(prefs.session, actionId, outcome.status, outcome.reason.take(200), outcome.detail.take(300))),
+            encode(ResultBody(prefs.session, actionId, outcome.status, outcome.reason.take(200), outcome.detail.take(1000))),
         ),
     )
 
@@ -228,6 +255,21 @@ class KaryaApi(private val prefs: Prefs, private val context: Context) {
 
     suspend fun check(text: String, language: String): CheckResult =
         decode(post("/v1/check", encode(CheckBody(prefs.session, text, language))))
+
+    /** The lines of a screen or page, ready to be read aloud, or explained. Without a [language], the conversation's own is used. */
+    suspend fun page(lines: List<String>, how: String, screen: Boolean, language: String? = null): PageResult =
+        decode(post("/v1/page", encode(PageBody(prefs.session, lines, how, screen, language))))
+
+    suspend fun study(text: String, language: String): StudyQuestions =
+        decode(post("/v1/study", encode(StudyBody(prefs.session, text, language))))
+
+    suspend fun studyAnswer(question: StudyQuestion, language: String, text: String?, wav: ByteArray?): StudyVerdict {
+        val body = MultipartBody.Builder().setType(MultipartBody.FORM)
+            .addFormDataPart("session", prefs.session).addFormDataPart("language", language)
+            .addFormDataPart("question", question.question).addFormDataPart("right_answer", question.answer)
+        if (wav != null) body.addFormDataPart("audio", "speech.wav", wav.toRequestBody("audio/wav".toMediaType())) else body.addFormDataPart("text", text.orEmpty().take(1000))
+        return decode(post("/v1/study/answer", body.build()))
+    }
 
     suspend fun speak(text: String, language: String): String? =
         decode<Speech>(post("/v1/speak", encode(SpeakBody(prefs.session, text.take(1000), language)))).speech

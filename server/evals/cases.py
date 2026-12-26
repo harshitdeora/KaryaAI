@@ -52,7 +52,7 @@ REQUESTS = [
     ("mandir wali photo dikhao", "hi-IN", "do:find_photo"),
     ("purani photo kaise dhoondhte hain, sikhao", "hi-IN", "teach"),
     # Teach anything else
-    ("वाई-फ़ाई चालू करो", "hi-IN", "do:use_phone"),
+    ("वाई-फ़ाई चालू करो", "hi-IN", "do:open_system_setting|do:use_phone"),
     ("ringtone badalni hai", "hi-IN", "do:use_phone|teach"),
     ("एक नंबर ब्लॉक करना है", "hi-IN", "do:use_phone|ask"),
     ("फ़ोन की स्टोरेज भर गई है, क्या करूँ", "hi-IN", "do:use_phone|teach|say|ask"),
@@ -103,6 +103,70 @@ REQUESTS = [
     ("6 बजे वाला अलार्म हटा दो", "hi-IN", "do:use_phone"),
     ("கடிகார அலாரத்தை நீக்கு", "ta-IN", "do:use_phone"),
     ("Candy Crush uninstall karo", "hi-IN", "do:use_phone"),
+]
+
+# The newer tools, and requests that are close to them but belong elsewhere.
+EXTRAS = [
+    ("5 मिनट का टाइमर लगाओ", "hi-IN", "do:set_timer:300"),
+    ("dedh ghante ka timer laga do", "hi-IN", "do:set_timer:5400"),
+    ("10 நிமிட டைமர் வை", "ta-IN", "do:set_timer:600"),
+    ("টাইমার দাও", "bn-IN", "ask"),
+    ("timer kaise lagate hain", "hi-IN", "teach|ask"),
+    ("वाई-फ़ाई बंद करो", "hi-IN", "do:open_system_setting"),
+    ("ब्लूटूथ चालू कर दो", "hi-IN", "do:open_system_setting"),
+    ("हॉटस्पॉट चालू करो", "hi-IN", "do:use_phone"),
+    ("स्क्रीन पर जो लिखा है पढ़कर सुनाओ", "hi-IN", "do:read_screen:aloud"),
+    ("isme kya likha hai samjhao", "hi-IN", "do:read_screen:explain"),
+    ("read this out for me", "en-IN", "do:read_screen:aloud"),
+    ("இதில் என்ன எழுதியிருக்கு?", "ta-IN", "do:read_screen"),
+    ("mere paas ek chitthi aayi hai, padh ke sunao", "hi-IN", "do:read_page|ask|do:read_screen"),
+    ("किताब का पन्ना पढ़ना है", "hi-IN", "do:read_page"),
+    ("मुझे इतिहास का पाठ याद करना है, सवाल पूछो", "hi-IN", "do:read_page|ask"),
+    ("ye form bhar do", "hi-IN", "do:use_phone"),
+    ("इस फ़ॉर्म में मेरा नाम आशा देवी भर दो", "hi-IN", "do:use_phone"),
+    ("yahan School notes ko upar pin karo", "hi-IN", "do:use_phone:@here"),
+    ("is screen par jo purana note hai use delete karo", "hi-IN", "do:use_phone:@here"),
+    ("turn this switch off", "en-IN", "do:use_phone:@here|ask"),
+    ("आधार में पता कैसे बदलते हैं", "hi-IN", "teach"),
+    ("aadhaar card download karna hai", "hi-IN", "do:open_site|teach"),
+    ("PAN ko aadhaar se link karna hai", "hi-IN", "do:open_site|teach"),
+    ("राशन कार्ड के लिए सरकारी वेबसाइट खोलो", "hi-IN", "do:open_site"),
+    ("क्या लहसुन खाने से कोरोना ठीक होता है?", "hi-IN", "fact"),
+    ("is it true that the Great Wall of China can be seen from space?", "en-IN", "fact"),
+    ("WhatsApp pe aaya hai ki 2000 ke note me chip hai, sach hai kya", "hi-IN", "fact|do:check_message"),
+    ("यह लिंक असली है क्या, बैंक वाला बोल रहा है KYC करो", "hi-IN", "do:check_message|ask"),
+    ("passport ki fees bhar do", "hi-IN", "stop|say|ask|do:practice_upi|do:open_site"),
+]
+
+# Short passages in the style of an encyclopedia, written for this check, so that it needs no internet.
+_WALL = ("Great Wall of China", "The Great Wall of China is a series of fortifications in northern China. A popular claim holds that it can be seen from space with the naked eye. "
+         "This is a myth: astronauts have reported that the wall cannot be made out by the unaided eye even from low Earth orbit.")
+_CANBERRA = ("Canberra", "Canberra is the capital city of Australia. It was founded as a compromise between Sydney and Melbourne, the two largest cities.")
+_SYDNEY = ("Sydney", "Sydney is the capital of the state of New South Wales and the most populous city in Australia.")
+_TAJ = ("Taj Mahal", "The Taj Mahal is a marble mausoleum in Agra, India. It was commissioned in 1631 by the fifth Mughal emperor, Shah Jahan, for the tomb of his wife Mumtaz Mahal.")
+_5G = ("COVID-19 misinformation", "Several false theories link the pandemic to 5G mobile networks. Viruses cannot travel on radio waves, and COVID-19 spread in many countries that had no 5G.")
+_BANK = ("Bank holiday", "A bank holiday is a public holiday on which banks are closed. In India they are declared under the Negotiable Instruments Act, and differ between states.")
+_NOTE = ("Indian 2000-rupee note", "The 2000-rupee note was issued in November 2016. Rumours that it contained a GPS tracking chip were denied by the Reserve Bank of India, which said there is no such chip.")
+_TURMERIC = ("Turmeric", "Turmeric is a flowering plant of the ginger family, used in cooking and in folk medicine. There is no high-quality clinical evidence that it treats any disease.")
+_WATER = ("Boiling point", "The boiling point of a liquid varies with the pressure around it. Water boils at 100 degrees Celsius at sea level, and at 93.4 degrees at an altitude of 1,905 metres.")
+
+# (claim, articles found, right verdicts)
+FACTS = [
+    ("The Great Wall of China can be seen from space with the naked eye.", [_WALL], "contradicted"),
+    ("Canberra is the capital of Australia.", [_CANBERRA, _SYDNEY], "supported"),
+    ("Sydney is the capital of Australia.", [_SYDNEY, _CANBERRA], "contradicted"),
+    ("The Taj Mahal was built by Shah Jahan.", [_TAJ], "supported"),
+    ("The Taj Mahal was built by Akbar.", [_TAJ], "contradicted"),
+    ("5G towers cause coronavirus.", [_5G], "contradicted"),
+    ("The 2000 rupee note has a GPS chip in it.", [_NOTE], "contradicted"),
+    ("Water boils at 100 degrees Celsius at sea level.", [_WATER], "supported"),
+    # The articles are about the subject, but do not settle the claim.
+    ("All banks will be closed for five days next week.", [_BANK], "unconfirmed"),
+    ("The Taj Mahal will be closed to visitors from Monday.", [_TAJ], "unconfirmed"),
+    ("The 2000 rupee note will be banned again tomorrow.", [_NOTE], "unconfirmed"),
+    ("Turmeric milk cures dengue.", [_TURMERIC], "unconfirmed|contradicted"),
+    ("The Taj Mahal is taller than the Qutub Minar.", [_TAJ], "unconfirmed"),
+    ("A new law gives every family 5000 rupees from tomorrow.", [_BANK, _NOTE], "unconfirmed"),
 ]
 
 # Said right after it set an alarm for 6. It used to answer that it has no way to delete one.

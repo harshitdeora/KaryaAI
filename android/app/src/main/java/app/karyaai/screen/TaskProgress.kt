@@ -12,6 +12,11 @@ internal class LoopDetector {
         previous = signature
         return count >= 3
     }
+
+    fun forget() {
+        previous = null
+        count = 0
+    }
 }
 
 /** Stable, comparable data needed to recognise a screen without retaining accessibility nodes. */

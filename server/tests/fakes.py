@@ -37,8 +37,8 @@ def prism(mode=None, risky=0.0, yes=None, new_request=0.0):
     return answers
 
 
-def reply_check(claims=0.0, asks=0.0, pays=0.0):
-    return {"claims_done": noul(claims), "asks": noul(asks), "pays": noul(pays)}
+def reply_check(claims=0.0, asks=0.0, pays=0.0, steps=0.0, refuses=0.0):
+    return {"claims_done": noul(claims), "asks": noul(asks), "pays": noul(pays), "steps": noul(steps), "refuses": noul(refuses)}
 
 
 def silence(seconds=0.6, rate=16_000) -> bytes:
@@ -54,7 +54,8 @@ def silence(seconds=0.6, rate=16_000) -> bytes:
 class ScriptedSarvam:
     """Gives the answers it was handed, in order. An exception in the list is raised."""
 
-    def __init__(self, chats=(), decisions=()):
+    def __init__(self, chats=(), decisions=(), quick=()):
+        self.quick = list(quick)
         self.chats, self.decisions = list(chats), list(decisions)
         self.chat_calls, self.decide_calls = [], []
         self.timings = Timings()
@@ -66,17 +67,19 @@ class ScriptedSarvam:
             raise item
         return item
 
-    def chat(self, messages, tools=None, tool_choice="auto", think=True):
+    def chat(self, messages, tools=None, tool_choice="auto", think=True, room=1024):
         self.chat_calls.append((messages, tool_choice))
         return self._next(self.chats)
 
     def decide(self, state, questions):
         self.decide_calls.append((state, questions))
-        if not self.decisions and set(questions) == {"claims_done", "asks", "pays"}:
+        if not self.decisions and set(questions) == {"claims_done", "asks", "pays", "steps", "refuses"}:
             return reply_check()  # most tests are not about this check
         return self._next(self.decisions)
 
     def operate(self, messages, tools, think=True, room=2048):
+        if not think and len(messages) == 2 and len(tools) > 1:  # the first, quick look at a screen
+            return self._next(self.quick) if self.quick else text_msg("")
         self.chat_calls.append((messages, "auto"))
         return self._next(self.chats)
 
@@ -103,12 +106,19 @@ class KeywordSarvam(ScriptedSarvam):
         (r"ringtone|रिंगटोन", "show_me_how", {"goal": "Change the ringtone", "app": "Settings"}),
         (r"(sikha|सिखा).*(wi-?fi|वाई)|(wi-?fi|वाई).*(sikha|सिखा)", "show_me_how", {"goal": "Turn Wi-Fi on or off", "app": "Settings"}),
         (r"dark|डार्क", "use_phone", {"goal": "Turn on dark theme", "app": "Settings"}),
+        (r"timer|टाइमर", "set_timer", {"seconds": 300}),
+        (r"screen.*(padh|पढ़)|(padh|पढ़).*screen", "read_screen", {"how": "aloud"}),
+        (r"padh|पढ़|kitab|किताब", "read_page", {}),
+        (r"form|फ़ॉर्म|फॉर्म", "fill_form", {"details": "none"}),
+        (r"aadhaar|आधार", "official_site", {"topic": "aadhaar", "goal": "Download the Aadhaar card"}),
         (r"text|टेक्स्ट|अक्षर|font", "set_text_size", {"level": "larger"}),
         (r"khol|खोल|open", "open_app", {"app_name": "Settings"}),
     ]
 
-    def chat(self, messages, tools=None, tool_choice="auto", think=True):
+    def chat(self, messages, tools=None, tool_choice="auto", think=True, room=1024):
         last = messages[-1]
+        if tools and tools[0]["function"]["name"] == "ask_questions":
+            return tool_call("ask_questions", {"questions": [{"question": "पौधे खाना कैसे बनाते हैं?", "answer": "धूप से।"}, {"question": "वे कौन सी गैस देते हैं?", "answer": "ऑक्सीजन।"}]})
         if tools is None:
             return text_msg("1. Open Settings\n2. Tap Network & internet\n3. Tap Internet\n4. Turn on Wi-Fi\n"
                             "5. Tap Display\n6. Tap Display size and text\n7. Slide Font size")
@@ -132,6 +142,8 @@ class KeywordSarvam(ScriptedSarvam):
     def operate(self, messages, tools, think=True, room=2048):
         """Walks to the dark theme switch, whatever was asked. In a lesson, to the setting it is about."""
         names = {t["function"]["name"] for t in tools}
+        if "read_lines" in names:
+            return tool_call("read_lines", {"ranges": [{"first": 0, "last": 999}]})
         if "report" in names:
             return tool_call("report", {"wants": messages[1]["content"].split("In short: ")[-1], "places": []})
         if "show_item" in names:

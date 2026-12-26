@@ -51,7 +51,7 @@
     <string name="notice_not_heard">कुछ सुनाई नहीं दिया। माइक दबाकर फिर बोलिए, या लिखिए।</string>
 
     <string name="setup_language">अपनी भाषा चुनिए</string>
-    <string name="setup_language_hint">आप 11 भाषाओं में बोल सकते हैं। यहाँ सिर्फ़ स्क्रीन के शब्द बदलेंगे।</string>
+    <string name="setup_language_hint">यह स्क्रीन के शब्दों के लिए है। बोल आप कभी भी इनमें से किसी भी भाषा में सकते हैं।</string>
     <string name="next">आगे</string>
     <string name="setup_title">KaryaAI को इजाज़त दीजिए</string>
     <string name="setup_done">शुरू कीजिए</string>
@@ -70,7 +70,7 @@
     <string name="photos_title">फ़ोटो</string>
     <string name="photos_why">आपके कहने पर फ़ोटो ढूँढने या भेजने के लिए। फ़ोटो आपके फ़ोन में ही ढूँढी जाती हैं, किसी सर्वर को नहीं जातीं।</string>
     <string name="privacy_title">फ़ोन से बाहर क्या जाता है</string>
-    <string name="privacy_body">आप जो बोलते या लिखते हैं, वह समझने के लिए KaryaAI के सर्वर और Sarvam AI को जाता है। बोलते समय पहचान में मदद के लिए आपके 41 तक खुलने वाले ऐप के नाम भी Sarvam को जाते हैं। काम करते समय स्क्रीन पर लिखे शब्द भी जाते हैं, जिनमें दिख रहे मैसेज और नाम शामिल हैं, और सिखाते समय बटनों के नाम। पिन, ओटीपी या पासवर्ड वाली स्क्रीन, और जो पेमेंट ऐप यह पहचानता है, नहीं पढ़े जाते।\n\nफ़ोटो आपके फ़ोन में ही ढूँढी जाती हैं। कोई फ़ोटो फ़ोन से बाहर तभी जाती है, जब आप उसे किसी को भेजने के लिए हाँ कहते हैं।</string>
+    <string name="privacy_body">आप जो बोलते या लिखते हैं, वह समझने के लिए KaryaAI के सर्वर और Sarvam AI को जाता है। बोलते समय पहचान में मदद के लिए आपके 41 तक खुलने वाले ऐप के नाम भी Sarvam को जाते हैं। काम करते समय स्क्रीन पर लिखे शब्द भी जाते हैं, जिनमें दिख रहे मैसेज और नाम शामिल हैं, और सिखाते समय बटनों के नाम। पिन, ओटीपी या पासवर्ड वाली स्क्रीन, और जो पेमेंट ऐप यह पहचानता है, नहीं पढ़े जाते।\n\nफ़ोटो आपके फ़ोन में ही ढूँढी जाती हैं। कोई फ़ोटो फ़ोन से बाहर तभी जाती है, जब आप उसे किसी को भेजने के लिए हाँ कहते हैं।\n\nजब आप कोई पन्ना समझते हैं, तो फ़ोटो के शब्द आपका फ़ोन ख़ुद पढ़ता है, और सिर्फ़ वही शब्द भेजे जाते हैं। जब आप पूछते हैं कि कोई बात सच है या नहीं, तो KaryaAI उसे विकिपीडिया पर खोज सकता है।</string>
 
     <string name="permission_yours">Android पूछ रहा है: “%1$s” यह फ़ैसला आपका है। स्क्रीन पर अपना जवाब दबाइए।</string>
     <string name="permission_hidden">स्क्रीन पर जो पूछा गया है, उसका जवाब सिर्फ़ आप दे सकते हैं। अपना जवाब दबाइए, फिर मैं आगे बढ़ूँगी।</string>
@@ -173,4 +173,27 @@
     <string name="step_scroll">पेज देख रही हूँ</string>
     <string name="step_back">वापस जा रही हूँ</string>
     <string name="step_open">%1$s खोल रही हूँ</string>
+    <string name="tool_page">पन्ना पढ़वाइए</string>
+    <string name="page_title">पन्ना पढ़वाइए</string>
+    <string name="page_hint">किताब के पन्ने, चिट्ठी या बिल की फ़ोटो खींचिए। मैं उसे पढ़कर सुना सकती हूँ, समझा सकती हूँ, या उस पर सवाल पूछ सकती हूँ।</string>
+    <string name="page_camera">फ़ोटो खींचिए</string>
+    <string name="page_gallery">फ़ोटो चुनिए</string>
+    <string name="page_paste">या शब्द यहाँ पेस्ट कीजिए या लिखिए</string>
+    <string name="page_no_words">इस फ़ोटो में मुझे पढ़ने लायक शब्द नहीं मिले। पन्ना सीधा रखकर अच्छी रोशनी में फिर खींचिए।</string>
+    <string name="page_read">पढ़कर सुनाइए</string>
+    <string name="page_explain">आसान शब्दों में समझाइए</string>
+    <string name="page_test">मुझसे सवाल पूछिए</string>
+    <string name="page_clear">हटाइए</string>
+    <string name="page_looking">फ़ोटो पढ़ रही हूँ</string>
+    <string name="page_reading">पढ़कर सुना रही हूँ</string>
+    <string name="page_note">फ़ोटो आपके फ़ोन पर ही पढ़ी जाती है और कहीं नहीं भेजी जाती। सिर्फ़ शब्द KaryaAI के सर्वर और Sarvam AI को जाते हैं। फ़ोटो में मैं हिंदी, मराठी और अंग्रेज़ी की छपाई पढ़ सकती हूँ। बाकी भाषाओं के शब्द पेस्ट कीजिए।</string>
+    <string name="test_count">सवाल %1$d / %2$d</string>
+    <string name="test_speak">दबाकर जवाब दीजिए</string>
+    <string name="test_score">%2$d में से %1$s सही</string>
+    <string name="test_again">नए सवाल</string>
+    <string name="which_contact">एक से ज़्यादा लोग मिले। किसे भेजूँ?</string>
+    <string name="tap_again">स्क्रीन नहीं बदली। क्या मैं “%1$s” फिर दबाऊँ? इससे वही काम दोबारा हो सकता है।</string>
+    <string name="step_hold">“%1$s” दबाकर रख रही हूँ</string>
+    <string name="step_drag">“%1$s” खिसका रही हूँ</string>
+    <string name="step_swipe">बगल में खिसका रही हूँ</string>
 </resources>

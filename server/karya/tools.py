@@ -10,6 +10,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Callable
 
+from .official import SITES, TOPICS
+
+# The task starts on the screen the user is already looking at, so no app is opened first.
+HERE = "@here"
+
 
 @dataclass(frozen=True)
 class Tool:
@@ -24,6 +29,8 @@ class Tool:
     needs_yes: bool = False
     # Only opens one of our own screens, so there is nothing for Prism to judge.
     own_screen: bool = False
+    # The server answers it by itself, and the phone has nothing to do.
+    on_server: bool = False
 
     def schema(self) -> dict[str, Any]:
         return {
@@ -106,6 +113,21 @@ TOOLS: dict[str, Tool] = {
             lesson=lambda a: (f"Set an alarm for {a['hour']:02d}:{a['minute']:02d}", "Clock"),
         ),
         Tool(
+            name="set_timer",
+            description="Start a countdown timer, for cooking or exercise. 'Remind me' or 'wake me' at or after some time is set_alarm. If they gave no length of time, ask instead of calling this.",
+            properties={"seconds": {"type": "integer", "minimum": 1, "maximum": 86400, "description": "How long, in seconds: 5 minutes is 300, an hour and a half is 5400."}},
+            lesson=lambda a: ("Start a timer", "Clock"),
+        ),
+        Tool(
+            name="open_system_setting",
+            description="Turn Wi-Fi or Bluetooth on or off. For every other switch, such as hotspot, mobile data, torch or dark mode, call use_phone.",
+            properties={
+                "setting": _text("Which one.", enum=["wifi", "bluetooth"]),
+                "direction": _text("What they want it to be.", enum=["on", "off"]),
+            },
+            lesson=lambda a: (f"Turn {'Wi-Fi' if a['setting'] == 'wifi' else 'Bluetooth'} {a['direction']}", "Settings"),
+        ),
+        Tool(
             name="open_app",
             description="Open an app on the phone. Only when opening it is all they want. To do something inside the app, call use_phone instead.",
             properties={"app_name": _text("The app's usual English name, e.g. WhatsApp, Camera, YouTube.")},
@@ -147,8 +169,8 @@ TOOLS: dict[str, Tool] = {
             name="use_phone",
             description=(
                 "Do any other task on the phone by reading the screen and tapping through apps, step by step: change a "
-                "setting, look something up on the phone, send a text message, make a call, block a number, or change, turn off "
-                "or delete something that is already there, such as an alarm, a contact or an app. It asks the user before anything is sent, called or deleted. Never to find or show photos: find_photo does that. Never for payments, banking, PINs, passwords or OTPs."
+                "setting, look something up on the phone, send a text message, make a call, block a number, or change, pin, turn off "
+                "or delete something that is already there, such as an alarm, a contact, a note or an app. It can also swipe to another page and move icons. It asks the user before anything is sent, called or deleted. Never to find or show photos: find_photo does that. Never for payments, banking, PINs, passwords or OTPs."
             ),
             properties={
                 "goal": _text(
@@ -156,9 +178,50 @@ TOOLS: dict[str, Tool] = {
                     "numbers, times. Put the words of a message in quotes, unchanged, in the user's own language, e.g. "
                     "Send Ravi an SMS saying: 'kal chhutti hai'."
                 ),
-                "app": _text("The app where the task starts, by its English name, e.g. Settings, WhatsApp, Phone."),
+                "app": _text(
+                    "The app where the task starts, by its English name, e.g. Settings, WhatsApp, Phone. Write 'this screen' when they mean something on "
+                    "the screen that is open now, with words such as here, this, yahan, isme or is screen par, and name no app."
+                ),
             },
             lesson=lambda a: (a["goal"], a["app"]),
+        ),
+        Tool(
+            name="read_screen",
+            description="Read aloud, explain or summarise what is on the phone's screen right now, in whatever app is open: an article, a notice, a message, a web page. Use when they say 'read this', 'what does this say' or 'explain this' without saying it is on paper.",
+            properties={"how": _text("'aloud' to read the words as they are; 'explain' to say in simple words what it means or says.", enum=["aloud", "explain"])},
+        ),
+        Tool(
+            name="read_page",
+            description="Open the screen where the user takes a picture of something on paper, such as a book page, letter, bill or medicine label, or pastes text, to have it read aloud, explained, or to be tested on it. Also when they want to study or be asked questions about a lesson.",
+            properties={},
+            own_screen=True,
+        ),
+        Tool(
+            name="fill_form",
+            description="Fill in the form that is open on the screen now, asking the user for each detail. Call it at once: it sees the form by itself, so never ask which form or app it is. Never for payments, passwords or OTPs.",
+            properties={"details": _text("Every detail for the form that the user has already said, word for word, e.g. name: Asha Devi, village: Rampur. 'none' if they gave none.")},
+            lesson=lambda a: ("Fill in the form that is open on the screen", HERE),
+        ),
+        Tool(
+            name="official_site",
+            description="Open the government's own website for some official work, such as Aadhaar, PAN, passport, driving licence, ration card or a certificate. Also when they ask how such work is done online. Not for paying.",
+            properties={
+                "topic": _text(f"What it is about. {TOPICS}", enum=list(SITES)),
+                "goal": _text("What they want to get done there, in one plain English sentence, e.g. Download the Aadhaar card."),
+            },
+            lesson=lambda a: (a["goal"], SITES[a["topic"]][0]),
+        ),
+        Tool(
+            name="check_fact",
+            description=(
+                "Look up whether a general claim is true: about health, science, history, places or people, e.g. a WhatsApp forward or 'is it true that...'. "
+                "Never answer such a question from memory. A message that asks for money, a code or a click is check_message instead."
+            ),
+            properties={
+                "claim": _text("The whole claim as one plain English statement, as the user heard it, even if you think it is wrong."),
+                "search_words": _text("Two to five English words to look it up in an encyclopedia: the subject of the claim, e.g. Great Wall of China visibility from space."),
+            },
+            on_server=True,
         ),
         Tool(
             name="show_me_how",

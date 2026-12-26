@@ -142,11 +142,13 @@ fun TypingBox(text: String, onText: (String) -> Unit, onSend: () -> Unit, @Strin
 private fun Tools(go: (Route) -> Unit) {
     var open by remember { mutableStateOf(false) }
     // Read here, because a menu is its own window and would use the phone's language instead of the app's.
+    val page = stringResource(R.string.tool_page)
     val check = stringResource(R.string.tool_check)
     val practice = stringResource(R.string.tool_practice)
     Box {
         IconTap(R.drawable.ic_plus, R.string.more_tools, { open = true })
         DropdownMenu(open, { open = false }, shape = Round, containerColor = palette.surface) {
+            Tool(R.drawable.ic_page, page) { open = false; go(Route.Page) }
             Tool(R.drawable.ic_shield, check) { open = false; go(Route.Check()) }
             Tool(R.drawable.ic_rupee, practice) { open = false; go(Route.Practice) }
         }

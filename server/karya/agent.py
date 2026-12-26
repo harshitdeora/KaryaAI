@@ -20,11 +20,11 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any
 
-from . import guide, router
+from . import facts, guide, official, router
 from .phrases import phrase
 from .sarvam import Sarvam, SarvamError
-from .tools import TOOLS, Tool, tool_schemas
-from .voices import typed_language
+from .tools import HERE, TOOLS, Tool, tool_schemas
+from .voices import LANGUAGE_NAMES, in_language, one_script
 
 log = logging.getLogger(__name__)
 
@@ -48,6 +48,7 @@ How to act:
 - Use a tool for anything on the phone. Call at most one tool per turn.
 - To send a photo, call send_whatsapp_photo directly, even if the user only describes the photo or says when it was taken ("Didi ko parso wali photo bhejo"). \
 It finds the photo itself, so never call find_photo first.
+- You can always see what is on their screen by calling read_screen. When they ask what "this" says or means, call it at once; never say that you cannot see it. When they ask you to fill in a form, call fill_form at once: it is the one on their screen.
 - For any other task inside an app, call use_phone at once, even if a name could mean several people. It looks at the screen, lets the user choose, and asks before sending. If no app is named for a message, use WhatsApp.
 - If the user asks how to do something, still call the matching tool at once, without asking anything first. The system decides \
 whether to do it or show the steps on screen.
@@ -71,6 +72,7 @@ say only that you asked for it and they should check it. Do not say it is done o
 - "cancelled": confirm you did not do it.
 - "stopped": the task was not finished. Say so, and why if a reason is given. Never say that you are doing it or will do it.
 - "unsure": say what you did, and that they should check it because you could not confirm it.
+- "opened_site": say that the official website, by its name, is open. If the user wants help on it, they can tap the floating mic and ask.
 - "error": say what failed, using the reason given, and what they can try.
 """
 
@@ -96,6 +98,8 @@ TEACH_THRESHOLD = 0.6
 CLOSE_CALL = (0.1, 0.8)  # between these, doing or teaching is not clear yet
 CLAIM_THRESHOLD = 0.5
 PAY_THRESHOLD = 0.5
+# These ask at the step that matters, or change nothing by themselves.
+ASKS_LATER = {"use_phone", "fill_form", "read_screen", "official_site", "open_system_setting", "set_timer"}
 # Judged on the user's words alone, for the two ways past the do / teach / stop check: no tool at all, and the practice screen.
 _PAYS = {
     "type": "noul",
@@ -158,6 +162,12 @@ class Agent:
 
     # -- called by the phone ----------------------------------------------
 
+    def recall(self, earlier: list[tuple[str, str]]) -> None:
+        """What was said before, from the chat saved on the phone. Only for a conversation this server knows nothing about."""
+        if self.turns or self.pending:
+            return
+        self.turns = [[{"role": "user", "content": said}, {"role": "assistant", "content": reply}] for said, reply in earlier[-MAX_TURNS_KEPT:]]
+
     def handle(self, text: str, language: str, now: str = "", can_guide: bool = True, requested_mode: str = "auto") -> TurnResult:
         """The user said something."""
         text = text.strip()
@@ -200,6 +210,10 @@ class Agent:
             # Only `confirm` can move an unconfirmed action forward.
             return TurnResult(reply="", language=pending.language, notes=["not confirmed yet"])
         self.pending = None
+        if result.get("status") == "told":
+            # The phone has already shown and read out the answer. Keep it for the next question, and say nothing more.
+            self._remember([pending.turn[0], {"role": "assistant", "content": str(result.get("detail") or "I read it out.")}])
+            return TurnResult(reply="", language=pending.language, tool=pending.action.tool, mode=pending.action.mode)
         if result.get("status") == "cancelled" and not result.get("reason"):
             reply = phrase("not_done", pending.language)
             self._remember([pending.turn[0], {"role": "assistant", "content": reply}])
@@ -238,7 +252,7 @@ class Agent:
         msg = self.sarvam.chat(self._messages(turn), tools=tool_schemas())
         calls = msg.tool_calls or []
         notes: list[str] = []
-        claims, asks, pays = (False, False, False) if calls else self._read_reply(text, msg.content)
+        claims, asks, pays, steps, refuses = (False,) * 5 if calls else self._read_reply(text, msg.content)
         if pays:
             return self._refuse(turn[:1], language, None, [f"asked to pay, model said: {msg.content}"])
         if claims:
@@ -249,8 +263,20 @@ class Agent:
             if not calls:
                 reply = failure_reply(SarvamError("no tool was used"), language)
                 return TurnResult(reply=reply, language=language, notes=notes)
+        elif steps and can_guide:
+            # It described the menus from memory. Showing them on the real screen is better.
+            notes.append(f"steps in words became a lesson: {msg.content}")
+            lesson = [t for t in tool_schemas() if t["function"]["name"] == "show_me_how"]
+            calls = self.sarvam.chat(self._messages(turn), tools=lesson, tool_choice="required").tool_calls or []
+        elif refuses:
+            # "I can't fill in forms", although it can. Whatever it picks now goes through the same checks as always.
+            again = [{"role": "assistant", "content": msg.content}, {"role": "user", "content": _YOU_CAN}]
+            on_screen = [t for t in tool_schemas() if t["function"]["name"] in {"use_phone", "fill_form"}]
+            calls = self.sarvam.chat([*self._messages(turn), *again], tools=on_screen).tool_calls or []
+            if calls:
+                notes.append(f"said that it cannot, then did: {msg.content}")
         if not calls:
-            reply = _no_safe_claim(self._in_language(_clean(msg.content, language), language, self._messages(turn)), text, language)
+            reply = _no_safe_claim(in_language(self.sarvam, _clean(msg.content, language), language), text, language)
             turn.append({"role": "assistant", "content": reply})
             self._remember(turn)
             return TurnResult(reply=reply, language=language, asks=asks, notes=notes)
@@ -276,6 +302,9 @@ class Agent:
             notes.append(f"bad arguments: {e}")
             return finish({"status": "error", "reason": f"details missing: {e}"}, None)
 
+        if str(args.get("app", "")).strip().lower() in {"this screen", "current screen", "this app"}:
+            args["app"] = HERE
+
         if name == "open_app" and self._wants_more(text):
             # "Open the camera and switch to video" is a task, not only an app to open.
             name, tool, args = "use_phone", TOOLS["use_phone"], {"goal": text[:300], "app": args["app_name"]}
@@ -289,9 +318,15 @@ class Agent:
         if name == "practice_upi" and self._pays(text):
             return self._refuse(turn[:1], language, name, notes)
 
-        mode, risky = ("do", False) if tool.own_screen else self._prism_mode(text, tool, args, notes)
+        mode, risky = ("do", False) if tool.own_screen or tool.on_server else self._prism_mode(text, tool, args, notes)
         if mode == "stop":
             return self._refuse(turn[:1], language, name, notes)
+
+        if tool.on_server:
+            fact = facts.check(self.sarvam, args["claim"], args["search_words"], language, LANGUAGE_NAMES.get(language, language), self._look_up)
+            notes.append(f"fact: {fact.verdict} {fact.source}")
+            self._remember([turn[0], {"role": "assistant", "content": fact.say}])
+            return TurnResult(reply=fact.say, language=language, tool=name, mode="do", notes=notes)
 
         if not tool.own_screen and requested_mode in {"do", "teach"} and not any(n.startswith("prism unavailable") for n in notes):
             mode = requested_mode
@@ -302,17 +337,24 @@ class Agent:
             name, tool = "use_phone", TOOLS["use_phone"]
         action_id = uuid.uuid4().hex
         self.task_said, self.lesson_end = text, ""
+        if name == "read_screen" or (name == "official_site" and not can_guide):
+            mode = "do"  # There is nothing to teach about reading, and without screen access the website itself is the best help.
         if mode == "teach":
             goal, app = tool.lesson(args) if tool.lesson else (name, "")
             if not can_guide:
                 known = guide.start(self.sarvam, goal, text)
                 return finish({"status": "explain", "task": known.wants or goal, "usually_found_under": known.places, "how_to_reply": _EXPLAIN}, mode)
             action = Action(action_id, "guide", {"goal": goal, "app": app}, "teach")
+        elif name == "official_site":
+            url, title, _ = official.SITES[args["topic"]]
+            action = Action(action_id, "open_site", {"url": url, "name": title})
+        elif name == "fill_form":
+            action = Action(action_id, "use_phone", {"goal": _form_goal(args["details"]), "app": HERE})
         else:
             action = Action(action_id, name, args)
 
         # use_phone asks at the step that matters, when the screen shows exactly what will happen.
-        if mode == "do" and (tool.needs_yes or (risky and name != "use_phone")):
+        if mode == "do" and (tool.needs_yes or (risky and name not in ASKS_LATER)):
             about_to = {k: v for k, v in args.items() if k != "other_spelling" and v != "any"}
             result = {"status": "needs_confirmation", "about_to": {"action": name, **about_to}}
             reply = self._reply_with_result(turn, call.id, name, result)
@@ -322,6 +364,9 @@ class Agent:
 
         self.pending = _Pending(action, language, "running", turn, call.id)
         return TurnResult(reply="", language=language, tool=name, mode=mode, action=action, notes=notes)
+
+    def _look_up(self, query: str) -> list[facts.Article] | None:
+        return facts.search(query, getattr(getattr(self.sarvam, "settings", None), "wikipedia_contact", ""))
 
     def _refuse(self, turn: list[dict[str, Any]], language: str, tool: str | None, notes: list[str]) -> TurnResult:
         reply = phrase("refused", language)
@@ -335,10 +380,10 @@ class Agent:
             log.warning("prism unavailable, so the practice screen just opens: %s", e)
             return False
 
-    def _read_reply(self, asked: str, reply: str | None) -> tuple[bool, bool, bool]:
-        """For a reply made without any tool: does it say something was done, does it need an answer, and was a payment asked for?"""
+    def _read_reply(self, asked: str, reply: str | None) -> tuple[bool, bool, bool, bool, bool]:
+        """For a reply made without any tool: does it say something was done, does it need an answer, was a payment asked for, does it describe menus, and does it say that it can't?"""
         if not reply or not reply.strip():
-            return False, False, False
+            return (False,) * 5
         questions = {
             "claims_done": {
                 "type": "noul",
@@ -353,13 +398,27 @@ class Agent:
                 "instructions": "Does the assistant's reply ask the user for a detail or a decision that it needs to go on?",
             },
             "pays": _PAYS,
+            "steps": {
+                "type": "noul",
+                "instructions": (
+                    "Does the user ask how to change or find a setting on this phone, and does the assistant's reply tell them in words which "
+                    "menus, buttons or finger movements to use? Explaining what something is, or a question back, is not that."
+                ),
+            },
+            "refuses": {
+                "type": "noul",
+                "instructions": (
+                    "Did the user ask for something that is done on a phone's screen, in an app or a form, and does the assistant's reply say that it cannot do it? "
+                    "Not if they asked for something outside the phone, or for a payment, a PIN or a password."
+                ),
+            },
         }
         try:
             answers = self.sarvam.decide({"user_said": asked, "assistant_reply": reply}, questions)
-            return answers["claims_done"].noul >= CLAIM_THRESHOLD, answers["asks"].noul >= 0.5, answers["pays"].noul >= PAY_THRESHOLD
+            return answers["claims_done"].noul >= CLAIM_THRESHOLD, answers["asks"].noul >= 0.5, answers["pays"].noul >= PAY_THRESHOLD, answers["steps"].noul >= 0.6, answers["refuses"].noul >= 0.6
         except (SarvamError, KeyError, AttributeError, TypeError) as e:
             log.warning("prism unavailable, so the reply was not checked: %s", e)
-            return False, False, False
+            return (False,) * 5
 
     def _says_when(self, text: str) -> bool:
         """The model keeps the day of an earlier photo search in a new one, which then finds nothing."""
@@ -494,7 +553,7 @@ class Agent:
     ) -> str:
         # Without this reminder, someone who writes in English is answered in Hindi.
         codes = re.findall(r"^\[([a-z]{2}-IN)", "\n".join(str(m.get("content") or "") for m in turn if m["role"] == "user"), re.MULTILINE)
-        language = {"reply_in": _LANGUAGE_NAMES.get(codes[-1], codes[-1])} if codes else {}
+        language = {"reply_in": LANGUAGE_NAMES.get(codes[-1], codes[-1])} if codes else {}
         content = json.dumps({**result, **language}, ensure_ascii=False)
         if call_id:
             turn.append({"role": "tool", "tool_call_id": call_id, "content": content})
@@ -507,21 +566,9 @@ class Agent:
         code = codes[-1] if codes else ""
         reply = _clean(msg.content, code)
         if code:
-            reply = self._in_language(reply, code, self._messages(turn))
+            reply = in_language(self.sarvam, reply, code)
         turn.append({"role": "assistant", "content": reply})
         return reply
-
-    def _in_language(self, reply: str, language: str, messages: list[dict[str, Any]]) -> str:
-        """The reply in the user's language. The model sometimes answers in Hindi whatever it was asked in."""
-        if typed_language(reply, language) == language:
-            return reply
-        again = {"role": "user", "content": f"Say exactly that in {_LANGUAGE_NAMES.get(language, language)}."}
-        try:
-            msg = self.sarvam.chat([*messages, {"role": "assistant", "content": reply}, again], tools=tool_schemas(), tool_choice="none")
-            return _clean(msg.content, language)
-        except SarvamError as e:
-            log.warning("the reply stays in the wrong language: %s", e)
-            return reply
 
     def _messages(self, current: list[dict[str, Any]]) -> list[dict[str, Any]]:
         history = [m for t in self.turns for m in t]
@@ -537,10 +584,19 @@ class Agent:
         return TurnResult(reply=failure_reply(e, language), language=language, notes=[str(e)])
 
 
-_LANGUAGE_NAMES = {
-    "hi-IN": "Hindi, in Devanagari", "en-IN": "English", "bn-IN": "Bengali", "gu-IN": "Gujarati", "kn-IN": "Kannada", "ml-IN": "Malayalam",
-    "mr-IN": "Marathi", "od-IN": "Odia", "pa-IN": "Punjabi", "ta-IN": "Tamil", "te-IN": "Telugu",
-}
+_YOU_CAN = (
+    "(Note from the app: you can work in the phone's other apps and on the home screen, with use_phone: tap, type, scroll, hold, swipe, drag and delete. fill_form fills in the form "
+    "on the screen. The app itself asks for a yes before anything that lasts. If that does what they asked for, call it now. If not, repeat your answer.)"
+)
+
+
+def _form_goal(details: str) -> str:
+    known = "" if details.lower() == "none" else f" The user already gave: {details}."
+    return (
+        f"Fill in the form that is open on the screen.{known} Go through the boxes from the top, one at a time: ask the user for "
+        "that one detail, in one full question in their own language, and type exactly what they answer into that box before you ask about the next one. "
+        "If the last step is an answer that is not in its box yet, type it now. Never make anything up. Leave optional boxes empty. Do not submit it: finish when the required boxes are filled, and say that they should check it and submit it themselves."
+    )
 
 
 def _assistant_tool_message(call) -> dict[str, Any]:
@@ -565,7 +621,7 @@ def _normalize(text: str) -> str:
 def _clean(content: str | None, language: str) -> str:
     # The model sometimes starts like the user's messages do: "[en-IN, Fri 25 Dec 2026 18:59]".
     text = re.sub(r"^\s*(\[[a-z]{2}-IN\b[^\]]*\]\s*)+", "", content or "")
-    return re.sub(r"[*_#`]", "", text.strip()) or phrase("failed", language)
+    return one_script(re.sub(r"[*_#`]", "", text.strip())) or phrase("failed", language)
 
 
 def _no_safe_claim(reply: str, asked: str, language: str) -> str:

@@ -6,10 +6,19 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import java.util.UUID
 
-/** The app's own two interface languages. Speech works in many more. */
+/** The languages of the app's own text, the same ones that can be spoken. */
 enum class AppLanguage(val tag: String, val speech: String, val label: String) {
     Hindi("hi", "hi-IN", "हिन्दी"),
     English("en", "en-IN", "English"),
+    Bengali("bn", "bn-IN", "বাংলা"),
+    Gujarati("gu", "gu-IN", "ગુજરાતી"),
+    Kannada("kn", "kn-IN", "ಕನ್ನಡ"),
+    Malayalam("ml", "ml-IN", "മലയാളം"),
+    Marathi("mr", "mr-IN", "मराठी"),
+    Odia("or", "od-IN", "ଓଡ଼ିଆ"),
+    Punjabi("pa", "pa-IN", "ਪੰਜਾਬੀ"),
+    Tamil("ta", "ta-IN", "தமிழ்"),
+    Telugu("te", "te-IN", "తెలుగు"),
 }
 
 enum class PausedFor { Payment, NotInUse }

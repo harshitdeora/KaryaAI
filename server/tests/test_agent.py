@@ -33,12 +33,12 @@ def test_plain_answer_without_tool():
 
 
 def test_do_hands_over_an_action_then_replies_with_the_result():
-    agent = make([BIGGER, text_msg("Text bada kar diya.")], [prism("do")])
+    agent = make([BIGGER, text_msg("टेक्स्ट बड़ा कर दिया।")], [prism("do")])
     r = agent.handle("text bada karo", "hi-IN")
     assert (r.action.tool, r.action.args, r.action.mode) == ("set_text_size", {"level": "larger"}, "do")
     assert r.reply == ""
     done = agent.complete(r.action.id, {"status": "done"})
-    assert done.reply == "Text bada kar diya." and done.language == "hi-IN" and agent.pending is None
+    assert done.reply == "टेक्स्ट बड़ा कर दिया।" and done.language == "hi-IN" and agent.pending is None
 
 
 def test_reply_is_based_on_what_the_phone_reported():
@@ -96,6 +96,32 @@ def test_a_reply_in_the_wrong_language_is_asked_for_again():
     agent = make([BIGGER, text_msg("हो गया।"), text_msg("Done.")], [prism("do")])
     r = agent.handle("make the text bigger", "en-IN")
     assert agent.complete(r.action.id, {"status": "done"}).reply == "Done."
+
+
+def test_a_reply_in_the_wrong_language_is_translated_without_the_chat_that_caused_it():
+    agent = make([text_msg("मैं यह नहीं कर सकता।"), text_msg("என்னால் இதைச் செய்ய முடியாது.")], [prism("do"), reply_check()])
+    assert agent.handle("turn it off", "ta-IN").reply == "என்னால் இதைச் செய்ய முடியாது."
+    sent, _ = agent.sarvam.chat_calls[-1]
+    assert len(sent) == 2 and "Tamil" in sent[0]["content"] and "turn it off" not in str(sent)
+
+
+def test_menus_described_in_words_become_a_lesson_on_the_screen():
+    lesson = tool_call("show_me_how", {"goal": "Turn off eye comfort", "app": "Settings"})
+    said = text_msg("Settings में जाकर Display खोलिए।")
+    r = make([said, lesson], [reply_check(steps=0.9), prism("teach")]).handle("eye comfort kaise band kare", "hi-IN")
+    assert r.action.tool == "guide" and r.mode == "teach"
+    # Without screen access there is nothing to show, so the words have to do. The same if the model still finds no lesson.
+    assert make([said], [reply_check(steps=0.9)]).handle("eye comfort kaise band kare", "hi-IN", can_guide=False).reply == said.content
+    assert make([said, text_msg("")], [reply_check(steps=0.9)]).handle("eye comfort kaise band kare", "hi-IN").reply == said.content
+
+
+def test_saying_that_it_cannot_is_checked_against_what_it_can():
+    cannot = text_msg("मैं फ़ॉर्म नहीं भर सकती।")
+    fill = tool_call("fill_form", {"details": "none"})
+    assert make([cannot, fill], [reply_check(refuses=0.9), prism("do")]).handle("ye form bhar do", "hi-IN").action.tool == "use_phone"
+    # The second choice gets no special trust, and a second "I can't" is the answer.
+    assert make([cannot, fill], [reply_check(refuses=0.9), prism("stop"), prism("stop")]).handle("ye form bhar do", "hi-IN").action is None
+    assert make([cannot, cannot], [reply_check(refuses=0.9)]).handle("chai bana do", "hi-IN").reply == cannot.content
 
 
 def test_use_phone_does_it_and_asks_later_not_up_front():
@@ -256,7 +282,7 @@ def test_a_yes_in_another_language_goes_on_in_the_language_of_the_question():
     ],
 )
 def test_bad_tool_calls_never_reach_the_phone(call):
-    r = make([call, text_msg("Ye nahi kar sakti.")]).handle("kuch karo", "hi-IN")
+    r = make([call, text_msg("यह नहीं कर सकती।")]).handle("kuch karo", "hi-IN")
     assert r.action is None and r.confirm is None
 
 
@@ -272,7 +298,7 @@ def test_the_other_spelling_of_a_name_goes_to_the_phone_but_not_into_the_questio
 def test_dates_of_a_photo_go_to_the_phone_and_can_be_left_out():
     dates = {"taken_from": "2026-12-24", "taken_to": "2026-12-24"}
     call = tool_call("send_whatsapp_photo", {"contact_name": "Rahul", "photo_in_english": "any", **dates})
-    agent = make([call, text_msg("Kal wali photo bhej doon?")], [prism("do")])
+    agent = make([call, text_msg("कल वाली फ़ोटो भेज दूँ?")], [prism("do")])
     assert dates.items() <= agent.handle("Rahul ko kal wali photo bhejo", "hi-IN").confirm.args.items()
     asked = str(agent.sarvam.chat_calls[-1][0][-1]["content"])
     assert "2026-12-24" in asked and '"any"' not in asked
@@ -349,7 +375,7 @@ def test_history_is_trimmed():
 
 
 def test_every_lesson_can_be_built_from_valid_arguments():
-    sample = {"hour": 6, "minute": 30, "level": "larger"}
+    sample = {"hour": 6, "minute": 30, "level": "larger", "seconds": 300, "setting": "wifi", "direction": "on", "topic": "aadhaar"}
     for tool in TOOLS.values():
         if tool.lesson:
             goal, _ = tool.lesson(tool.validate({k: sample.get(k, "x") for k in tool.properties}))

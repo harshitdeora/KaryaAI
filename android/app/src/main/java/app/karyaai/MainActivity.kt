@@ -11,6 +11,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.karyaai.ui.Check
 import app.karyaai.ui.Home
 import app.karyaai.ui.Localized
+import app.karyaai.ui.Page
 import app.karyaai.ui.Photos
 import app.karyaai.ui.Practice
 import app.karyaai.ui.Settings
@@ -34,6 +35,7 @@ class MainActivity : ComponentActivity() {
                     Route.Setup -> Setup(app, home)
                     Route.Settings -> Settings(app, app.navigator::go)
                     Route.Practice -> Practice(app, home)
+                    Route.Page -> Page(app, home)
                     Route.Photos -> Photos(app, app.navigator::go)
                     is Route.Check -> Check(app, r.shared, home)
                 }
@@ -44,7 +46,13 @@ class MainActivity : ComponentActivity() {
     /** Also after the user has just allowed photos. */
     override fun onResume() {
         super.onResume()
+        app.inFront.value = true
         app.photos.come()
+    }
+
+    override fun onPause() {
+        app.inFront.value = false
+        super.onPause()
     }
 
     override fun onStop() {

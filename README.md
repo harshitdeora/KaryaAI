@@ -29,7 +29,14 @@ The real WhatsApp has not been tried. Understanding speech was checked on the re
 | Check a message for fraud | Works, by sharing or pasting the message |
 | UPI practice with pretend money | Works |
 | Find a photo by describing it or saying when it was taken | Works, on the phone itself: no photo is sent to a server. In a test with 38 photos, the first one shown was right in 31 of 33 searches, sometimes with a wrong one after it |
-| Send a WhatsApp photo, after a yes | Works with a stand-in app, not tried with the real WhatsApp |
+| Send a WhatsApp photo, after a yes | Works with a stand-in app, not tried with the real WhatsApp. If two contacts have the very same name, nothing is sent and you choose |
+| Read out or explain a page: a photo, text you paste or share, or the screen that is open | Works. The words in a photo can have a wrong letter |
+| Ask you questions about a page, to help you study | Works with typed answers: it says what was right and gives a score. Not tried with spoken answers. A page in English is asked about in the app's language |
+| Fill in a form, one box at a time | Works on a test form. It asks you for each answer and leaves the last button to you |
+| Hold something down for its menu, swipe sideways, or drag an icon into a folder | Works on a test list and on the emulator's home screen. Deleting asks you first |
+| Turn Bluetooth or Wi-Fi on or off | Bluetooth works. For Wi-Fi it opens the right page, and you tap the switch (see Limits) |
+| Open the official website for a government service, with the steps | It opens only addresses from a fixed list. The websites themselves have not been tried from the app |
+| Check a claim: "is it true that...?" | Off until you fill in `WIKIPEDIA_CONTACT` (see `.env.example`). Not tried with real searches yet |
 
 ## How it works
 
@@ -128,7 +135,7 @@ The first time takes several minutes, because it also downloads the model for ph
 
 ### 5. Open KaryaAI for the first time
 
-1. Choose **हिन्दी** or **English**, then tap **Next** (आगे).
+1. Choose your language, then tap **Next** (आगे).
 2. Tap **Turn on** (चालू कीजिए) beside each permission you want. You can skip the mic and type instead.
 
    | Permission | What it is for |
@@ -194,11 +201,22 @@ Run that command again whenever you reconnect the cable.
 | The install is blocked on a Xiaomi, Redmi or POCO phone | Also turn on **Install via USB** in Developer options |
 | `JAVA_HOME is set to an invalid directory` | Set it to the folder of your own JDK, version 17 or newer |
 
-### Without a cable (not tested yet)
+### Without a cable, or for someone else's phone (not tested over the internet yet)
 
-The server needs an HTTPS address, for example from a tunnel. Set `APP_TOKEN` in `.env` to a long random password and
-restart the server. Then in the app, open **Settings > For testers** and enter the address and that password. Without a
-password, the server refuses requests from outside your laptop.
+A free Cloudflare tunnel gives the server on your laptop an address that a phone can reach from anywhere.
+
+1. Install it once: `winget install Cloudflare.cloudflared`, then open a new PowerShell window.
+2. In `.env`, put a long random password after `APP_TOKEN=`, and restart the server. Without a password, the server refuses
+   requests from outside your laptop.
+3. In a second window, run `powershell -ExecutionPolicy Bypass -File server\share.ps1`. It shows an address and the password. Keep it open.
+4. In the app, open **Settings > For testers** and enter both.
+
+The address is new each time. Anyone who has the address and the password can use up your Sarvam credits, so
+give them only to people you trust, and change the password afterwards.
+
+To give the app to someone without a laptop, build it with `.\gradlew assembleRelease` and send them the file ending in
+`arm64-v8a-release.apk` from `android\app\build\outputs\apk\release` (almost every phone since 2017 can use it). They open it on the phone
+and allow the install when Android asks. Then they turn on **See the screen**; if that switch is grey, see the table above.
 
 ## Run the tests
 
@@ -223,12 +241,16 @@ cd android
 - Payment apps can refuse to work while KaryaAI can see the screen, so it switches that access off when one it knows opens. Android lets only you
   turn it on again: tap the notification, or hold both volume keys if you set up that shortcut on KaryaAI's accessibility page. For other payment apps, use
   **Switch screen access off now** in Settings first. If the app still refuses, close it fully and open it again.
-- It can't do things that need a sideways swipe, a long press or dragging, or things that are only a picture.
+- It can't use things that are only a picture, such as most games. It can do a long press, a sideways swipe or a drag, but not teach one.
+- Words in a photo are read on the phone, by Google's ML Kit (which may send Google figures about its own use, but not the photo). The words then go to Sarvam to be explained or read aloud. The photo does not. It reads English and the Devanagari script (Hindi, Marathi), not other Indian scripts.
+- If fact checks are turned on, the search words go from our server to Wikipedia, with the contact you filled in. Without a clear answer there, KaryaAI says that it could not check.
+- The chat is kept on the phone until you start a new one.
 - Google Play does not allow autonomous agents to use the accessibility API, so the app is installed directly.
-- Android 14 and later can hide sensitive switches, such as Wi-Fi and Airplane mode, from apps like ours. KaryaAI can
-  lead you to that screen, but cannot mark the switch.
-- The app's own text is in Hindi and English. Speech works in 11 languages: Hindi, English, Bengali, Gujarati, Kannada,
-  Malayalam, Marathi, Odia, Punjabi, Tamil and Telugu. So far they were tested with made voices, not with people.
+- Android 14 and later can hide sensitive switches, such as Wi-Fi and Airplane mode, from apps like ours. KaryaAI
+  opens the right page, and you tap the switch yourself.
+- The app and its speech work in 11 languages: Hindi, English, Bengali, Gujarati, Kannada, Malayalam, Marathi, Odia,
+  Punjabi, Tamil and Telugu. The app's text in the nine others was translated by a model and has not been checked by people who
+  speak them. Speech was tested with made voices, not with people.
 
 ## Font
 

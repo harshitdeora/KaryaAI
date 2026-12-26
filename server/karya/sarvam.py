@@ -140,12 +140,13 @@ class Sarvam:
         tools: list[dict[str, Any]] | None = None,
         tool_choice: str = "auto",
         think: bool = True,
+        room: int = 1024,
     ):
         s = self.settings
         kwargs: dict[str, Any] = {
             "model": s.chat_model,
             "messages": messages,
-            "max_tokens": 1024,
+            "max_tokens": room,
             "temperature": 0.2,
         }
         if tools:
