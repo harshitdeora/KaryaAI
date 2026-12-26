@@ -66,6 +66,7 @@ import app.karyaai.Entry
 import app.karyaai.Phase
 import app.karyaai.R
 import app.karyaai.Route
+import app.karyaai.TaskMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -86,9 +87,33 @@ fun Home(assistant: Assistant, go: (Route) -> Unit) {
             transitionSpec = { fadeIn() togetherWith fadeOut() },
             label = "home",
         ) { fresh ->
-            if (fresh) Welcome(assistant::submit, go) else Chat(assistant, state, entries)
+            if (fresh) Welcome({ example ->
+                assistant.selectMode(if (example == assistant.teachExample()) TaskMode.Teach else TaskMode.Do)
+                assistant.submit(example)
+            }, go) else Chat(assistant, state, entries)
         }
+        ModeChoice(state.mode, !state.phase.working, assistant::selectMode)
         Composer(assistant, state.phase, level, go)
+    }
+}
+
+@Composable
+fun ModeChoice(mode: TaskMode, enabled: Boolean, onSelect: (TaskMode) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TaskMode.entries.forEach { choice ->
+            val selected = mode == choice
+            Surface(
+                onClick = { if (enabled) onSelect(choice) },
+                modifier = Modifier.weight(1f).semantics { role = Role.Button },
+                shape = RoundedCornerShape(22.dp),
+                color = if (selected) palette.blue else palette.surface,
+                border = BorderStroke(1.dp, if (selected) palette.blue else palette.line),
+            ) {
+                Text(stringResource(if (choice == TaskMode.Do) R.string.mode_do else R.string.mode_teach),
+                    Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    color = if (selected) palette.onBlue else palette.ink, style = Type.small)
+            }
+        }
     }
 }
 

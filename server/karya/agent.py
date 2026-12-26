@@ -20,7 +20,7 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any
 
-from . import guide
+from . import guide, router
 from .phrases import phrase
 from .sarvam import Sarvam, SarvamError
 from .tools import TOOLS, Tool, tool_schemas
@@ -158,7 +158,7 @@ class Agent:
 
     # -- called by the phone ----------------------------------------------
 
-    def handle(self, text: str, language: str, now: str = "", can_guide: bool = True) -> TurnResult:
+    def handle(self, text: str, language: str, now: str = "", can_guide: bool = True, requested_mode: str = "auto") -> TurnResult:
         """The user said something."""
         text = text.strip()
         if not text:
@@ -174,9 +174,9 @@ class Agent:
                     f"{text}\n(The earlier {pending.action.tool} was cancelled, "
                     "because the user asked for something else.)"
                 )
-                return self._request(said, text, language, now, can_guide)
+                return self._request(said, text, language, now, can_guide, requested_mode)
             # A new request while something was still running replaces it.
-            return self._request(text, text, language, now, can_guide)
+            return self._request(text, text, language, now, can_guide, requested_mode)
         except SarvamError as e:
             return self._failed(e, language)
 
@@ -222,9 +222,18 @@ class Agent:
 
     # -- a new request ----------------------------------------------------
 
-    def _request(self, said: str, text: str, language: str, now: str, can_guide: bool) -> TurnResult:
+    def _request(self, said: str, text: str, language: str, now: str, can_guide: bool, requested_mode: str = "auto") -> TurnResult:
         stamp = f"{language}, {now}" if now else language
         turn: list[dict[str, Any]] = [{"role": "user", "content": f"[{stamp}] {said}"}]
+
+        # Keep this narrow: unclear requests, teaching, other languages and unknown apps use the normal safety path.
+        routed = router.route(text) if language == "en-IN" and requested_mode != "teach" else None
+        if routed:
+            name, args, question = routed
+            action = Action(uuid.uuid4().hex, name, args)
+            self.task_said, self.lesson_end = text, ""
+            self.pending = _Pending(action, language, "confirm", turn)
+            return TurnResult(reply=question, language=language, tool=name, mode="do", confirm=action, notes=["deterministic router"])
 
         msg = self.sarvam.chat(self._messages(turn), tools=tool_schemas())
         calls = msg.tool_calls or []
@@ -284,8 +293,13 @@ class Agent:
         if mode == "stop":
             return self._refuse(turn[:1], language, name, notes)
 
-        if name == "show_me_how":
+        if not tool.own_screen and requested_mode in {"do", "teach"} and not any(n.startswith("prism unavailable") for n in notes):
+            mode = requested_mode
+            notes.append(f"user selected {mode} mode")
+        elif name == "show_me_how":
             mode = "teach"
+        if name == "show_me_how" and mode == "do":
+            name, tool = "use_phone", TOOLS["use_phone"]
         action_id = uuid.uuid4().hex
         self.task_said, self.lesson_end = text, ""
         if mode == "teach":

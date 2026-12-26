@@ -93,6 +93,45 @@ class PhoneActions(private val context: Context, private val prefs: Prefs) {
         }
     }
 
+    /** Ask the clock app to start a timer; Android does not confirm that it was started. */
+    fun setTimer(seconds: Int): Outcome {
+        if (seconds !in 1..86400) return Outcome.failed("the timer duration is invalid")
+        val intent = Intent(AlarmClock.ACTION_SET_TIMER)
+            .putExtra(AlarmClock.EXTRA_LENGTH, seconds)
+            .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+        return if (launch(intent)) Outcome.shown("asked the clock app to start a timer for $seconds seconds; the user should check it")
+        else Outcome.failed("this phone has no clock app that takes timers")
+    }
+
+    /** Android requires the user to change these settings themselves. */
+    fun openSystemSetting(setting: String, direction: String): Outcome {
+        if (direction !in setOf("on", "off")) return Outcome.failed("the requested setting is invalid")
+        val target = when (setting) {
+            "wifi" -> if (Build.VERSION.SDK_INT >= 29) Settings.Panel.ACTION_WIFI else Settings.ACTION_WIFI_SETTINGS
+            "bluetooth" -> Settings.ACTION_BLUETOOTH_SETTINGS
+            "dark mode" -> Settings.ACTION_DISPLAY_SETTINGS
+            else -> return Outcome.failed("the requested setting is not supported")
+        }
+        return if (launch(Intent(target))) Outcome.shown("opened $setting settings; the user must turn it $direction themselves")
+        else Outcome.failed("this phone could not open $setting settings")
+    }
+
+    suspend fun setBrightness(percent: Int): Outcome {
+        if (percent !in 0..100) return Outcome.failed("the brightness is invalid")
+        if (!canChangeSettings) {
+            askToChangeSettings()
+            return Outcome.failed("permission needed: the user must turn on the switch now on screen, then ask again")
+        }
+        val resolver = context.contentResolver
+        val mode = Settings.System.getInt(resolver, Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
+        if (mode != Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL) return Outcome.failed("automatic brightness is on; the user must change it first")
+        val target = (percent * 255 / 100).coerceIn(0, 255)
+        if (!Settings.System.putInt(resolver, Settings.System.SCREEN_BRIGHTNESS, target)) return Outcome.failed("the phone did not accept the brightness")
+        delay(300)
+        val after = Settings.System.getInt(resolver, Settings.System.SCREEN_BRIGHTNESS, -1)
+        return if (after == target) Outcome.done("screen brightness set to $percent percent") else Outcome("unsure", detail = "asked for $percent percent brightness but could not verify the exact value")
+    }
+
     // -- apps -------------------------------------------------------------
 
     private data class App(val label: String, val packageName: String, val activity: String)

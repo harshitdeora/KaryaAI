@@ -3,6 +3,7 @@ package app.karyaai.screen
 import android.accessibilityservice.AccessibilityService
 import android.content.ComponentName
 import android.content.Context
+import android.graphics.Rect
 import android.provider.Settings
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -100,24 +101,23 @@ class KaryaService : AccessibilityService() {
     }
 
     /** Read the screen once it has stopped changing. Null if there is nothing to read. */
-    suspend fun settledScreen(quietMs: Long = 500, timeoutMs: Long = 4000): Screen? {
-        withTimeoutOrNull(timeoutMs) {
-            while (System.currentTimeMillis() - lastChange < quietMs) delay(80)
-        }
-        // Between two apps there can be a moment with no window at all.
-        return withTimeoutOrNull(3000) {
+    suspend fun settledScreen(quietMs: Long = 350, timeoutMs: Long = 3000): Screen? {
+        val initial = withTimeoutOrNull(timeoutMs) {
             var found = screen()
             while (found == null) {
                 delay(100)
                 found = screen()
             }
             found
-        }
+        } ?: return null
+        return awaitStableTree(initial, { screen() }, { it.settleSignature }, { delay(quietMs) })
     }
 
     fun screen(): Screen? {
         val window = appWindow() ?: return null
-        return window.root?.let { ScreenReader.read(it, window.title?.toString().orEmpty().take(100)) }
+        val metrics = resources.displayMetrics
+        val display = Rect(0, 0, metrics.widthPixels, metrics.heightPixels)
+        return window.root?.let { ScreenReader.read(it, window.title?.toString().orEmpty().take(100), display) }
     }
 
     val overlayState: OverlayState? get() = overlay?.state
@@ -134,4 +134,24 @@ class KaryaService : AccessibilityService() {
             return enabled.orEmpty().split(':').any { ComponentName.unflattenFromString(it) == me }
         }
     }
+}
+
+/** Compare fresh captures, bounded so screens that keep animating cannot block a task forever. */
+internal suspend fun <T, K> awaitStableTree(
+    initial: T, capture: () -> T?, signature: (T) -> K, pause: suspend () -> Unit, cycles: Int = 3,
+): T {
+    var last = initial
+    var previousWasCaptured = true
+    repeat(cycles) {
+        pause()
+        val current = capture()
+        if (current == null) {
+            previousWasCaptured = false
+            return@repeat
+        }
+        if (previousWasCaptured && signature(current) == signature(last)) return current
+        last = current
+        previousWasCaptured = true
+    }
+    return last
 }

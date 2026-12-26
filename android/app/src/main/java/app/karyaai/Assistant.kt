@@ -36,6 +36,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
 
+enum class TaskMode(val wire: String) { Do("do"), Teach("teach") }
+
 enum class Phase { Idle, Listening, Thinking, Acting, Speaking, Guiding, Waiting }
 
 /** Problems we explain ourselves, because the server may be the thing that is missing. */
@@ -55,6 +57,8 @@ data class AssistantState(
     val reply: String = "",
     val card: Card? = null,
     val notice: Notice? = null,
+    val mode: TaskMode = TaskMode.Do,
+    val guideQuestions: Boolean = false,
 )
 
 /** One conversation, shared by the app's own screen and the floating mic. */
@@ -82,6 +86,10 @@ class Assistant(
     val canHear: Boolean get() = recorder.allowed
 
     private var job: Job? = null
+    private var guideQuestionJob: Job? = null
+    private var guidePaused = false
+    private var guideGoal = ""
+    private var guideInstruction = ""
     private var waiting: Action? = null
     private var waitingPhoto: Uri? = null
 
@@ -104,6 +112,12 @@ class Assistant(
     }
 
     // -- what the user can do ----------------------------------------------
+
+    fun teachExample(): String = words().getString(R.string.try_teach)
+
+    fun selectMode(mode: TaskMode) {
+        if (_state.value.phase == Phase.Idle || _state.value.phase == Phase.Speaking) _state.update { it.copy(mode = mode) }
+    }
 
     /** The one button: talk, finish talking, or stop whatever is happening. */
     fun tapMic() {
@@ -131,13 +145,14 @@ class Assistant(
         val words = text.trim().ifEmpty { return }
         val asked = question
         when {
+            _state.value.guideQuestions -> askGuide(words, voice = false)
             asked != null -> typedAnswer(words, asked.text, asked.confirm) { asked.answer.complete(it) }
             else -> begin {
                 spoken = false
                 chat.said(words)
                 unsent = words
                 _state.update { it.copy(heard = words) }
-                val turn = ask { api.turn(null, words, prefs.language.value.speech, canGuide, aloud) }
+                val turn = ask { api.turn(null, words, prefs.language.value.speech, canGuide, aloud, _state.value.mode.wire) }
                 unsent = null
                 follow(turn.copy(heard = "")) // it is in the chat already
             }
@@ -219,11 +234,13 @@ class Assistant(
     }
 
     fun stop() {
+        guideQuestionJob?.cancel()
+        guidePaused = false
         _reading.value = null
         job?.cancel()
         forgetQuestion()
         chat.endTask(Entry.Status.Stopped)
-        _state.value = AssistantState()
+        _state.update { AssistantState(mode = it.mode) }
     }
 
     // -- one exchange --------------------------------------------------------
@@ -264,7 +281,7 @@ class Assistant(
 
     private fun fail(notice: Notice) {
         forgetQuestion()
-        _state.update { AssistantState(heard = it.heard, notice = notice) }
+        _state.update { AssistantState(heard = it.heard, notice = notice, mode = it.mode) }
         chat.endTask(Entry.Status.Unfinished)
         tellProblem(notice.text(), retry = unsent)
         if (!aloud) return
@@ -297,7 +314,7 @@ class Assistant(
             notHeard()
             return
         }
-        val turn = ask { api.turn(speech, null, prefs.language.value.speech, canGuide, aloud) }
+        val turn = ask { api.turn(speech, null, prefs.language.value.speech, canGuide, aloud, _state.value.mode.wire) }
         if (turn.heard.isNotBlank()) {
             // It may have been the answer to a question whose buttons are still showing.
             waiting = null
@@ -337,7 +354,7 @@ class Assistant(
                     // Listen once for a spoken yes or no. The buttons stay until there is an answer.
                     val speech = if (spoken && recorder.allowed) listen() else null
                     if (speech == null) return
-                    val answer = ask { api.turn(speech, null, turn.language, canGuide, aloud) }
+                    val answer = ask { api.turn(speech, null, turn.language, canGuide, aloud, _state.value.mode.wire) }
                     if (answer.heard.isBlank()) return // only noise, so the question still stands
                     turn = answer
                     // The server has now either accepted, cancelled or replaced the question.
@@ -359,7 +376,7 @@ class Assistant(
                     if (!(turn.asks || turn.reply.trimEnd().endsWith("?")) || !spoken || !recorder.allowed) return
                     // KaryaAI asked something, so listen for the answer without another tap.
                     val speech = listen() ?: return
-                    turn = ask { api.turn(speech, null, turn.language, canGuide, aloud) }
+                    turn = ask { api.turn(speech, null, turn.language, canGuide, aloud, _state.value.mode.wire) }
                 }
             }
         }
@@ -393,6 +410,9 @@ class Assistant(
     private suspend fun run(action: Action): Outcome = when (action.tool) {
         "set_text_size" -> actions.setTextSize(action.text("level"))
         "set_alarm" -> actions.setAlarm(action.number("hour") ?: -1, action.number("minute") ?: -1, action.text("label"))
+        "set_timer" -> actions.setTimer(action.number("seconds") ?: -1)
+        "open_system_setting" -> actions.openSystemSetting(action.text("setting"), action.text("direction"))
+        "set_brightness" -> actions.setBrightness(action.number("percent") ?: -1)
         "open_app" -> actions.openApp(action.text("app_name"))
         "send_whatsapp_photo" -> {
             val service = KaryaService.running.value
@@ -436,17 +456,82 @@ class Assistant(
         return outcome
     }
 
+    fun askGuideByVoice() {
+        if (_state.value.guideQuestions && recorder.allowed) askGuide(null, voice = true)
+    }
+
+    private fun askGuide(text: String?, voice: Boolean) {
+        if (guidePaused || !_state.value.guideQuestions) return
+        val service = KaryaService.running.value ?: return
+        val screen = service.screen() ?: return
+        if (screen.isPrivate) return
+        guidePaused = true
+        guideQuestionJob = scope.launch {
+            try {
+                val wav = if (voice) listen() else null
+                if (voice && wav == null) return@launch
+                _state.update { it.copy(phase = Phase.Thinking, guideQuestions = false) }
+                val answer = api.guideQuestion(guideGoal, guideInstruction, screen.title, screen.items.joinToString("; ") { it.name }.take(4000), text, wav)
+                if (answer.heard.isNotBlank()) chat.said(answer.heard)
+                if (answer.reply.isNotBlank()) {
+                    chat.reply(answer.reply, prefs.language.value.speech)
+                    _state.update { it.copy(reply = answer.reply) }
+                    if (voice || prefs.speakAll.value) speaker.say(answer.reply, prefs.language.value.speech)
+                }
+            } catch (e: IOException) {
+                val message = words().getString(R.string.guide_question_failed)
+                chat.problem(message, prefs.language.value.speech, null)
+                _state.update { it.copy(reply = message) }
+            } finally {
+                guidePaused = false
+                if (job?.isActive == true) _state.update { it.copy(phase = Phase.Guiding, guideQuestions = true) }
+            }
+        }
+    }
+
     private suspend fun teach(goal: String, start: String): Outcome {
         val service = KaryaService.running.value ?: return Outcome.failed("screen access is off")
         openFor(start)?.let { return it }
         // The last instruction is out of date as soon as the user has followed it.
-        val think = { _state.update { it.copy(phase = Phase.Thinking, reply = "") } }
-        val guide = Guide(service, api, think) { step ->
+        val think = { _state.update { it.copy(phase = Phase.Thinking, reply = "", guideQuestions = false) } }
+        guideGoal = goal
+        val guide = Guide(service, api, think, paused = { guidePaused }, warn = { risk ->
+            val message = words().getString(when (risk) {
+                "delete" -> R.string.guide_warning_delete
+                "install" -> R.string.guide_warning_install
+                else -> R.string.guide_warning_security
+            })
+            val proceed = words().getString(R.string.guide_warning_continue)
+            val explain = words().getString(R.string.guide_warning_explain)
+            val stop = words().getString(R.string.guide_warning_stop)
+            var approved = false
+            var warningText = message
+            while (true) {
+                val answer = askUser(ActStep(status = "ask", say = warningText, options = listOf(proceed, explain, stop), language = prefs.language.value.speech)) ?: break
+                if (answer.words == proceed) { approved = true; break }
+                if (answer.words != explain) break
+                val screen = service.screen()
+                if (screen == null || screen.isPrivate) break
+                val response = api.guideQuestion(goal, message, screen.title, screen.items.joinToString("; ") { it.name }.take(4000),
+                    "Explain this warning and the possible consequences simply. Do not claim the file is safe.", null)
+                if (response.reply.isNotBlank()) {
+                    warningText = response.reply + "\n\n" + message
+                }
+            }
+            approved
+        }) { step ->
+            guideInstruction = step.say
             chat.step(step.say)
-            _state.update { it.copy(phase = Phase.Guiding, reply = step.say) }
+            _state.update { it.copy(phase = Phase.Guiding, reply = step.say, guideQuestions = true) }
             if (aloud) speaker.play(step.speech, step.say, step.language)
         }
-        return inChat(teaching = true) { guide.run(goal, start) }
+        return try {
+            inChat(teaching = true) { guide.run(goal, start) }
+        } finally {
+            guideQuestionJob?.cancel()
+            guidePaused = false
+            _state.update { it.copy(guideQuestions = false) }
+        }
     }
 
     /** Do the task on the screen, one step at a time. */

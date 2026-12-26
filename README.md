@@ -144,7 +144,9 @@ The first time takes several minutes, because it also downloads the model for ph
 
 ### 6. Talk or type
 
-1. Tap the mic and speak normally. It stops listening when you pause, and answers aloud. Or type in the box and tap send:
+1. Choose **Do it for me** to let KaryaAI carry out a task, or **Show me how** for a guided lesson. The choice also appears in the floating panel.
+2. During a lesson, use the keyboard or mic in the floating panel to ask what the current step means or what might happen. KaryaAI pauses and answers, then returns to the lesson. It warns about some recognisable risky steps; it cannot scan files or determine whether they are safe.
+3. Tap the mic and speak normally. It stops listening when you pause, and answers aloud. Or type in the box and tap send:
    then it answers in text. Tap the speaker under a reply to hear it.
 2. Try one of these:
 
@@ -209,11 +211,12 @@ cd android
 
 ## Limits
 
-- Speech is processed on Sarvam's servers, not on the phone. So is the screen: the title and names of buttons while
+- Speech is processed on Sarvam's servers, not on the phone. When you speak, names of up to 41 launchable apps are also sent to Sarvam to help recognise them. The screen is also processed there: the title and names of buttons while
   teaching, and **all the words on the screen while it does a task**. Text already typed in boxes is left out,
   and numbers that look like card numbers or codes are hidden.
 - Each photo has to be looked at once before it can be found, about 11 a second on our phone. KaryaAI starts on this by itself once
   Photos is allowed, for the newest 5,000, beginning with those from the camera. If you search before it is done, you get what it has seen so far, and more appears as it goes on.
+- Do-mode diagnostic logs are stored locally in `server/logs/` and can contain screen text, messages and model responses. The folder is ignored by Git; delete it when the records are no longer needed.
 - It can't do things that need a sideways swipe, a long press or dragging, or things that are only a picture.
 - Google Play does not allow autonomous agents to use the accessibility API, so the app is installed directly.
 - Android 14 and later can hide sensitive switches, such as Wi-Fi and Airplane mode, from apps like ours. KaryaAI can

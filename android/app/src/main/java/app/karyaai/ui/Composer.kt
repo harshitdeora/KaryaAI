@@ -47,6 +47,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.karyaai.Assistant
 import app.karyaai.Phase
 import app.karyaai.R
@@ -61,6 +62,7 @@ private const val MAX_TYPED = 1000
  */
 @Composable
 fun Composer(assistant: Assistant, phase: Phase, level: Float, go: (Route) -> Unit) {
+    val state by assistant.state.collectAsStateWithLifecycle()
     var text by rememberSaveable { mutableStateOf("") }
     val focus = LocalFocusManager.current
     val input = LocalInputModeManager.current
@@ -69,7 +71,7 @@ fun Composer(assistant: Assistant, phase: Phase, level: Float, go: (Route) -> Un
         if (yes) assistant.tapMic() else go(Route.Setup)
     }
     fun send() {
-        if (text.isBlank() || phase.working) return
+        if (text.isBlank() || (phase.working && !state.guideQuestions)) return
         assistant.submit(text)
         text = ""
         // Put the keyboard away. With a real keyboard, stay in the box, or the focus would jump to some button.
@@ -86,10 +88,15 @@ fun Composer(assistant: Assistant, phase: Phase, level: Float, go: (Route) -> Un
         Row(Modifier.padding(6.dp), verticalAlignment = Alignment.Bottom) {
             Tools(go)
             TypingBox(
-                text, { text = it }, ::send, R.string.ask_hint,
+                text, { text = it }, ::send, if (state.guideQuestions) R.string.guide_ask_hint else R.string.ask_hint,
                 Modifier.weight(1f).padding(start = 2.dp, end = 8.dp).onFocusChanged { if (it.isFocused) assistant.preferTyping() },
             )
             when {
+                state.guideQuestions && text.isNotBlank() -> RoundTap(R.drawable.ic_send, R.string.send, ::send)
+                state.guideQuestions -> {
+                    IconTap(R.drawable.ic_mic, R.string.guide_ask_voice, assistant::askGuideByVoice)
+                    RoundTap(R.drawable.ic_stop, R.string.stop, assistant::stop, color = palette.ink.copy(alpha = 0.72f))
+                }
                 phase.working -> RoundTap(R.drawable.ic_stop, R.string.stop, assistant::tapMic, color = palette.ink.copy(alpha = 0.72f))
                 text.isNotBlank() -> RoundTap(R.drawable.ic_send, R.string.send, ::send)
                 else -> RoundTap(R.drawable.ic_mic, R.string.mic_idle, { if (assistant.canHear) assistant.tapMic() else askForMic.launch(Manifest.permission.RECORD_AUDIO) })

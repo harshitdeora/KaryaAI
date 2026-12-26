@@ -1,5 +1,7 @@
 package app.karyaai.net
 
+import android.content.Context
+import android.content.Intent
 import app.karyaai.Prefs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -55,7 +57,14 @@ data class Outcome(val status: String, val reason: String = "", val detail: Stri
 }
 
 @Serializable
-data class ScreenElement(val id: Int, val label: String, val kind: String, val on: Boolean? = null)
+data class ScreenBounds(val left: Int, val top: Int, val right: Int, val bottom: Int)
+
+@Serializable
+data class ScreenElement(
+    val id: Int, val label: String, val kind: String, val on: Boolean? = null,
+    val viewIdResourceName: String = "", val className: String = "", val isClickable: Boolean = false,
+    val bounds: ScreenBounds? = null,
+)
 
 @Serializable
 data class GuideStep(
@@ -77,6 +86,9 @@ data class ActStep(
     val language: String,
     val speech: String? = null,
 )
+
+@Serializable
+data class GuideAnswer(val heard: String = "", val reply: String = "")
 
 @Serializable
 data class Heard(val heard: String, val answer: String = "other")
@@ -104,6 +116,11 @@ private data class GuideBody(
 )
 
 @Serializable
+data class TaskStep(
+    val step: Int, val screenSig: String, val action: String, val nodeId: Int?, val outcome: String, val afterSig: String = "",
+)
+
+@Serializable
 private data class ActBody(
     val session: String,
     val goal: String,
@@ -112,6 +129,8 @@ private data class ActBody(
     val lines: List<ScreenElement>,
     val taken: List<String>,
     val seen: List<String>,
+    val history: List<TaskStep>,
+    val screenSig: String,
     val canScrollDown: Boolean,
     val canScrollUp: Boolean,
 )
@@ -130,7 +149,7 @@ class ApiException(val kind: Kind, message: String) : IOException(message) {
 }
 
 @OptIn(ExperimentalSerializationApi::class)
-class KaryaApi(private val prefs: Prefs) {
+class KaryaApi(private val prefs: Prefs, private val context: Context) {
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
@@ -143,16 +162,39 @@ class KaryaApi(private val prefs: Prefs) {
         .build()
 
     /** [voice] is false if the reply will only be read, so that no speech is made for nothing. */
-    suspend fun turn(wav: ByteArray?, text: String?, language: String, canGuide: Boolean, voice: Boolean): Turn {
+    suspend fun turn(wav: ByteArray?, text: String?, language: String, canGuide: Boolean, voice: Boolean, mode: String = "auto"): Turn {
         val body = MultipartBody.Builder().setType(MultipartBody.FORM)
             .addFormDataPart("session", prefs.session)
             .addFormDataPart("language", language)
             .addFormDataPart("now", SimpleDateFormat("EEE d MMM yyyy HH:mm", Locale.ENGLISH).format(Date()))
             .addFormDataPart("can_guide", canGuide.toString())
+            .addFormDataPart("requested_mode", mode)
             .addFormDataPart("voice", voice.toString())
         if (text != null) body.addFormDataPart("text", text)
-        if (wav != null) body.addFormDataPart("audio", "speech.wav", wav.toRequestBody("audio/wav".toMediaType()))
+        if (wav != null) {
+            body.addFormDataPart("audio", "speech.wav", wav.toRequestBody("audio/wav".toMediaType()))
+            // Sync a bounded list of launchable app names for speech recognition, not their contents.
+            val labels = withContext(Dispatchers.IO) {
+                val pm = context.packageManager
+                val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                pm.queryIntentActivities(intent, 0).map { it.loadLabel(pm).toString().trim().take(64) }
+                    .filter { it.isNotBlank() }.distinct().take(41)
+            }
+            labels.forEach { body.addFormDataPart("app_label", it) }
+        }
         return decode(post("/v1/turn", body.build()))
+    }
+
+    suspend fun guideQuestion(goal: String, instruction: String, title: String, labels: String, text: String?, wav: ByteArray?): GuideAnswer {
+        val body = MultipartBody.Builder().setType(MultipartBody.FORM)
+            .addFormDataPart("session", prefs.session)
+            .addFormDataPart("goal", goal.take(300))
+            .addFormDataPart("instruction", instruction.take(500))
+            .addFormDataPart("title", title.take(200))
+            .addFormDataPart("labels", labels.take(4000))
+        if (text != null) body.addFormDataPart("text", text.take(1000))
+        if (wav != null) body.addFormDataPart("audio", "speech.wav", wav.toRequestBody("audio/wav".toMediaType()))
+        return decode(post("/v1/guide/question", body.build()))
     }
 
     suspend fun confirm(actionId: String, yes: Boolean): Turn =
@@ -171,8 +213,9 @@ class KaryaApi(private val prefs: Prefs) {
     ): GuideStep = decode(post("/v1/guide", encode(GuideBody(prefs.session, goal, app, screen, title, elements, taken, canScroll, canScrollUp))))
 
     suspend fun act(
-        goal: String, screen: String, title: String, lines: List<ScreenElement>, taken: List<String>, seen: List<String>, down: Boolean, up: Boolean,
-    ): ActStep = decode(post("/v1/act", encode(ActBody(prefs.session, goal, screen, title, lines, taken, seen, down, up))))
+        goal: String, screen: String, title: String, lines: List<ScreenElement>, taken: List<String>, seen: List<String>,
+        history: List<TaskStep>, screenSig: String, down: Boolean, up: Boolean,
+    ): ActStep = decode(post("/v1/act", encode(ActBody(prefs.session, goal, screen, title, lines, taken, seen, history, screenSig, down, up))))
 
     /** What the user said or typed when a task asked them something. */
     suspend fun heard(question: String, wav: ByteArray? = null, text: String = ""): Heard {
