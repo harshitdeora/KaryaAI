@@ -110,6 +110,7 @@ private fun Verdict(result: CheckResult, onCall: () -> Unit) {
         Modifier.fillMaxWidth().clip(Round).background(if (danger) palette.dangerPaper else palette.surface).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        Buddy(Mood.Worried, Modifier.size(64.dp))
         Text(
             stringResource(if (danger) R.string.danger else R.string.unconfirmed),
             Modifier.semantics { liveRegion = LiveRegionMode.Assertive },

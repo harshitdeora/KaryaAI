@@ -40,16 +40,14 @@ import app.karyaai.Assistant
 import app.karyaai.Phase
 import app.karyaai.R
 
-/** The mic that stays over other apps. Tap to talk, drag to move it out of the way. */
+/** KaryaAI over other apps. Tap to talk, drag to move it out of the way. The small mic says that it listens. */
 @Composable
 fun FloatingMic(onTap: () -> Unit, onDrag: (Float, Float) -> Unit) {
     val p = palette
     val name = stringResource(R.string.mic_idle)
     Box(
         Modifier
-            .size(60.dp)
-            .background(p.blue, CircleShape)
-            .border(2.dp, p.onBlue, CircleShape)
+            .size(68.dp)
             .semantics {
                 contentDescription = name
                 onClick { onTap(); true }
@@ -58,7 +56,13 @@ fun FloatingMic(onTap: () -> Unit, onDrag: (Float, Float) -> Unit) {
             .pointerInput(Unit) { detectDragGestures { change, drag -> change.consume(); onDrag(drag.x, drag.y) } },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(painterResource(R.drawable.ic_mic), null, Modifier.size(28.dp), tint = p.onBlue)
+        Buddy(Mood.Calm, Modifier.size(62.dp), outlined = true)
+        Box(
+            Modifier.align(Alignment.BottomEnd).size(26.dp).background(p.onBlue, CircleShape).border(2.dp, p.blue, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(painterResource(R.drawable.ic_mic), null, Modifier.size(16.dp), tint = p.blue)
+        }
     }
 }
 
@@ -83,7 +87,7 @@ fun FloatingPanel(assistant: Assistant, typing: Boolean, onType: (Boolean) -> Un
                 }
             } else {
                 Row(Modifier.padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    VoiceLine(state.phase, level, Modifier.size(44.dp, 32.dp))
+                    Buddy(state.mood(), Modifier.size(48.dp), level)
                     Text(stringResource(state.phase.label()), Modifier.weight(1f).padding(horizontal = 12.dp), color = p.soft, style = Type.body)
                     if (!state.phase.working || state.guideQuestions) {
                         IconTap(R.drawable.ic_keyboard, R.string.type_instead, { onType(true) })

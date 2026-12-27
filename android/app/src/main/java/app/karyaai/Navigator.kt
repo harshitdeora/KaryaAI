@@ -12,6 +12,7 @@ sealed interface Route {
     data object Practice : Route
     data object Photos : Route
     data object Page : Route
+    data object Care : Route
     data class Check(val shared: String = "") : Route
 }
 

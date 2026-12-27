@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import app.karyaai.care.FocusService
+import app.karyaai.care.Plan
 import app.karyaai.net.ActStep
 import app.karyaai.net.Action
 import app.karyaai.net.ApiException
@@ -43,6 +45,7 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.io.IOException
@@ -210,7 +213,7 @@ class Assistant(
         _state.update { it.copy(phase = Phase.Speaking) }
         job = scope.launch {
             try {
-                speaker.say(reply.text, reply.language)
+                if (reply.kept) speaker.phoneVoice(reply.text, reply.language) else speaker.say(reply.text, reply.language)
             } finally {
                 if (_reading.value == reply.id) {
                     _reading.value = null
@@ -492,10 +495,94 @@ class Assistant(
             app.navigator.open(app, Route.Page)
             Outcome.shown("the screen where the user takes a picture of a page, or pastes text, to have it read aloud, explained, or be asked questions about it")
         }
+        "care_reminder" -> remind(action.text("kind"), action.text("turn") == "on", action.number("every_minutes") ?: 0, action.text("bedtime"))
+        "limit_app" -> limit(action.text("app_name"), action.number("minutes_a_day") ?: -1)
+        "start_focus" -> focus(action.number("minutes") ?: -1)
+        "my_day" -> myDay(action.text("what"))
         "open_site" -> if (actions.openSite(action.text("url"))) Outcome("opened_site", detail = "the official website of ${action.text("name")}") else Outcome.failed("no browser opened the website")
         "guide" -> teach(action.text("goal"), action.text("app"))
         "use_phone" -> operate(action.text("goal"), action.text("app"))
         else -> Outcome.failed("this version of the app cannot do that")
+    }
+
+    // -- looking after the user ---------------------------------------------
+
+    private fun remind(kind: String, on: Boolean, every: Int, bedtime: String): Outcome {
+        app.care.change { p: Plan ->
+            when (kind) {
+                "water" -> p.copy(water = on, waterEvery = if (every > 0) every.coerceAtLeast(15) else p.waterEvery)
+                "break" -> p.copy(breaks = on, breakAfter = if (every > 0) every.coerceAtLeast(10) else p.breakAfter)
+                else -> p.copy(sleep = on, bedtime = minuteOfDay(bedtime) ?: p.bedtime)
+            }
+        }
+        if (!on) return Outcome.done("turned the $kind reminders off")
+        val now = app.care.plan.value
+        val what = when (kind) {
+            "water" -> "a reminder to drink water every ${now.waterEvery} minutes, from 8 in the morning to 10 at night"
+            "break" -> "a reminder to rest after ${now.breakAfter} minutes on the phone without a break"
+            else -> "a reminder to put the phone away if it is used after ${"%02d:%02d".format(now.bedtime / 60, now.bedtime % 60)}"
+        }
+        return careProblem(watching = kind != "water") ?: Outcome.done("turned on $what")
+    }
+
+    private fun limit(name: String, minutes: Int): Outcome {
+        if (minutes < 0) return Outcome.failed("the number of minutes is missing")
+        val found = actions.appNamed(name) ?: return Outcome.failed("there is no app called $name on this phone")
+        app.care.setLimit(found, minutes)
+        if (minutes == 0) return Outcome.done("took the time limit off ${found.label}")
+        return careProblem(watching = true)
+            ?: Outcome.done("set $minutes minutes a day for ${found.label}. You will tell them when the time is up, but you do not block the app")
+    }
+
+    private suspend fun focus(minutes: Int): Outcome {
+        if (minutes == 0) {
+            if (app.care.focusUntil.value == 0L) return Outcome.done("no focus session was running")
+            FocusService.stop(app)
+            return Outcome.done("ended the focus session; say only that it has ended")
+        }
+        if (minutes < 0) return Outcome.failed("the number of minutes is missing")
+        careProblem(watching = false)?.let { return it }
+        // Without this it is only a countdown. That is still worth starting.
+        val watching = app.care.usage.allowed
+        if (!watching) app.navigator.open(app, Route.Care)
+        if (!FocusService.start(app, minutes)) {
+            app.navigator.open(app, Route.Care) // Android starts it only while a screen of ours is open
+            delay(1200)
+            if (!FocusService.start(app, minutes)) return Outcome.failed("the phone did not let the focus session start")
+        }
+        return Outcome.done(
+            if (watching) "started $minutes minutes of focus. If they open a distracting app, you will call them back"
+            else "started a countdown of $minutes minutes. To be called back from distracting apps, they must turn on usage access, on the page now open",
+        )
+    }
+
+    /** What is still missing for a reminder to come. The plan itself is already saved. */
+    private fun careProblem(watching: Boolean): Outcome? {
+        val missing = listOfNotNull("notifications".takeIf { !app.care.canNotify }, "usage access".takeIf { watching && !app.care.usage.allowed })
+        if (missing.isEmpty()) return null
+        app.navigator.open(app, Route.Care)
+        return Outcome.failed("the user must first turn on ${missing.joinToString(" and ")}, with the buttons on the page now open. What they asked for is saved, and starts by itself after that")
+    }
+
+    private suspend fun myDay(what: String): Outcome {
+        app.care.refresh()
+        when (what) {
+            "drank_water" -> {
+                app.care.drank()
+                return Outcome.done("counted one glass of water; that makes ${app.care.day.value.glasses} today")
+            }
+            "water" -> return Outcome.done("${app.care.day.value.glasses} glasses of water counted today")
+        }
+        val text = withContext(Dispatchers.Default) { app.care.todayInWords(words()) }
+        if (text == null) {
+            app.navigator.open(app, Route.Care)
+            return Outcome.failed("the user must first turn on usage access, with the button on the page now open")
+        }
+        // Which apps someone uses is nobody else's business: our own words, the phone's own voice, and nothing to the server.
+        chat.reply(text, talking.speech, kept = true)
+        _state.update { it.copy(reply = text, phase = if (aloud) Phase.Speaking else it.phase) }
+        if (aloud) speaker.phoneVoice(text, talking.speech)
+        return Outcome("told", detail = "I told them how long they used the phone today. The phone keeps the numbers to itself.")
     }
 
     /** Open the page, and press the switch too if we may already touch the screen. Not worth asking for that access. */
@@ -806,6 +893,12 @@ private const val PAGES_READ = 8
 private const val PAGES_EXPLAINED = 3
 
 private val YES_NO = mapOf("yes" to true, "no" to false)
+
+/** "22:30" as minutes after midnight, or null. */
+internal fun minuteOfDay(time: String): Int? {
+    val (hour, minute) = Regex("(\\d{1,2}):(\\d{2})").matchEntire(time.trim())?.destructured ?: return null
+    return (hour.toInt() * 60 + minute.toInt()).takeIf { hour.toInt() < 24 && minute.toInt() < 60 }
+}
 
 /** This context, with text in the chosen language. */
 fun Context.localized(language: AppLanguage): Context {

@@ -14,7 +14,7 @@ from karya.official import SITES
 from karya.phrases import PHRASES
 from karya.safety import SIGNALS
 from karya.sarvam import SarvamError
-from karya.tools import HERE
+from karya.tools import HERE, TOOLS
 from karya.voices import one_script, typed_language
 from tests.fakes import KeywordSarvam, ScriptedSarvam, noul, prism, text_msg, tool_call
 
@@ -341,3 +341,29 @@ def test_a_word_in_two_scripts_is_repaired(wrote, meant):
 def test_a_task_can_start_on_the_open_screen(mode, tool):
     _, r = handle(tool_call("use_phone", {"goal": "Pin the note School notes", "app": "this screen"}), mode=mode)
     assert (r.action.tool, r.action.args["app"]) == (tool, HERE)
+
+
+# -- looking after the user ----------------------------------------------------
+
+
+@pytest.mark.parametrize("name, args", [
+    ("care_reminder", {"kind": "water", "turn": "on", "every_minutes": 60}),
+    ("limit_app", {"app_name": "Instagram", "minutes_a_day": 30}),
+    ("start_focus", {"minutes": 25}),
+    ("my_day", {"what": "phone_time"}),
+])
+def test_care_goes_straight_to_the_phone(name, args):
+    # Even with "Show me how" chosen: these only change KaryaAI's own reminders, so there is no lesson and nothing for Prism.
+    s = ScriptedSarvam([tool_call(name, args)])
+    r = Agent(s).handle("x", "hi-IN", requested_mode="teach")
+    assert (r.action.tool, r.action.args, r.mode) == (name, args, "do") and not s.decide_calls
+
+
+@pytest.mark.parametrize("name, args", [
+    ("care_reminder", {"kind": "food", "turn": "on", "every_minutes": 60}),
+    ("limit_app", {"app_name": "Instagram", "minutes_a_day": 5000}),
+    ("start_focus", {"minutes": -5}),
+])
+def test_care_refuses_details_that_make_no_sense(name, args):
+    with pytest.raises(ValueError):
+        TOOLS[name].validate(args)

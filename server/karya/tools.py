@@ -27,7 +27,7 @@ class Tool:
     optional: frozenset[str] = frozenset()
     # Sends, shares or deletes something: needs a clear yes before doing it.
     needs_yes: bool = False
-    # Only opens one of our own screens, so there is nothing for Prism to judge.
+    # Only opens one of our own screens, or changes KaryaAI's own reminders, so there is nothing for Prism to judge.
     own_screen: bool = False
     # The server answers it by itself, and the phone has nothing to do.
     on_server: bool = False
@@ -222,6 +222,59 @@ TOOLS: dict[str, Tool] = {
                 "search_words": _text("Two to five English words to look it up in an encyclopedia: the subject of the claim, e.g. Great Wall of China visibility from space."),
             },
             on_server=True,
+        ),
+        Tool(
+            name="care_reminder",
+            description=(
+                "Turn KaryaAI's own repeating reminders on or off: to drink water, to take a break from the screen, or to put the phone away at bedtime. "
+                "Use when they ask to be reminded of one of these again and again, want to be told when they have been on the phone too long, or say the reminders are too many or should stop. "
+                "Anything else to be reminded of, such as medicine or a call, is set_alarm."
+            ),
+            properties={
+                "kind": _text("Which one.", enum=["water", "break", "sleep"]),
+                "turn": _text("What they want it to be.", enum=["on", "off"]),
+                "every_minutes": {
+                    "type": "integer", "minimum": 0, "maximum": 480,
+                    "description": "water: how often. break: after how long on the phone. An hour is 60. 0 if they did not say, and for sleep.",
+                },
+                "bedtime": _text("For sleep only: when, as HH:MM on the 24-hour clock, e.g. 22:30. 'any' if they did not say."),
+            },
+            optional=frozenset({"bedtime"}),
+            own_screen=True,
+        ),
+        Tool(
+            name="limit_app",
+            description=(
+                "Set how long the user wants to spend in one app each day, when they name that app, e.g. 'Instagram only 30 minutes a day' or 'stop me from watching so much YouTube'. "
+                "KaryaAI then tells them when the time is up. If they gave no length of time, ask how many minutes instead of calling this."
+            ),
+            properties={
+                "app_name": _text("The app's usual English name, e.g. Instagram, YouTube."),
+                "minutes_a_day": {"type": "integer", "minimum": 0, "maximum": 720, "description": "Minutes a day. 0 to take the limit away."},
+            },
+            own_screen=True,
+        ),
+        Tool(
+            name="start_focus",
+            description=(
+                "Start a focus session, for studying or working without distraction: KaryaAI counts down and calls the user back if they open a distracting app. "
+                "Use when they want to study, work or concentrate for some time, or not be distracted. A plain countdown, e.g. for cooking, is set_timer. To be asked questions about a lesson is read_page."
+            ),
+            properties={
+                "minutes": {"type": "integer", "minimum": 0, "maximum": 240, "description": "How long. 25 if they did not say. 0 to end the session that is running."},
+            },
+            own_screen=True,
+        ),
+        Tool(
+            name="my_day",
+            description=(
+                "The user's own day with the phone. Use when they ask how long they have used the phone or an app today or how much water they have had, "
+                "or when they say that they just drank water."
+            ),
+            properties={
+                "what": _text("'phone_time' for time on the phone, 'water' for how many glasses so far, 'drank_water' to count one more glass.", enum=["phone_time", "water", "drank_water"]),
+            },
+            own_screen=True,
         ),
         Tool(
             name="show_me_how",

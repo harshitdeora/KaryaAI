@@ -1,6 +1,7 @@
 package app.karyaai
 
 import android.app.Application
+import app.karyaai.care.Care
 import app.karyaai.net.KaryaApi
 import app.karyaai.phone.PageReader
 import app.karyaai.phone.PhotoFinder
@@ -21,4 +22,5 @@ class KaryaApp : Application() {
     val recorder by lazy { Recorder(this) }
     val assistant by lazy { Assistant(this, prefs, api, recorder, speaker) }
     val page by lazy { PageReader(this) }
+    val care by lazy { Care(this) }
 }

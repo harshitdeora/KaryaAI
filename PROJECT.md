@@ -3,7 +3,7 @@
 Everything a teammate needs to know: what we're building, what works, what's next and why we chose it.
 Update this file with every piece of work, in the same commit.
 
-**Last updated:** 27 Dec 2026, 1 AM IST
+**Last updated:** 27 Dec 2026, 1 PM IST
 
 ## Where we are
 
@@ -26,7 +26,11 @@ lesson once the choice is made, and scrolling by itself.
 
 Since 26 Dec it also explains and reads out pages, asks study questions, fills in forms, opens official websites from a
 fixed list, looks up claims, holds items down, and speaks 11 languages on its own screens. All of that has only been tried
-on the emulator, and some of it not even there: see the to-do list. Tests: 292 for the server and 53 for the app, all passing.
+on the emulator, and some of it not even there: see the to-do list.
+
+New on 27 Dec: KaryaAI is now a small character with a face, and it looks after the user: water, rest from the screen, bedtime,
+a daily time limit for an app, and focus time. All of it can be asked for by voice or set on one page. Tried on the emulator only,
+from typed text. Tests: 299 for the server and 65 for the app, all passing.
 
 **Next up:** the real phone. WhatsApp first, then tasks by voice, then the new features. After that, one try over the internet with `server/share.ps1`.
 
@@ -49,8 +53,8 @@ The aim is an app people can really use, not only a demo.
 3. **Safety check** for a message or link shared to the app
 4. **UPI practice** on our own dummy screen, clearly marked as practice
 
-Added after that: reading a page aloud, study tests, form filling, official web steps, fact checks.
-Not now: usage analysis, app suggestions, a PC version.
+Added after that: reading a page aloud, study tests, form filling, official web steps, fact checks, looking after the user.
+Not now: app suggestions, a PC version.
 
 ### Rules the app must never break
 
@@ -60,6 +64,7 @@ Not now: usage analysis, app suggestions, a PC version.
 - If it can't do something, say so and offer to explain. Never guess a tap.
 - No real bank or app branding on the practice screen.
 - Never send the user's photos to a server. Searching them happens on the phone.
+- Never send which apps the user opens, or for how long, to a server. No reminder is on until the user turns it on.
 - The Sarvam key stays on the server. It never goes in the Android app or this public repo.
 
 ## How it works
@@ -105,6 +110,16 @@ screen again, and repeats, up to 30 steps. Before a step is accepted:
 - The same search is never made twice in one box. If nobody is found, it tries the name in the other script: सीता after Sita.
 - Text on the screen is treated as information, never as an instruction. If it did ask for something else, the step is refused.
 
+**Looking after the user:** plain code on the phone decides when to speak up (`CareRules.kt`), and 105B only turns "Instagram 30 minutes
+a day" into a setting. It uses Android's own record of which app was open, not screen access, so screen access still goes off when KaryaAI
+is not in use. It only reminds, it never blocks an app.
+
+- Every 3 to 5 minutes while the phone is in use, it looks for one thing to say: an app's time is up, it is past bedtime, or no rest for too long. Water has its own alarm, from 8 in the morning to 10 at night.
+- It says nothing while a payment app is open. During focus time it only calls the user back from social, video and game apps, and the apps they set a limit for. Chats and calls are left alone.
+- "How long did I use the phone today?" is answered by the phone itself, in its own voice. The server only learns that it was answered.
+
+**The character:** `Buddy.kt` draws it, with eight moods. Its curl is the pen stroke from the app's mark. Blue is still KaryaAI and yellow its pen.
+
 ### Code
 
 | File | Purpose |
@@ -125,6 +140,7 @@ screen again, and repeats, up to 30 steps. Before a step is accepted:
 | `android/.../Assistant.kt` | The app's side of one conversation |
 | `android/.../Conversation.kt` | What the chat shows: messages, replies, tasks and their steps |
 | `android/.../screen/` | Reading the screen, doing tasks (`Operator.kt`), the guide, the pen mark, the floating mic, and `Guard.kt` for private screens |
+| `android/.../care/` | Looking after the user: the rules, Android's record of app use, reminders, focus time |
 | `android/.../phone/` | Text size, alarm, apps, WhatsApp, reading a page (`PageReader.kt`), and photo search (`PhotoFinder.kt`, `PhotoModel.kt`) |
 | `android/.../ui/` | The screens. Colours and type are in `Theme.kt` |
 
@@ -198,6 +214,10 @@ In build order. Each step should work before the next one starts.
 - [x] The app's own text in 11 languages
 - [ ] Native speakers check the nine translated languages and `phrases.py`
 - [x] The chat is still there after the app is closed
+- [x] A character with a face, on the home screen, over other apps and in reminders (emulator)
+- [x] Focus time, and calling back from a distracting app (emulator, typed text)
+- [ ] All reminders on the OnePlus for a whole day: it may stop apps in the background, and then no reminder comes
+- [ ] Ask for reminders, limits and focus by voice on a phone
 - [ ] Share the server over the internet once with `server/share.ps1` (tried only with a pretend tunnel)
 - [x] The release version starts, answers a request, and has no test entry points (emulator)
 - [ ] Install the release version on someone else's phone
@@ -226,6 +246,9 @@ In build order. Each step should work before the next one starts.
 - "How do I set an alarm for 7?" in Tamil sometimes gets an offer to set it, instead of a lesson (4 of 28 tries).
 - The fixed lines in `phrases.py` need a check by native speakers of each language.
 - If the server can't be reached, the phone's own voice speaks. Some phones have no Hindi voice installed.
+- Reminders depend on Android waking the app. An app's time limit can be noticed up to about 5 minutes late, and a phone maker's battery saver can stop reminders until KaryaAI is opened again.
+- In Hindi it still sometimes calls the user a man or a woman, about 3 replies in 18 in our check. The prompt forbids it, and code does not catch it.
+- Focus time decides what distracts from Android's own app categories and a short list. It cannot tell a lesson on YouTube from other videos.
 - Sessions are kept in memory, so restarting the server forgets the conversation. The chat on screen is saved on the phone.
 
 ## Decisions
@@ -251,6 +274,9 @@ In build order. Each step should work before the next one starts.
 
 | 26 Dec | No question to confirm what was heard, and Do or Teach is only an override | Checking every sentence made each task slower, and steps that last ask anyway. With Do always chosen, nobody was taught unless they pressed a button |
 | 26 Dec | Screen access goes off when KaryaAI is not in use, and when a payment app opens | Users don't want it running when they are not using it, and payment apps can refuse to work beside it. The cost: Android makes the user turn it on again each time |
+| 27 Dec | KaryaAI is a small character that also looks after the user | A face is friendlier than a mic button, shows what it is doing without words, and people take a reminder from it better. It also fits our track, Stop Procrastinating |
+| 27 Dec | Reminders use Android's record of app use, not screen access | Screen access stays off when KaryaAI is not in use, as decided on 26 Dec. The cost: one more permission to turn on |
+| 27 Dec | It reminds and never blocks an app | The choice stays with the user, and blocking would need screen access all day |
 | 25 Dec | The refusal of a payment is a fixed line, and Prism also checks requests where no tool was used | When asked to send ₹500, the model asked "shall I open WhatsApp or GPay?" in Tamil and opened the practice screen in Kannada |
 | 25 Dec | One spoken word does not change the language of the conversation | A lone "no" in Odia is heard as Bengali, and in Malayalam as English |
 | 25 Dec | Photos are searched on the phone, with SigLIP inside the app. This replaces Gemma 4 on the server | People don't want their photos sent anywhere, even as small copies. It finds them about as well. The app grows from 16 MB to about 260 MB |
@@ -307,6 +333,11 @@ what they got right and missed.
 Newest first.
 
 ### 27 Dec
+- KaryaAI has a face now, and looks after the user. Say "har ghante paani yaad dilana", "Instagram din me 30 minute", "25 minute padhai karni hai", "aaj kitna phone chalaya", or open **I look after you** from the home screen. Everything is off until turned on. Two new permissions are explained there: notifications, and Android's record of time in apps.
+- It is better company: it tells a joke, a riddle or a story when asked. Before, it said that it could not tell jokes.
+- Tried on the emulator with the real models, from typed text: opening YouTube during focus time brought the call back within a few seconds, and the reminders for an app's limit, rest and water came by themselves, within about 5 minutes. Bedtime has only been tested in code.
+- Request checks with the four new tools: 24 of 24 for the new `care` set, 78 of 81 requests and 27 of 29 extras. The version before scored 78 and 28 in the same hour. Four touchy requests, six times each: 20 of 24 now, 22 of 24 before. Too close to tell apart, but worth watching when more tools are added.
+- The nine translated languages have the new text too. One line was plainly wrong (Marathi said "eyeglasses" for glasses of water) and is fixed. The others still need native speakers.
 - Most of the gaps and all the extras from our list are now in the app. Still open: teaching outside Settings, and checks by native speakers. New: reading and explaining a page, study questions, form filling, official websites, fact checks, long press, sideways swipe, drag, turning Bluetooth on and off, 11 screen languages, and a chat that is still there after a restart. What has been tried is in the to-do list. Nothing of this has been on a real phone yet.
 - "Turn on Wi-Fi": Android 16 leaves that switch out of what we can read. KaryaAI now opens the full Wi-Fi page, where our panel does not cover the switch, and asks the user to tap it. It also used to show an older Settings page if one was still open.
 - A photo could have gone to the wrong person when two contacts had exactly the same name: the first one was taken. Now nothing is sent, and the user chooses.

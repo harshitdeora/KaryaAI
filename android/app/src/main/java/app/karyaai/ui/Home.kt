@@ -82,6 +82,7 @@ fun Home(assistant: Assistant, prefs: Prefs, go: (Route) -> Unit) {
     val entries by assistant.chat.entries.collectAsStateWithLifecycle()
     Column(Modifier.fillMaxSize().background(palette.paper)) {
         Row(Modifier.statusBarsPadding().padding(start = 20.dp, end = 6.dp).heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (entries.isNotEmpty() || state.phase.working) Buddy(state.mood(), Modifier.padding(end = 10.dp).size(40.dp), level)
             Text(stringResource(R.string.app_name), Modifier.weight(1f), color = palette.ink, style = Type.heading)
             if (entries.isNotEmpty()) IconTap(R.drawable.ic_new_chat, R.string.new_chat, assistant::newChat)
             IconTap(R.drawable.ic_settings, R.string.settings, { go(Route.Settings) })
@@ -94,7 +95,7 @@ fun Home(assistant: Assistant, prefs: Prefs, go: (Route) -> Unit) {
             transitionSpec = { fadeIn() togetherWith fadeOut() },
             label = "home",
         ) { fresh ->
-            if (fresh) Welcome(assistant::submit, go) else Chat(assistant, state, entries)
+            if (fresh) Welcome(state, level, assistant::submit, go) else Chat(assistant, state, entries)
         }
         ModeChoice(state.mode, !state.phase.working, assistant::selectMode)
         Composer(assistant, state.phase, level, go)
@@ -136,19 +137,20 @@ private fun Paused(why: PausedFor) {
 // -- before the first message ------------------------------------------------
 
 @Composable
-private fun Welcome(say: (String) -> Unit, go: (Route) -> Unit) = BoxWithConstraints(Modifier.fillMaxSize()) {
+private fun Welcome(state: AssistantState, level: Float, say: (String) -> Unit, go: (Route) -> Unit) = BoxWithConstraints(Modifier.fillMaxSize()) {
     Column(
         Modifier.verticalScroll(rememberScrollState()).heightIn(min = maxHeight).fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.Center,
     ) {
-        Mark()
-        Text(stringResource(R.string.home_title), Modifier.padding(top = 18.dp).semantics { heading() }, color = palette.ink, style = Type.title)
+        Buddy(state.mood(), Modifier.size(104.dp), level)
+        Text(stringResource(R.string.home_title), Modifier.padding(top = 12.dp).semantics { heading() }, color = palette.ink, style = Type.title)
         Text(stringResource(R.string.home_sub), color = palette.soft, style = Type.body)
         Column(Modifier.padding(top = 26.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             for ((icon, example) in EXAMPLES) {
                 val text = stringResource(example)
                 Suggestion(icon, text) { say(text) }
             }
+            Suggestion(R.drawable.ic_heart, stringResource(R.string.care_title)) { go(Route.Care) }
             Suggestion(R.drawable.ic_page, stringResource(R.string.tool_page)) { go(Route.Page) }
             Suggestion(R.drawable.ic_shield, stringResource(R.string.tool_check)) { go(Route.Check()) }
             Suggestion(R.drawable.ic_rupee, stringResource(R.string.tool_practice)) { go(Route.Practice) }

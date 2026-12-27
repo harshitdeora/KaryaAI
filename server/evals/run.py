@@ -4,6 +4,7 @@
   python -m evals.run              everything, in under a minute
   python -m evals.run requests     only what the agent decides to do
   python -m evals.run extras       the same for the newer tools
+  python -m evals.run care         reminders, app limits, focus, and what is close to them
   python -m evals.run facts        whether a claim is right, going by an article
   python -m evals.run after        what it does right after setting an alarm
   python -m evals.run messages     only the scam check
@@ -25,7 +26,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 from karya.tools import HERE
-from evals.cases import AFTER_ALARM, AGAIN, EXTRAS, FACTS, MESSAGES, PHOTO_DATES, REQUESTS
+from evals.cases import AFTER_ALARM, AGAIN, CARE, EXTRAS, FACTS, MESSAGES, PHOTO_DATES, REQUESTS
 from evals.lessons import ENDINGS, LESSONS, teach
 from evals.screens import SCREENS, parse
 from evals.spoken import ANSWERS, ASKED, SPOKEN, record
@@ -56,6 +57,12 @@ def outcome(r: TurnResult) -> str:
         out += f":{a.args['level']}"
     elif a.tool == "use_phone" and a.args["app"] == HERE:
         out += f":{HERE}"
+    elif a.tool == "care_reminder":
+        out += f":{a.args['kind']}:{a.args['turn']}:{a.args['every_minutes'] or a.args.get('bedtime', 'any')}"
+    elif a.tool == "limit_app":
+        out += f":{a.args['app_name']}:{a.args['minutes_a_day']}"
+    elif a.tool in {"start_focus", "my_day"}:
+        out += f":{a.args.get('minutes', a.args.get('what'))}"
     elif a.tool in {"set_timer", "read_screen"}:
         out += f":{a.args.get('seconds') or a.args.get('how')}"
     return out
@@ -225,7 +232,7 @@ if __name__ == "__main__":
     show_all = "-v" in args
     good = [
         run(n, check, cases, show_all)
-        for n, check, cases in (("requests", check_request, REQUESTS), ("extras", check_request, EXTRAS), ("facts", check_fact, FACTS), ("after", check_after, AFTER_ALARM), ("again", check_again, AGAIN), ("dates", check_dates, PHOTO_DATES), ("messages", check_message, MESSAGES), ("screens", check_screen, SCREENS), ("lessons", check_lesson, LESSONS), ("endings", check_ending, ENDINGS), ("spoken", check_spoken, aloud(SPOKEN, 0.0)), ("noisy", check_spoken, aloud(SPOKEN, 0.3)), ("answers", check_answer, aloud(ANSWERS, 0.0, 0.3)))
+        for n, check, cases in (("requests", check_request, REQUESTS), ("extras", check_request, EXTRAS), ("care", check_request, CARE), ("facts", check_fact, FACTS), ("after", check_after, AFTER_ALARM), ("again", check_again, AGAIN), ("dates", check_dates, PHOTO_DATES), ("messages", check_message, MESSAGES), ("screens", check_screen, SCREENS), ("lessons", check_lesson, LESSONS), ("endings", check_ending, ENDINGS), ("spoken", check_spoken, aloud(SPOKEN, 0.0)), ("noisy", check_spoken, aloud(SPOKEN, 0.3)), ("answers", check_answer, aloud(ANSWERS, 0.0, 0.3)))
         if n in wanted
     ]
     if "photos" in wanted:

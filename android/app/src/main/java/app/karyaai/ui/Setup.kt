@@ -75,8 +75,8 @@ fun Setup(app: KaryaApp, onDone: () -> Unit) {
 
 @Composable
 private fun Languages(app: KaryaApp, onNext: () -> Unit) {
-    Mark(Modifier.padding(top = 40.dp))
-    Text(stringResource(R.string.setup_language), Modifier.padding(top = 18.dp).semantics { heading() }, color = palette.ink, style = Type.title)
+    Buddy(Mood.Happy, Modifier.padding(top = 32.dp).size(104.dp))
+    Text(stringResource(R.string.setup_language), Modifier.padding(top = 12.dp).semantics { heading() }, color = palette.ink, style = Type.title)
     Text(stringResource(R.string.setup_language_hint), Modifier.padding(top = 4.dp, bottom = 24.dp), color = palette.soft, style = Type.body)
     LanguageChoice(app)
     Spacer(Modifier.height(28.dp))
@@ -139,7 +139,7 @@ private fun Permissions(app: KaryaApp, onDone: () -> Unit) {
             }
         }
         if (Build.VERSION.SDK_INT >= 33) {
-            Permission(R.string.notice_title, R.string.notice_why, hasNotices) { asker.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS)) }
+            Permission(R.string.notice_title, R.string.notice_why_care, hasNotices) { asker.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS)) }
         }
         Permission(R.string.size_title, R.string.size_why, hasSize) { actions.askToChangeSettings() }
         val ready by app.photos.ready.collectAsStateWithLifecycle()

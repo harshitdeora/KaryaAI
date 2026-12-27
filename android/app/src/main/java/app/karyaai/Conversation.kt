@@ -15,7 +15,10 @@ sealed interface Entry {
     /** What the user said or typed. */
     data class Said(override val id: Long, val text: String) : Entry
 
-    /** What KaryaAI answered. [retry] is the request to send again, if this is about a problem on the way. [failed]: it tried, and could not. */
+    /**
+     * What KaryaAI answered. [retry] is the request to send again, if this is about a problem on the way. [failed]: it tried, and could not.
+     * [kept]: about the user's own day, so its words never go to a server.
+     */
     data class Reply(
         override val id: Long,
         val text: String,
@@ -24,6 +27,7 @@ sealed interface Entry {
         val problem: Boolean = false,
         val retry: String? = null,
         val failed: Boolean = false,
+        val kept: Boolean = false,
     ) : Entry
 
     /** A task in other apps, with the steps so far. */
@@ -40,7 +44,8 @@ class Conversation(saved: List<Entry> = emptyList()) {
 
     fun said(text: String) = add(Entry.Said(++last, text.trim()))
 
-    fun reply(text: String, language: String, photo: Uri? = null, failed: Boolean = false) = add(Entry.Reply(++last, text, language, photo, failed = failed))
+    fun reply(text: String, language: String, photo: Uri? = null, failed: Boolean = false, kept: Boolean = false) =
+        add(Entry.Reply(++last, text, language, photo, failed = failed, kept = kept))
 
     fun problem(text: String, language: String, retry: String? = null) = add(Entry.Reply(++last, text, language, problem = true, retry = retry))
 
@@ -74,7 +79,7 @@ fun List<Entry>.asked(most: Int = 6): List<Pair<String, String>> {
         is Entry.Said -> said = entry.text
         is Entry.Reply -> if (!entry.problem && said != null) {
             // The reason may be gone by the next try, but the model would go on repeating it.
-            pairs += said to if (entry.failed) "That did not work this time." else entry.text
+            pairs += said to if (entry.failed) "That did not work this time." else if (entry.kept) "I told you." else entry.text
             said = null
         }
         is Entry.Task -> Unit
@@ -87,7 +92,7 @@ class ChatFile(private val file: File) {
     @Serializable
     private data class Row(
         val id: Long, val kind: String, val text: String = "", val language: String = "", val photo: String? = null, val problem: Boolean = false,
-        val steps: List<String> = emptyList(), val status: String = "", val failed: Boolean = false,
+        val steps: List<String> = emptyList(), val status: String = "", val failed: Boolean = false, val kept: Boolean = false,
     )
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -96,7 +101,7 @@ class ChatFile(private val file: File) {
         json.decodeFromString<List<Row>>(file.readText()).map { row ->
             when (row.kind) {
                 "said" -> Entry.Said(row.id, row.text)
-                "reply" -> Entry.Reply(row.id, row.text, row.language, row.photo?.let(photo), row.problem, failed = row.failed)
+                "reply" -> Entry.Reply(row.id, row.text, row.language, row.photo?.let(photo), row.problem, failed = row.failed, kept = row.kept)
                 else -> {
                     val status = Entry.Status.valueOf(row.status)
                     // Whatever was running when the app closed is not running any more.
@@ -118,7 +123,7 @@ class ChatFile(private val file: File) {
         val rows = entries.map {
             when (it) {
                 is Entry.Said -> Row(it.id, "said", it.text)
-                is Entry.Reply -> Row(it.id, "reply", it.text, it.language, it.photo?.toString(), it.problem, failed = it.failed)
+                is Entry.Reply -> Row(it.id, "reply", it.text, it.language, it.photo?.toString(), it.problem, failed = it.failed, kept = it.kept)
                 is Entry.Task -> Row(it.id, if (it.teaching) "lesson" else "task", steps = it.steps, status = it.status.name)
             }
         }

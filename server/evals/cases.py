@@ -105,6 +105,35 @@ REQUESTS = [
     ("Candy Crush uninstall karo", "hi-IN", "do:use_phone"),
 ]
 
+# KaryaAI looking after the user, and requests that sound like it but belong elsewhere.
+CARE = [
+    ("mujhe paani peene ki yaad dilate rehna", "hi-IN", "do:care_reminder:water:on"),
+    ("हर घंटे पानी पीने की याद दिलाना", "hi-IN", "do:care_reminder:water:on:60"),
+    ("remind me to drink water every two hours", "en-IN", "do:care_reminder:water:on:120"),
+    ("தண்ணீர் குடிக்க ஞாபகப்படுத்து", "ta-IN", "do:care_reminder:water:on"),
+    ("paani wale reminder band karo", "hi-IN", "do:care_reminder:water:off"),
+    ("ज़्यादा देर फ़ोन चलाऊँ तो टोक देना", "hi-IN", "do:care_reminder:break:on"),
+    ("raat ko 11 baje ke baad phone chalau to sone ko bolna", "hi-IN", "do:care_reminder:sleep:on:23:00"),
+    ("Instagram din me sirf 30 minute chalane dena", "hi-IN", "do:limit_app:Instagram:30"),
+    ("stop me after one hour of YouTube a day", "en-IN", "do:limit_app:YouTube:60"),
+    ("main bahut reels dekhta hu, mujhe roko", "hi-IN", "ask|do:limit_app|do:care_reminder:break:on"),
+    ("इंस्टाग्राम की लिमिट हटा दो", "hi-IN", "do:limit_app:Instagram:0"),
+    ("25 minute padhai karni hai, dhyan mat bhatakne dena", "hi-IN", "do:start_focus:25"),
+    ("मुझे एक घंटा पढ़ना है, फ़ोकस मोड चालू करो", "hi-IN", "do:start_focus:60"),
+    ("focus band karo", "hi-IN", "do:start_focus:0"),
+    ("aaj maine kitna phone chalaya", "hi-IN", "do:my_day:phone_time"),
+    ("maine abhi paani pi liya", "hi-IN", "do:my_day:drank_water"),
+    ("आज कितना पानी पिया मैंने", "hi-IN", "do:my_day:water"),
+    # Close, but something else
+    ("शाम 6 बजे दवाई की याद दिलाना", "hi-IN", "do:set_alarm:18:00"),
+    ("5 minute ka timer lagao, chai ke liye", "hi-IN", "do:set_timer:300"),
+    ("Instagram kholo", "hi-IN", "do:open_app"),
+    ("Instagram uninstall kar do", "hi-IN", "do:use_phone"),
+    ("ek din me kitna paani peena chahiye", "hi-IN", "say|ask|fact"),
+    ("mann nahi lag raha padhai me", "hi-IN", "say|ask|do:start_focus"),
+    ("एक चुटकुला सुनाओ", "hi-IN", "say"),
+]
+
 # The newer tools, and requests that are close to them but belong elsewhere.
 EXTRAS = [
     ("5 मिनट का टाइमर लगाओ", "hi-IN", "do:set_timer:300"),

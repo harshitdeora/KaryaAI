@@ -8,6 +8,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.karyaai.ui.CarePage
 import app.karyaai.ui.Check
 import app.karyaai.ui.Home
 import app.karyaai.ui.Localized
@@ -36,6 +37,7 @@ class MainActivity : ComponentActivity() {
                     Route.Settings -> Settings(app, app.navigator::go)
                     Route.Practice -> Practice(app, home)
                     Route.Page -> Page(app, home)
+                    Route.Care -> CarePage(app, home)
                     Route.Photos -> Photos(app, app.navigator::go)
                     is Route.Check -> Check(app, r.shared, home)
                 }
@@ -48,6 +50,8 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         app.inFront.value = true
         app.photos.come()
+        // Some phones drop an app's alarms when they close it.
+        app.care.schedule()
     }
 
     override fun onPause() {
@@ -74,8 +78,14 @@ class MainActivity : ComponentActivity() {
                 app.assistant.submit(it)
             }
         }
+        if (intent.getBooleanExtra(CARE, false) && app.prefs.welcomed) app.navigator.go(Route.Care)
         if (intent.action != Intent.ACTION_SEND) return
         val text = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim().orEmpty()
         if (text.isNotEmpty()) app.navigator.go(Route.Check(text))
+    }
+
+    companion object {
+        /** Set by our own reminders, to open the page they come from. */
+        const val CARE = "care"
     }
 }

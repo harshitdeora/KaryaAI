@@ -9,6 +9,7 @@ import android.os.Build
 import android.provider.AlarmClock
 import android.provider.Settings
 import app.karyaai.Prefs
+import app.karyaai.care.InstalledApp
 import app.karyaai.net.Outcome
 import kotlinx.coroutines.delay
 import java.util.Calendar
@@ -157,6 +158,8 @@ class PhoneActions(private val context: Context, private val prefs: Prefs) {
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClassName(app.packageName, app.activity)
         return if (launch(intent)) Outcome.done("${app.label} is open") else Outcome.failed("${app.label} did not open")
     }
+
+    fun appNamed(name: String): InstalledApp? = findApp(name)?.let { InstalledApp(it.packageName, it.label) }
 
     private fun findApp(name: String): App? {
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)

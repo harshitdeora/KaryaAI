@@ -73,6 +73,8 @@ fun Settings(app: KaryaApp, go: (Route) -> Unit) {
                 }
             }
             Group(Modifier.padding(top = 20.dp)) {
+                Line(stringResource(R.string.care_title)) { go(Route.Care) }
+                Rule(Modifier.padding(horizontal = 18.dp))
                 Line(stringResource(R.string.settings_permissions)) { go(Route.Setup) }
                 Rule(Modifier.padding(horizontal = 18.dp))
                 Line(stringResource(if (forgotten) R.string.settings_forgotten else R.string.settings_forget)) {
@@ -98,7 +100,7 @@ fun Settings(app: KaryaApp, go: (Route) -> Unit) {
 }
 
 @Composable
-private fun Toggle(title: Int, hint: Int, on: Boolean, onChange: (Boolean) -> Unit) {
+fun Toggle(title: Int, hint: Int, on: Boolean, onChange: (Boolean) -> Unit) {
     Row(
         Modifier.fillMaxWidth().toggleable(on, role = Role.Switch, onValueChange = onChange).padding(horizontal = 18.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,

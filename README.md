@@ -7,6 +7,9 @@ one of three things:
 - **Teaches you**, by drawing a pen mark around the next thing to tap on your own screen: "रिंगटोन बदलना सिखाओ"
 - **Stops**, when something could cost you money or your private details
 
+It is a small character with a face, and it also looks after you if you ask it to: water, rest from the screen, bedtime, a daily
+time limit for an app, and focus time for study or work.
+
 **[Use it on your phone, step by step](#use-it-on-your-phone)**
 
 Built for the Sarvam Year-End Hackathon.
@@ -36,6 +39,9 @@ The real WhatsApp has not been tried. Understanding speech was checked on the re
 | Hold something down for its menu, swipe sideways, or drag an icon into a folder | Works on a test list and on the emulator's home screen. Deleting asks you first |
 | Turn Bluetooth or Wi-Fi on or off | Bluetooth works. For Wi-Fi it opens the right page, and you tap the switch (see Limits) |
 | Open the official website for a government service, with the steps | It opens only addresses from a fixed list. The websites themselves have not been tried from the app |
+| Focus time: "25 minute padhai karni hai" | Works. If you open YouTube or another social, video or game app, it calls you back within a few seconds. Not yet tried on the real phone |
+| Reminders for water, rest and bedtime, and a daily time limit for an app | Work for water, rest and app limits. Bedtime was only tested in code. Reminders only, no app is blocked. Not yet tried on the real phone |
+| Tell you how long you used the phone today | Works, on the phone itself |
 | Check a claim: "is it true that...?" | Off until you fill in `WIKIPEDIA_CONTACT` (see `.env.example`). Not tried with real searches yet |
 
 ## How it works
@@ -53,6 +59,9 @@ The phone talks only to our server, and the server talks to Sarvam. The Sarvam k
 Photos are searched on the phone by a model inside the app, [SigLIP](https://huggingface.co/google/siglip-base-patch16-224)
 by Google (Apache 2.0, [converted](https://huggingface.co/Xenova/siglip-base-patch16-224) by Xenova). Only your words go to
 the server, to work out what to look for. A photo leaves the phone only if you say yes to sending it to someone.
+
+Reminders, app limits and focus time use Android's own record of which app was open and for how long, which you turn on yourself. That
+record is never sent to a server, and it works without screen access. KaryaAI only reminds you. It does not block apps.
 
 Some rules are plain code, so they hold whatever a model says:
 
@@ -238,6 +247,7 @@ cd android
 - Do-mode diagnostic logs are stored locally in `server/logs/` and can contain screen text, messages and model responses. The folder is ignored by Git, and records older than 3 days are deleted when a new day's first task runs.
 - KaryaAI works only while you use it. Screen access goes off 2 minutes after you finish, or when the phone locks, and the floating mic goes with it. Turn it on again
   the same way as after a payment, below. To keep it on, turn off **Only while I am using it** in Settings.
+- Reminders come through Android's alarms. An app's time limit can be noticed up to about 5 minutes late, and a battery saver that stops apps in the background can stop the reminders until you open KaryaAI again.
 - Payment apps can refuse to work while KaryaAI can see the screen, so it switches that access off when one it knows opens. Android lets only you
   turn it on again: tap the notification, or hold both volume keys if you set up that shortcut on KaryaAI's accessibility page. For other payment apps, use
   **Switch screen access off now** in Settings first. If the app still refuses, close it fully and open it again.
