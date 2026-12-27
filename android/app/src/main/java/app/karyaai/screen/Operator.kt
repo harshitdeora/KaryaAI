@@ -39,9 +39,10 @@ class Operator(
     private val taken = mutableListOf<String>()
     private val seen = LinkedHashSet<String>()
     private val history = mutableListOf<TaskStep>()
+    private val answeredQuestions = mutableSetOf<Pair<Int, String>>()
 
     /** What we typed ourselves, by box. Anything else in a text box stays on the phone. */
-    private val typed = mutableMapOf<String, String>()
+    private val typed = mutableMapOf<FieldKey, String>()
 
     suspend fun run(goal: String, start: String?): Outcome {
         start?.let { taken += it }
@@ -87,8 +88,11 @@ class Operator(
                     "unsure" -> return Outcome("unsure", detail = step.detail)
                     "stop" -> return stopped(step.detail)
                     "ask" -> {
+                        val question = screen.fullSignature to step.say.trim().lowercase()
+                        if (!answeredQuestions.add(question)) return stopped("the same question was repeated without progress, so the task was stopped")
                         val answer = ask(step) ?: return Outcome("cancelled", reason = "you asked \"${step.say}\" but got no answer, so you did not go on")
                         taken += "asked the user \"${step.say}\", they answered \"${answer.words}\""
+                        loops.progressed()
                         return@repeat
                     }
                 }
@@ -161,6 +165,7 @@ class Operator(
                     else -> "changed"
                 }
                 history += TaskStep(history.size + 1, beforeAct.fullSignature.toString(), step.status, step.item, outcome, after?.fullSignature?.toString().orEmpty())
+                if (step.status == "type" && problem == null && item != null && item.words != step.text) loops.progressed()
                 withoutChange = if (problem == null && (changed || step.status == "type")) 0 else withoutChange + 1
                 if (withoutChange >= MAX_STUCK) return Outcome.failed("the phone did not respond to the last steps, so the task is not finished; offer to show the user how instead")
             }
@@ -195,7 +200,7 @@ class Operator(
     private suspend fun perform(step: ActStep, item: Item?, screen: Screen): String? {
         val ok = when (step.status) {
             "tap" -> press(item!!.node)
-            "type" -> return type(item!!, step.text, step.enter)
+            "type" -> return type(item!!, screen, step.text, step.enter)
             "slide" -> {
                 if (ScreenReader.position(item!!.node) == step.percent) return "it is already there"
                 slide(item.node, step.percent)
@@ -252,7 +257,7 @@ class Operator(
         return dispatched && (withTimeoutOrNull(2000) { result.await() } == true)
     }
 
-    private suspend fun type(item: Item, text: String, enter: Boolean): String? {
+    private suspend fun type(item: Item, screen: Screen, text: String, enter: Boolean): String? {
         val node = item.node
         if (!node.isFocused) {
             node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
@@ -265,7 +270,7 @@ class Operator(
         if (!node.refresh()) return "text was entered, but the field could not be checked"
         val actual = node.text?.toString()
         if (actual == null || actual != text) return "text was entered, but the field did not confirm the expected text"
-        typed[item.label] = text
+        typed[screen.fieldKey(item)] = text
         if (!enter) return null
         if (Build.VERSION.SDK_INT < 30) return "typed, but this phone does not let you press Enter; use a button or a result on the screen"
         node.refresh()
@@ -322,12 +327,16 @@ class Operator(
 }
 
 /** One line of the screen for the server: everything readable, but nothing the user typed. */
-internal fun Screen.lines(typed: Map<String, String>): List<ScreenElement> = parts.map { part ->
+internal data class FieldKey(val packageName: String, val title: String, val id: Int, val label: String, val bounds: String)
+
+internal fun Screen.fieldKey(item: Item) = FieldKey(packageName, title, item.id, item.label, item.bounds.toShortString())
+
+internal fun Screen.lines(typed: Map<FieldKey, String>): List<ScreenElement> = parts.map { part ->
     val item = part.item ?: return@map ScreenElement(-1, Guard.mask(part.text).take(MAX_LABEL), "text")
     val label = if (item.kind == "field") {
         val inside = when {
             item.words.isEmpty() -> "empty"
-            typed[item.label]?.trim() == item.words.trim() -> item.words.trim()
+            typed[fieldKey(item)]?.trim() == item.words.trim() -> item.words.trim()
             else -> "has text"
         }
         "${item.label.take(80)}\n$inside"

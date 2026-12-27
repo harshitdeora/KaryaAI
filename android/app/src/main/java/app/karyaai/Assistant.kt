@@ -570,7 +570,13 @@ class Assistant(
     private suspend fun operate(goal: String, start: String): Outcome {
         val service = access() ?: return noAccess()
         // If the app is not there, start from the home screen and let the task find another way.
-        val problem = openFor(start)?.also { openFor("") }?.reason
+        val foreground = service.appRoot()?.packageName?.toString().orEmpty()
+        val current = start.equals("current", ignoreCase = true)
+        if (current && (foreground.isBlank() || foreground == service.packageName)) {
+            return Outcome.failed("open the form or page first, then ask again using the floating assistant")
+        }
+        val alreadyOpen = foreground != service.packageName && !start.equals("Settings", ignoreCase = true) && actions.isAppOpen(start, foreground)
+        val problem = if (current || alreadyOpen) null else openFor(start)?.also { openFor("") }?.reason
         val operator = Operator(
             service, api,
             open = { name -> openFor(name) ?: Outcome.done() },
@@ -591,7 +597,7 @@ class Assistant(
             },
         )
         return inChat(teaching = false) {
-            operator.run(goal, if (problem == null) "opened $start".takeIf { start.isNotEmpty() } else "tried to open $start: $problem")
+            operator.run(goal, if (current || alreadyOpen) "using the page already open" else if (problem == null) "opened $start".takeIf { start.isNotEmpty() } else "tried to open $start: $problem")
         }
     }
 

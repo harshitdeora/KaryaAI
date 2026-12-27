@@ -12,6 +12,12 @@ internal class LoopDetector {
         previous = signature
         return count >= 3
     }
+
+    /** A verified edit is progress even when the form remains on the same page. */
+    fun progressed() {
+        previous = null
+        count = 0
+    }
 }
 
 /** Stable, comparable data needed to recognise a screen without retaining accessibility nodes. */

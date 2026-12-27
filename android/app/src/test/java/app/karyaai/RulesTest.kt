@@ -289,6 +289,16 @@ class ScreenBudgetTest {
 
 
 class LoopDetectorTest {
+    @Test fun `a verified form edit restarts the count on the same screen`() {
+        val detector = app.karyaai.screen.LoopDetector()
+        assertFalse(detector.observe(7))
+        assertFalse(detector.observe(7))
+        detector.progressed()
+        assertFalse(detector.observe(7))
+        assertFalse(detector.observe(7))
+        assertTrue(detector.observe(7))
+    }
+
     @Test fun `three successive identical signatures stop`() {
         val detector = app.karyaai.screen.LoopDetector()
         assertFalse(detector.observe(7))
@@ -302,6 +312,17 @@ class LoopDetectorTest {
         detector.observe(7)
         assertFalse(detector.observe(8))
         assertFalse(detector.observe(7))
+    }
+}
+
+class FormFieldLabelTest {
+    @Test fun `generic answer hint retains the preceding question`() {
+        assertEquals("Last name Required question — This is a required question", app.karyaai.screen.contextualFieldLabel("This is a required question", "Last name Required question"))
+        assertEquals("Search", app.karyaai.screen.contextualFieldLabel("Search", "Last name"))
+        assertEquals("Your answer", app.karyaai.screen.contextualFieldLabel("Your answer", null))
+        assertEquals("Text box", app.karyaai.screen.fieldHint("", " "))
+        assertEquals("Last name Required question — Text box", app.karyaai.screen.contextualFieldLabel("Text box", "Last name Required question"))
+        assertEquals("Question", app.karyaai.screen.fieldHint("", "Question"))
     }
 }
 

@@ -62,6 +62,10 @@ confirm_question. The system asks the user before doing it, so do not use ask_us
 - A text box is typed into with type_text directly; no need to tap it first. Type only what belongs in the box, never the task itself: \
 for "Ravi ko message karo ki kal chhutti hai" the message is "kal chhutti hai". \
 Copy a message letter by letter from the user's own words if they are given, even if the task words it differently. Never translate or improve it.
+- For a form, use the question and nearby field together to identify the correct answer box. Never use a browser address or search box as a form answer. \
+If the matching answer box is not accessible, explain the problem and ask the user to select the box or give up; do not scroll back and forth. \
+Ask for missing answers one question at a time; never invent them. If the user spells a value and then says the same word, type the word once. \
+After a verified entry, acknowledge it and proceed only with the fields requested. Never submit a form unless asked, and always obtain confirmation before submission.
 - Use finish only when the screen or the steps show that the task is done, or when you have the answer the user asked for.
 
 Anything the user will hear or read must be in the language with code {language}, in its own script, short and simple. \
@@ -180,6 +184,15 @@ def next_move(
     lines = lines[:MAX_LINES]
     items = {e["id"]: e for e in lines if e["kind"] != "text"}
     screen = describe(app, title, lines, seen, can_scroll)
+    completed_entry = _completed_single_form_entry(goal, taken, structured or [])
+    if completed_entry:
+        return Move("done", detail=completed_entry)
+    missing_field = _visible_inaccessible_form_field(goal, lines)
+    if missing_field:
+        question = phrase("select_form_field", language, x=missing_field.replace("{", "").replace("}", ""))
+        if any(question in step and step.startswith("asked the user") for step in taken):
+            return Move("stop", detail="The answer box is still not accessible after the user selected it.")
+        return Move("ask", say=question)
     # It may be only an answer, such as "yes, I did that", and the model took that for the task.
     own_words = f"THE USER'S OWN WORDS (perhaps only an answer; the TASK is what counts): {said[:500]}\n" if said else ""
     recent = (structured or [])[-5:]
@@ -353,6 +366,10 @@ def _to_move(name: str, args: dict[str, Any], items: dict[int, dict], can_scroll
         if name == "type_text":
             if item["kind"] != "field":
                 return None, "that item is not a text box; tap it first if it opens one"
+            if re.search(r"\b(form|field|answer box|last name|first name)\b|फॉर्म|प्रपत्र", goal, re.I) and re.search(
+                r"\b(address bar|search or type (?:web )?address|search or enter (?:web )?address|url bar)\b", item["label"], re.I
+            ):
+                return None, "that is the browser address bar, not an answer field; find the matching form field or ask the user for help"
             if _plain(goal) and _plain(goal) in _plain(text("text", 1000)):
                 return None, "that is the whole task; type only the words that belong in this box, such as the message itself"
             return (Move("type", item=item["id"], text=text("text", 1000), enter=args.get("enter") is True and bool(_SEARCH.search(item["label"]))), "") if text("text") else (None, "no text given")
@@ -398,6 +415,53 @@ def _scrolls_in_circles(move: Move, taken: list[str]) -> bool:
             break
         ways.append(found[1])
     return sum(a != b for a, b in zip(ways, ways[1:])) >= 2
+
+
+def _completed_single_form_entry(goal: str, taken: list[str], structured: list[dict[str, Any]]) -> str:
+    """Finish only an explicit, single-field form request after the phone verified the value."""
+    if re.search(r"\b(and|then|submit|send|next)\b", goal, re.I):
+        return ""
+    if not structured or structured[-1].get("action") != "type" or structured[-1].get("outcome") != "changed" or not taken:
+        return ""
+    request = re.search(r"\b(?:write|type|enter|put)\s+(.+?)\s+(?:as|in|into|for)\s+(?:the\s+)?([\w ]+?)(?:\s+(?:field|box))?[.!?]?$", goal, re.I)
+    actual = re.fullmatch(r"typed '([^']+)' into (.+)", taken[-1])
+    if not actual:
+        return ""
+    if request:
+        value, field = request.group(1).strip(" '\""), request.group(2).strip()
+    else:
+        change = re.search(r"\b(?:change|set|fill)\s+(?:the\s+)?([\w ]+?)(?:\s+(?:field|box))?\s+to\s+(.+?)[.!?]?$", goal, re.I)
+        if not change:
+            return ""
+        field, value = change.group(1).strip(), change.group(2).strip(" '\"")
+    if not re.search(r"\bform\b", goal, re.I) and "required question" not in _plain(actual.group(2)):
+        return ""
+    if not value or _plain(value) != _plain(actual.group(1)) or not _plain(field):
+        return ""
+    if not re.search(r"(?<!\w)" + re.escape(_plain(field)) + r"(?!\w)", _plain(actual.group(2))):
+        return ""
+    return f"Entered {actual.group(1)} in {field}."
+
+
+def _visible_inaccessible_form_field(goal: str, lines: list[dict[str, Any]]) -> str:
+    """Ask for a focused answer box instead of scrolling past a visible form question."""
+    request = re.search(r"\b(?:change|set|fill)\s+(?:the\s+)?([\w ]+?)(?:\s+(?:field|box))?\s+to\s+.+", goal, re.I)
+    if request is None:
+        request = re.search(r"\b(?:write|type|enter|put)\s+.+?\s+(?:as|in|into|for)\s+(?:the\s+)?([\w ]+?)(?:\s+(?:field|box))?[.!?]?$", goal, re.I)
+    if not request:
+        return ""
+    field = request.group(1).strip()
+    wanted = _plain(field)
+    if not wanted or not any("required question" in _plain(str(line.get("label", ""))) for line in lines):
+        return ""
+    def names_field(line: dict[str, Any]) -> bool:
+        label = _plain(str(line.get("label", "")))
+        return label == wanted or label.startswith(wanted + " required question")
+    if not any(line.get("kind") == "text" and names_field(line) for line in lines):
+        return ""
+    if any(line.get("kind") == "field" and names_field(line) for line in lines):
+        return ""
+    return field
 
 
 def _searched_before(move: Move, items: dict[int, dict], taken: list[str]) -> bool:

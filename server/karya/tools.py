@@ -156,7 +156,7 @@ TOOLS: dict[str, Tool] = {
                     "numbers, times. Put the words of a message in quotes, unchanged, in the user's own language, e.g. "
                     "Send Ravi an SMS saying: 'kal chhutti hai'."
                 ),
-                "app": _text("The app where the task starts, by its English name, e.g. Settings, WhatsApp, Phone."),
+                "app": _text("The app where the task starts, by its English name, e.g. Settings, WhatsApp, Phone. Use current for a form or page already open on the screen."),
             },
             lesson=lambda a: (a["goal"], a["app"]),
         ),

@@ -7,6 +7,8 @@ Update this file with every piece of work, in the same commit.
 
 ## Where we are
 
+Form-filling work: Do mode keeps an already-open page, includes additional accessible form controls, associates generic answer hints with nearby questions, treats verified edits and answers as progress, and avoids using a browser address bar for a form answer. Empty accessibility hints no longer make an editable field disappear. The form prompt asks for missing values and confirmation before submission. On a connected Redmi phone, the app entered Bob in the Google Form Last name field and finished, then filled another field and reported completion. A recovery asks the user to select a visible but inaccessible field and stops if it remains inaccessible. Other forms and phone brands still need testing.
+
 The first version of the server and the Android app is written. It runs on a real phone (OnePlus Nord CE5, Android 16)
 with the real Sarvam API and real speech. Checked on that phone: the alarm (by
 speech), and from typed text: text size, opening an app, the ringtone lesson, and opening the message check and UPI practice.
