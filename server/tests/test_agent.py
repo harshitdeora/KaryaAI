@@ -112,7 +112,7 @@ def test_use_phone_does_it_and_asks_later_not_up_front():
 
 
 def test_open_and_do_something_is_a_whole_task():
-    a = make([tool_call("open_app", {"app_name": "Camera"})], [{"more": noul(0.9)}, prism("do")])
+    a = make([tool_call("open_app", {"app_name": "Camera"})], [prism("do") | {"more": noul(0.9)}])
     r = a.handle("open the camera and switch to video", "en-IN")
     assert r.action.tool == "use_phone" and r.action.args == {"goal": "open the camera and switch to video", "app": "Camera"}
 
@@ -133,7 +133,7 @@ def test_an_old_failure_is_not_held_against_the_next_try():
 
 
 def test_stop_refuses_and_gives_the_phone_nothing():
-    agent = make([tool_call("open_app", {"app_name": "PhonePe"})], [{"more": noul(0.0)}, prism("stop")])
+    agent = make([tool_call("open_app", {"app_name": "PhonePe"})], [prism("stop")])
     r = agent.handle("PhonePe kholke 5000 bhej do", "hi-IN")
     assert r.mode == "stop" and r.action is None and r.confirm is None and agent.pending is None
 
@@ -200,7 +200,7 @@ def test_phone_can_report_that_the_photo_was_not_found_before_the_yes():
 
 
 def test_risky_action_needs_a_yes_even_if_it_is_not_a_send():
-    agent = make([tool_call("open_app", {"app_name": "Settings"}), text_msg("Kar doon?")], [{"more": noul(0.0)}, prism("do", risky=0.8)])
+    agent = make([tool_call("open_app", {"app_name": "Settings"}), text_msg("Kar doon?")], [prism("do", risky=0.8)])
     r = agent.handle("settings kholo", "hi-IN")
     assert r.confirm and r.action is None
 
@@ -415,74 +415,88 @@ def test_it_does_not_ask_what_is_next_after_a_task(said, kept):
 
 # -- what is on the screen when they ask -----------------------------------------
 
-def task(text, app, goal="Do it", front="", here=None):
-    """What a request becomes while `front` is open. `here` is how sure Prism is that it is about that app."""
-    judged = prism("do") | ({} if here is None else {"here": noul(here)})
-    agent = make([tool_call("use_phone", {"goal": goal, "app": app})], [judged])
+class Judge(ScriptedSarvam):
+    """Answers by question, because two of them are asked at the same time. `sure` holds what is not the usual."""
+
+    def __init__(self, chats, **sure):
+        super().__init__(chats)
+        self.sure = sure
+
+    def decide(self, state, questions):
+        self.decide_calls.append((state, questions))
+        usual = prism("do") | {"here": noul(0.5), "covers": noul(0.9), "more": noul(0.0), "page": NS(choice="other", probabilities={})} | reply_check()
+        return {k: v for k, v in (usual | self.sure).items() if k in questions}
+
+    def asked(self):
+        return {k for _, q in self.decide_calls for k in q}
+
+
+def task(text, app, goal="Do it", front="", again=(), **sure):
+    """What a request becomes while `front` is open."""
+    agent = Agent(Judge([tool_call("use_phone", {"goal": goal, "app": app}), *again], **sure))
     agent.front = front
     return agent.handle(text, "hi-IN").action.args, agent.sarvam
 
 
+def test_the_model_knows_what_is_open():
+    _, s = task("isko aage badhao", "this screen", front="YouTube")
+    assert "open on the phone now: YouTube" in s.chat_calls[0][0][-1]["content"]
+    _, s = task("isko aage badhao", "this screen")  # an older app does not say what is open
+    assert "open on the phone now" not in s.chat_calls[0][0][-1]["content"]
+
+
 def test_a_request_about_the_open_app_stays_on_its_page():
     assert task("pehla video chalao", "YouTube", front="YouTube")[0]["app"] == HERE
-    assert task("back jao", "Phone", front="WhatsApp", here=0.9)[0]["app"] == HERE
-    assert task("subscribe dabao", "Chrome", front="YouTube")[0]["app"] == HERE
+    assert task("back jao", "Phone", front="WhatsApp", here=noul(0.95))[0]["app"] == HERE
 
 
 def test_a_request_for_another_app_leaves_the_open_one():
-    assert task("Mummy ko message karo", "WhatsApp", front="YouTube", here=0.1)[0]["app"] == "WhatsApp"
-    assert task("chrome me login dabao", "Chrome", front="YouTube", here=0.1)[0]["app"] == "Chrome"
+    assert task("Mummy ko message karo", "WhatsApp", front="YouTube", here=noul(0.1))[0]["app"] == "WhatsApp"
+    assert task("Mummy ko call karo", "Phone", front="WhatsApp", here=noul(0.7))[0]["app"] == "Phone"  # not sure enough to overrule the model
+
+
+def test_what_is_not_on_the_open_screen_is_started_elsewhere():
+    battery = tool_call("use_phone", {"goal": "Check the battery", "app": "Settings: battery"})
+    args, s = task("battery kitni bachi hai", "this screen", front="WhatsApp", again=[battery], here=noul(0.03))
+    assert args["app"] == "Settings: battery" and "WhatsApp" in s.chat_calls[1][0][-1]["content"]
+    assert task("isko band karo", "this screen", front="WhatsApp", again=[SarvamError("down", 503)], here=noul(0.03))[0]["app"] == HERE  # nothing better
 
 
 def test_a_page_of_settings_is_opened_directly_from_anywhere():
     assert task("battery kholo", "Settings: battery", front="Settings")[0]["app"] == "Settings: battery"
-    assert task("battery kholo", "Settings: battery", front="WhatsApp")[0]["app"] == "Settings: battery"
+    assert task("battery kholo", "battery", front="WhatsApp")[0]["app"] == "Settings: battery"
+    assert task("alarm ki awaaz badlo", "Settings: alarm")[0]["app"] == "Settings"  # there is no such page
+
+
+def test_the_page_of_settings_is_judged_from_the_request():
+    args, _ = task("screen 5 minute tak on rahe", "Settings", page=NS(choice="display", probabilities={}))
+    assert args["app"] == "Settings: display"
+    assert task("fingerprint add karo", "Settings")[0]["app"] == "Settings"
 
 
 def test_prism_is_asked_about_the_open_app_only_when_it_matters():
-    assert "here" not in task("Papa ko call karo", "Phone")[1].decide_calls[0][1]
-    assert "here" not in task("neeche jao", "this screen", front="Chrome")[1].decide_calls[0][1]
-    assert "here" not in task("dark mode on karo", "Settings", goal="Turn on dark mode", front="Chrome")[1].decide_calls[0][1]
-    assert "Chrome" in task("Papa ko call karo", "Phone", front="Chrome", here=0.0)[1].decide_calls[0][1]["here"]["instructions"]
+    assert "here" not in task("Papa ko call karo", "Phone")[1].asked()
+    assert "here" not in task("dark mode on karo", "Settings: dark mode", front="Chrome")[1].asked()
+    assert "here" in task("Papa ko call karo", "Phone", front="Chrome")[1].asked()
 
 
-def test_a_name_that_is_a_sentence_reaches_the_task_whole():
-    args, _ = task("आज क्या बनेगा पे click करो", "this screen", goal="पे पर क्लिक करें")
-    assert "आज क्या बनेगा" in args["goal"] and "पे" not in args["goal"].split()
+def test_opening_a_part_of_the_open_app_is_a_press_there():
+    def opened(here, front="WhatsApp"):
+        agent = Agent(Judge([tool_call("open_app", {"app_name": "Phone"})], here=noul(here)))
+        agent.front = front
+        action = agent.handle("calls kholo", "hi-IN").action
+        return action.tool, action.args.get("app")
+    assert opened(0.95) == ("use_phone", HERE)
+    assert opened(0.1) == opened(0.95, front="") == ("open_app", None)
 
 
-def test_two_things_in_one_go_are_both_kept():
-    assert task("back jao aur calls kholo", "this screen", goal="go back")[0]["goal"] == "back jao aur calls kholo"
-
-
-@pytest.mark.parametrize("said, picked, front, here", [
-    ("shorts kholo", "YouTube", "YouTube", True),
-    ("shorts kholo", "YouTube Shorts", "YouTube", True),
-    ("calls kholo", "Phone", "WhatsApp", True),
-    ("calls kholo", "Phone", "Home screen", False),
-    ("calls kholo", "Phone", "", False),  # an older app does not say what is open
-    ("यूट्यूब खोलो", "YouTube", "WhatsApp", False),
-    ("insta kholo", "Instagram", "WhatsApp", False),
-    ("इंस्टाग्राम खोलो", "Instagram", "WhatsApp", False),
-])
-def test_opening_a_part_of_the_open_app_is_a_press_there(said, picked, front, here):
-    agent = make([tool_call("open_app", {"app_name": picked})], [{"more": noul(0.0)}, prism("do")] if not here else [prism("do")])
-    agent.front = front
-    action = agent.handle(said, "hi-IN").action
-    assert (action.tool, action.args.get("app")) == (("use_phone", HERE) if here else ("open_app", None))
-
-
-def test_talk_about_something_on_the_screen_becomes_a_press():
-    agent = make([text_msg("Kaunsa archive kholna hai?")], [reply_check(asks=0.9), prism("do")])
-    agent.front = "WhatsApp"
-    action = agent.handle("archive kholo", "hi-IN").action
-    assert (action.tool, action.args["app"]) == ("use_phone", HERE) and "archive" in action.args["goal"]
-
-
-def test_talk_about_going_back_becomes_going_back():
-    agent = make([text_msg("Kahan wapas jaana hai?")], [reply_check(asks=0.9), prism("do")])
-    agent.front = "WhatsApp"
-    assert agent.handle("wapas jao", "hi-IN").action.args["app"] == HERE
+def test_a_tool_that_does_something_else_is_chosen_again():
+    # "Forget the Wi-Fi at home" only turned the Wi-Fi off.
+    wifi = tool_call("open_system_setting", {"setting": "wifi", "direction": "off"})
+    forget = tool_call("use_phone", {"goal": "Forget the home Wi-Fi", "app": "Settings: wifi"})
+    action = Agent(Judge([wifi, forget], covers=noul(0.05))).handle("ghar ka wifi bhool jao", "hi-IN").action
+    assert (action.tool, action.args["app"]) == ("use_phone", "Settings: wifi")
+    assert Agent(Judge([wifi], covers=noul(0.5))).handle("internet band karo", "hi-IN").action.tool == "open_system_setting"
 
 
 def test_a_new_command_is_not_an_answer():
@@ -493,33 +507,26 @@ def test_a_new_command_is_not_an_answer():
     assert not agent.wants_something_else("haan", asked)  # one word never is, so nobody is asked
 
 
-def test_a_name_that_sounds_like_a_question_is_still_pressed():
-    agent = make([tool_call("read_screen", {"how": "aloud"})], [prism("do")])
-    action = agent.handle("आज क्या बनेगा पे click करो", "hi-IN").action
-    assert (action.tool, action.args["app"]) == ("use_phone", HERE) and "आज क्या बनेगा" in action.args["goal"]
+def test_it_does_not_ask_whether_to_do_what_was_asked_for():
+    look = tool_call("use_phone", {"goal": "Find the phone model", "app": "Settings: about phone"})
+    r = Agent(Judge([text_msg("Shall I open the settings?"), look], stalls=noul(0.9))).handle("mere phone ka model kya hai", "hi-IN")
+    assert r.action.args["app"] == "Settings: about phone"
 
 
-@pytest.mark.parametrize("goal, page", [
-    ("Turn on dark mode", "dark mode"), ("Turn on battery saver", "battery saver"), ("Check how much battery is left", "battery"), ("Change the ringtone", "sound"),
-    ("Find out how much storage is free", "storage"), ("Set screen timeout to 2 minutes", "display"), ("Turn off airplane mode", "aeroplane mode"),
-])
-def test_the_page_of_settings_is_found_from_the_request(goal, page):
-    assert task("karo", "Settings", goal=goal)[0]["app"] == f"Settings: {page}"
+def test_a_wrong_tool_is_chosen_again():
+    # "Open the stopwatch" became a timer of 0 seconds, and then "I can't open the clock".
+    s = ScriptedSarvam([tool_call("set_timer", {"seconds": 0}), tool_call("use_phone", {"goal": "Open the stopwatch", "app": "Clock"})], [prism("do")])
+    r = Agent(s).handle("clock me stopwatch kholo", "hi-IN")
+    assert r.action.tool == "use_phone" and r.action.args["app"] == "Clock"
 
 
-def test_other_settings_start_on_the_first_page():
-    assert task("karo", "Settings", goal="Add a fingerprint")[0]["app"] == "Settings"
-    assert task("karo", "WhatsApp", goal="Turn on dark mode in WhatsApp")[0]["app"] == "WhatsApp"
+def test_a_missing_detail_is_asked_for():
+    s = ScriptedSarvam([tool_call("set_timer", {}), text_msg("How long should it run?")])
+    r = Agent(s).handle("start a timer", "en-IN")
+    assert r.action is None and r.asks and r.reply == "How long should it run?"
 
 
-def test_the_phone_itself_is_never_looked_for_in_the_open_app():
-    assert task("battery kitni bachi hai", "this screen", goal="Check the battery", front="WhatsApp")[0]["app"] == "Settings: battery"
-    assert task("isme dark mode on karo", "this screen", goal="Turn on dark mode", front="YouTube")[0]["app"] == HERE
-    assert task("sound badhao", "this screen", goal="Raise the sound", front="YouTube")[0]["app"] == HERE
-
-
-def test_dark_mode_is_not_taken_for_wifi():
-    def asked(text):
-        return make([tool_call("open_system_setting", {"setting": "wifi", "direction": "on"})], [prism("do")]).handle(text, "hi-IN").action
-    assert asked("dark mode on karo").args["app"] == "Settings: dark mode"
-    assert asked("wifi on karo").tool == asked("internet chalu karo").tool == "open_system_setting"
+def test_empty_endings_are_dropped():
+    assert _no_last_question("लीजिए, 5 मिनट हो गया। बताइए और क्या करना है।") == "लीजिए, 5 मिनट हो गया।"
+    assert _no_last_question("Done, it's on. Let me know what else you need.") == "Done, it's on."
+    assert _no_last_question("मुझे वह नहीं मिला। क्या नाम कुछ और है?", questions=False).endswith("?")

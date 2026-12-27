@@ -83,10 +83,12 @@ class Operator(
                 doubted = null
                 if (loops.observe(screen.contentSignature)) return Outcome.failed("the same screen kept appearing, so the task was stopped")
                 if (screen.packageName == service.packageName) {
+                    val ourName = service.applicationInfo.loadLabel(service.packageManager).toString()
+                    if (taken.lastOrNull() in setOf("tapped $ourName", "opened $ourName")) return Outcome.done("$ourName is open now")
                     // The other app may only be slow to open, for example after a permission box.
                     service.awaitOtherApp()
                     if (service.appRoot()?.packageName != service.packageName) return@repeat
-                    if (taken.lastOrNull() != "went back") return stopped("the user came back to KaryaAI before the task was finished")
+                    if (taken.lastOrNull() != "went back") return stopped("the task is not finished, because KaryaAI was opened again while you were still working in the other app")
                     // Our own Back went one page too far.
                     taken[taken.lastIndex] = "went back too far, out of the app, and is now on the home screen"
                     open("")
@@ -109,6 +111,7 @@ class Operator(
                 hold()
                 when (step.status) {
                     "done" -> return Outcome.done(step.detail)
+                    "shown" -> return Outcome.shown(step.detail)
                     "unsure" -> return Outcome("unsure", detail = step.detail)
                     "stop" -> return stopped(step.detail)
                     "ask" -> {
@@ -159,9 +162,11 @@ class Operator(
                 service.expectChange()
                 val act = suspend { perform(step, item, onto, beforeAct) }
                 var problem = service.overlayState?.outOfTheWay(act) ?: act()
-                var after = if (problem == null || step.status == "tap") waitForChange(beforeAct, if (step.status == "tap") 2000 else 1500) else service.screen()
+                var after = if (problem == null || problem == NO_EFFECT) waitForChange(beforeAct, if (step.status == "tap") 2000 else 1500) else service.screen()
                 // Nothing to read any more means that something else has come up, not that nothing happened.
                 var changed = if (after == null) problem == null else after.fullSignature != beforeAct.fullSignature
+                // Some controls say no and still do it, such as the pictures for light and dark mode, and the brightness slider of some phones.
+                if (changed && problem == NO_EFFECT) problem = null
                 if (!changed && after != null && item != null && !isSystemPackage(beforeAct.packageName) && !isSystemDialogPackage(beforeAct.packageName) && mayOfferGesture(step.status, step.confirm, beforeAct.asksPermission, beforeAct.isPrivate, item.fullLabel)) {
                     // A click may have succeeded without a visible change. Never silently repeat it.
                     val answer = ask(step.copy(status = "ask", say = again(item.name), confirm = true, speech = null))
@@ -184,6 +189,7 @@ class Operator(
                     // A text box may not show us its words, so silence there is not failure.
                     !changed && step.status != "type" -> "$what, but nothing on the screen changed"
                     step.status == "hold" -> what + opened(beforeAct, after)
+                    step.status == "back" && after != null && after.packageName != beforeAct.packageName && after.packageName != service.packageName -> "$what, which left the app"
                     else -> what + switched(item, after)
                 }
                 val outcome = when {
@@ -194,7 +200,7 @@ class Operator(
                 menuOf = item?.name?.takeIf { step.status == "hold" && changed }
                 history += TaskStep(history.size + 1, beforeAct.fullSignature.toString(), step.status, step.item, outcome, after?.fullSignature?.toString().orEmpty())
                 if (step.status == "type" && problem == null && item != null && item.words != step.text) loops.progressed()
-                if (problem == null && outcome == "unchanged") doubted = beforeAct to what
+                if (outcome == "unchanged" || problem == NO_EFFECT) doubted = beforeAct to what
                 withoutChange = if (problem == null && (changed || step.status == "type")) 0 else withoutChange + 1
                 if (withoutChange >= MAX_STUCK) return Outcome.failed("the phone did not respond to the last steps, so the task is not finished; offer to explain it instead")
             }
@@ -263,7 +269,7 @@ class Operator(
             }
             else -> return "this version of the app cannot do that"
         }
-        return if (ok) null else "it did not work"
+        return if (ok) null else NO_EFFECT
     }
 
     /** Some rows show a switch that does not take the tap itself. The row around it does. */
@@ -431,6 +437,7 @@ class Operator(
 
     private companion object {
         const val MAX_STUCK = 4
+        const val NO_EFFECT = "it did not work"
         const val HOLD_MS = 700L
         val PRESSES = setOf("tap", "hold", "drag")
     }
@@ -446,6 +453,7 @@ internal fun Screen.typed(item: Item, words: String) = Typed(packageName, title,
 
 /** One line of the screen for the server: everything readable, but nothing the user typed. */
 internal fun Screen.lines(typed: Set<Typed>): List<ScreenElement> = parts.map { part ->
+    if (part.hidden) return@map ScreenElement(-1, HIDDEN_ROW, "text")
     val item = part.item ?: return@map ScreenElement(-1, Guard.mask(part.text).take(MAX_LABEL), "text")
     val label = if (item.kind == "field") {
         val inside = when {

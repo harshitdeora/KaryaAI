@@ -13,18 +13,20 @@ Haan / Nahi buttons and `complete` when an action finishes.
 
 from __future__ import annotations
 
+import contextvars
 import json
 import logging
 import re
 import uuid
 from types import SimpleNamespace as NS
 from dataclasses import dataclass, field
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from . import explain, facts, names, official, router
 from .phrases import phrase
 from .sarvam import Sarvam, SarvamError
-from .tools import HERE, OF_THE_PHONE, TOOLS, Tool, settings_page, tool_schemas
+from .tools import HERE, SETTINGS_PAGES, TOOLS, Tool, tool_schemas
 from .voices import LANGUAGE_NAMES, as_man, in_language, one_script
 
 log = logging.getLogger(__name__)
@@ -58,6 +60,9 @@ How to act:
 It finds the photo and the contact itself, so never call find_photo first, and never ask how the contact is saved, what is in the photo or when it was taken.
 - You can always see what is on their screen by calling read_screen. When they ask what "this" says or means, call it at once; never say that you cannot see it. When they ask you to fill in a form, call fill_form at once: it is the one on their screen.
 - For any other task inside an app, call use_phone at once, even if a name could mean several people. It looks at the screen, lets the user choose, and asks before sending. If no app is named for a message, use WhatsApp.
+- The brackets may also say what is open on the phone now. Work out what they mean from that. What the open app has or does, such as its tabs, lists, buttons, videos, chats and pages, going back in it, \
+and words such as this, isko or ye wala, is about the open app: call use_phone with app "this screen", not open_app. \
+A phone setting, another app they name, or a new alarm, timer, message or call has nothing to do with the open app: use what fits as if nothing was open. On the Home screen there are only app icons, so a task never starts at "this screen" there, unless it is about the icons.
 - When they want something pressed, opened, scrolled, closed or gone back to and name no app, it is on the screen they have open: call use_phone at once with app "this screen". \
 It can see the screen, so never ask which app is open or whether it is there.
 - When they give the answer for one box of the form or page they already have open ("last name me Bob likho"), call use_phone instead, with app "this screen". Keep their exact answer, and do not submit the form.
@@ -75,14 +80,14 @@ If asked, say you won't do that for their safety, and offer the UPI practice scr
 - Never call a link or message safe. If unsure, say it is not confirmed.
 
 After a tool runs you get its result. Say what happened in one sentence, the way you would tell a friend, in the language named in reply_in, based only on the result. Do not ask what they want next; you go on listening, so they can just say it:
-- "done": confirm it is done. If the detail holds an answer the user wanted, tell them the answer.
-- "shown": say what is now on the screen. But if the result says to have the user check something, \
+- "done": confirm it is done, and say what was done, by its name. If the detail says "You did this just now", it was not like that before. If the detail holds an answer the user wanted, tell them the answer.
+- "shown": say what is now on the screen. If the user must press something themselves, tell them exactly what, by its name. But if the result says to have the user check something, \
 say only that you asked for it and they should check it. Do not say it is done or on the screen.
 - "explain": do what how_to_reply in the result says.
 - "needs_confirmation": ask one clear yes/no question that names who and what, and say nothing else.
 - "refused": say briefly that it is risky, so you won't do it.
 - "cancelled": confirm you did not do it.
-- "stopped": the task was not finished. Say so, and why if a reason is given. Never say that you are doing it or will do it.
+- "stopped": the task was not finished. Say so, and exactly why if a reason is given: name what you could not find or where you got stuck. Never say that you are doing it or will do it.
 - "unsure": say what you did, and that they should check it because you could not confirm it.
 - "opened_site": say that the official website, by its name, is open. If the user wants help on it, they can tap the floating mic and ask.
 - "error": say what failed, using the reason given, and what they can try.
@@ -129,9 +134,13 @@ STOP_THRESHOLD = 0.2
 # How sure the second look must be that they want to learn.
 TEACH_THRESHOLD = 0.6
 NEW_THRESHOLD = 0.88  # that a reply is a new command and not an answer
-HERE_THRESHOLD = 0.6  # that a request is about the app on the screen
+HERE_THRESHOLD = 0.85  # that a request is about the app on the screen, although the model chose another one
+ELSEWHERE_THRESHOLD = 0.2  # below this, it is surely not about it
+COVERS_THRESHOLD = 0.2  # below this, the chosen tool does something else than they asked for
+MORE_THRESHOLD = 0.6  # that they want something inside the app, not only the app
 CLOSE_CALL = (0.1, 0.8)  # between these, doing or teaching is not clear yet
 CLAIM_THRESHOLD = 0.5
+STALL_THRESHOLD = 0.7
 PAY_THRESHOLD = 0.5
 # These ask at the step that matters, or change nothing by themselves.
 ASKS_LATER = {"use_phone", "fill_form", "read_screen", "official_site", "open_system_setting", "set_timer"}
@@ -265,6 +274,7 @@ class Agent:
         self.task_said = ""
         # The name of the app on the user's screen, if the phone said so.
         self.front = ""
+        self.now = ""
 
     # -- called by the phone ----------------------------------------------
 
@@ -342,7 +352,10 @@ class Agent:
     # -- a new request ----------------------------------------------------
 
     def _request(self, said: str, text: str, language: str, now: str) -> TurnResult:
+        self.now = now
         stamp = f"{language}, {now}" if now else language
+        if self.front:
+            stamp += f"; open on the phone now: {self.front}"
         turn: list[dict[str, Any]] = [{"role": "user", "content": f"[{stamp}] {said}"}]
 
         # Keep this narrow: unclear requests, questions, other languages and unknown apps use the normal safety path.
@@ -357,10 +370,14 @@ class Agent:
         msg = self.sarvam.chat(self._messages(turn), tools=tool_schemas())
         calls = msg.tool_calls or []
         notes: list[str] = []
-        claims, asks, pays, refuses = (False,) * 4 if calls else self._read_reply(text, msg.content)
+        claims, asks, pays, refuses, stalls = (False,) * 5 if calls else self._read_reply(text, msg.content)
         if pays:
             return self._refuse(turn[:1], language, None, [f"asked to pay, model said: {msg.content}"])
-        if claims:
+        if stalls and not claims:
+            # "Shall I open the settings?" to someone who just asked for that. What cannot be undone gets its yes at that very step.
+            notes.append(f"asked whether to do what was asked for: {msg.content}")
+            calls = self.sarvam.chat(self._messages(turn), tools=tool_schemas(), tool_choice="required").tool_calls or []
+        elif claims:
             # It said "alarm set" without setting one. Make it use the tool, or admit that nothing happened.
             notes.append(f"claimed an action without a tool: {msg.content}")
             log.warning(notes[-1])
@@ -375,10 +392,6 @@ class Agent:
             calls = self.sarvam.chat([*self._messages(turn), *again], tools=on_screen).tool_calls or []
             if calls:
                 notes.append(f"said that it cannot, then did: {msg.content}")
-        if not calls and self.front and (names.movement(text) or self.front != "Home screen" and names.pressed(text)):
-            # "Archive kholo": it asked what to open, or only talked about it. What they mean is on the screen, and the task asks if it is not.
-            notes.append(f"a press on the open screen, not a talk: {msg.content}")
-            calls = [NS(id=uuid.uuid4().hex, function=NS(name="use_phone", arguments=json.dumps({"goal": text[:300], "app": HERE}, ensure_ascii=False)))]
         if not calls:
             reply = _no_safe_claim(in_language(self.sarvam, _clean(msg.content, language), language), text, language)
             turn.append({"role": "assistant", "content": reply})
@@ -396,52 +409,34 @@ class Agent:
             self._remember(turn)
             return TurnResult(reply=reply, language=language, tool=name, mode=mode, notes=notes)
 
-        tool = TOOLS.get(name)
-        if tool is None:
-            notes.append(f"unknown tool {name}")
-            return finish({"status": "error", "reason": "this is not something you can do"}, None)
         try:
-            args = tool.validate(json.loads(call.function.arguments or "{}"))
+            tool, args = _read_tool(call)
         except ValueError as e:
-            notes.append(f"bad arguments: {e}")
-            return finish({"status": "error", "reason": f"details missing: {e}"}, None)
+            # "Open the stopwatch" became a timer of 0 seconds. Say what is wrong and let it choose again, or ask.
+            notes.append(f"bad call of {name}: {e}")
+            wrong = {"role": "tool", "tool_call_id": call.id, "content": json.dumps({"status": "error", "reason": f"{e}. {_CHOOSE_AGAIN}"})}
+            msg = self.sarvam.chat([*self._messages(turn), wrong], tools=tool_schemas())
+            if not msg.tool_calls:
+                reply = in_language(self.sarvam, _clean(msg.content, language), language)
+                self._remember([turn[0], {"role": "assistant", "content": reply}])
+                return TurnResult(reply=reply, language=language, asks=reply.rstrip().endswith("?"), notes=notes)
+            call = msg.tool_calls[0]
+            name = call.function.name
+            turn[-1] = _assistant_tool_message(call)
+            try:
+                tool, args = _read_tool(call)
+            except ValueError as again:
+                notes.append(f"and again {name}: {again}")
+                return finish({"status": "error", "reason": f"details missing: {again}"}, None)
 
-        if str(args.get("app", "")).strip().lower() in {"this screen", "current screen", "current", "this app"}:
-            args["app"] = HERE
-            page = settings_page(f"{args.get('goal', '')} {text}")
-            if name == "use_phone" and page in OF_THE_PHONE and not names.pressed(text) and not _ON_THIS_PAGE.search(text):
-                args["app"] = f"Settings: {page}"
-        elif name == "use_phone" and args.get("app", "").strip().lower() == "settings" and (page := settings_page(f"{args['goal']} {text}")):
-            args["app"] = f"Settings: {page}"
-        elif name == "use_phone" and self.front and not str(args.get("app", "")).lower().startswith("settings:") and (
-            # Going on in the open app keeps the page they are on. "Click on X" is about what they see, unless they named another app.
-            names.agreement(args["app"], self.front) > 1 or (names.pressed(text) and not names.mentioned(args["app"], text))
-        ):
-            args["app"] = HERE
+        if name == "use_phone":
+            args["app"] = self._place(args["app"])
 
         if name == "send_whatsapp_photo" and _MYSELF.fullmatch(args["contact_name"].strip()):
             args = {k: v for k, v in args.items() if k != "other_spelling"} | {"contact_name": "myself"}
             if not self._for_themselves(text):
                 notes.append("nobody was named, so asked who")
                 return finish({"status": "error", "reason": "they have not said who to send it to. Only ask them who, in one short question"}, None)
-
-        said = names.pressed(text)
-        if name == "open_app" and said and self.front and self.front != "Home screen" and (
-            not any(names.alike(n, args["app_name"]) for n in said) or names.agreement(self.front, args["app_name"]) == 1  # YouTube Shorts
-        ):
-            # "Shorts kholo" in YouTube, or "calls kholo" in WhatsApp: they named a part of the open app, and the model took an app for it.
-            name, tool, args = "use_phone", TOOLS["use_phone"], {"goal": text[:300], "app": HERE}
-            notes.append("open_app became a press on the open screen")
-        elif name == "open_system_setting" and (page := settings_page(text)) and page != args["setting"]:
-            # That tool knows only Wi-Fi and Bluetooth, and the model once used it for dark mode.
-            name, tool, args = "use_phone", TOOLS["use_phone"], {"goal": text[:300], "app": f"Settings: {page}"}
-        elif name == "read_screen" and said:
-            # "What's for dinner पे click करो": the name of a chat can sound like a question about the screen.
-            name, tool, args = "use_phone", TOOLS["use_phone"], {"goal": text[:300], "app": HERE}
-        elif name == "open_app" and self._wants_more(text):
-            # "Open the camera and switch to video" is a task, not only an app to open.
-            name, tool, args = "use_phone", TOOLS["use_phone"], {"goal": text[:300], "app": args["app_name"]}
-            notes.append("open_app became use_phone")
 
         if self.turns and args.get("taken_from", "any") != "any" and not self._says_when(text):
             args = {k: v for k, v in args.items() if k not in {"taken_from", "taken_to", "order"}}
@@ -451,9 +446,25 @@ class Agent:
         if name == "practice_upi" and self._pays(text):
             return self._refuse(turn[:1], language, name, notes)
 
-        mode, risky = ("do", False) if tool.own_screen or tool.on_server else self._prism_mode(text, tool, args, notes)
+        mode, risky, at = ("do", False, {}) if tool.own_screen or tool.on_server else self._prism_mode(text, tool, args, notes)
         if mode == "stop":
             return self._refuse(turn[:1], language, name, notes)
+
+        if mode == "do":
+            here, place = at.get("here"), args.get("app") or args.get("app_name")
+            if here is not None and here >= HERE_THRESHOLD and place != HERE:
+                # "Calls kholo" in WhatsApp: a part of the open app, and the model took an app for it.
+                name, tool, args = "use_phone", TOOLS["use_phone"], {"goal": args.get("goal", text[:300]), "app": HERE}
+            elif here is not None and here <= ELSEWHERE_THRESHOLD and place == HERE:
+                name, tool, args = self._choose_again(turn, call, tool, args, f"this is not about {self.front}, so it does not start at 'this screen'", notes)
+            elif at.get("covers", 1.0) <= COVERS_THRESHOLD:
+                name, tool, args = self._choose_again(turn, call, tool, args, f"{name} does not do what they asked for", notes)
+            elif name == "open_app" and at.get("more", 0.0) >= MORE_THRESHOLD:
+                # "Open the camera and switch to video" is a task, not only an app to open.
+                name, tool, args = "use_phone", TOOLS["use_phone"], {"goal": text[:300], "app": place}
+                notes.append("open_app became use_phone")
+            elif at.get("page"):
+                args["app"] = f"Settings: {at['page']}"
 
         if tool.on_server:
             fact = facts.check(self.sarvam, args["claim"], args["search_words"], language, LANGUAGE_NAMES.get(language, language), self._look_up)
@@ -477,12 +488,6 @@ class Agent:
         elif name == "fill_form":
             action = Action(action_id, "use_phone", {"goal": _form_goal(args["details"]), "app": HERE})
         else:
-            press = names.pressed(text) if name == "use_phone" and args["app"] == HERE else []
-            if press and _SEVERAL.search(text):
-                args = {**args, "goal": text[:300]}  # of "go back and open Calls", the model kept only the first half
-            elif press:
-                # In "आज क्या बनेगा पे click करो" the first words are a name. The model took only पे for it.
-                args = {**args, "goal": f'Press "{press[-1]}" on the screen that is open now'[:300]}
             action = Action(action_id, name, args)
 
         # use_phone asks at the step that matters, when the screen shows exactly what will happen.
@@ -514,17 +519,17 @@ class Agent:
             log.warning("prism unavailable, so the practice screen just opens: %s", e)
             return False
 
-    def _read_reply(self, asked: str, reply: str | None) -> tuple[bool, bool, bool, bool]:
-        """For a reply made without any tool: does it say something was done, does it need an answer, was a payment asked for, and does it say that it can't?"""
+    def _read_reply(self, asked: str, reply: str | None) -> tuple[bool, bool, bool, bool, bool]:
+        """For a reply made without any tool: does it say something was done, does it need an answer, was a payment asked for, does it say that it can't, and does it ask whether to do what they just asked for?"""
         if not reply or not reply.strip():
-            return (False,) * 4
+            return (False,) * 5
         questions = {
             "claims_done": {
                 "type": "noul",
                 "instructions": (
                     "Does the assistant's reply say that it has just done, or is now doing, something on the phone, "
                     "such as setting an alarm, opening a screen or sending a photo, or that a task or its steps are now finished? "
-                    "Or, when the user asked to change something, that it is like that already? "
+                    "Or that it has just tried, and what came of it or why it did not work? Or, when the user asked to change something, that it is like that already? "
                     "Offering, asking, explaining or refusing is not claiming."
                 ),
             },
@@ -533,6 +538,11 @@ class Agent:
                 "instructions": "Does the assistant's reply ask the user for a detail or a decision that it needs to go on?",
             },
             "pays": _PAYS,
+            "stalls": {
+                "type": "noul",
+                "instructions": "Did the user ask for something on the phone, and does the reply only ask whether to go ahead with that very thing, or whether to open the place where it is found?",
+                "criteria": {"true": "The user could only answer yes, do what I said", "false": "The reply asks for a missing detail, such as who, what, when or which one; or it explains the steps or gives the answer, even with an offer at the end; or it offers something they did not ask for"},
+            },
             "refuses": {
                 "type": "noul",
                 "instructions": (
@@ -543,10 +553,10 @@ class Agent:
         }
         try:
             answers = self.sarvam.decide({"user_said": asked, "assistant_reply": reply}, questions)
-            return answers["claims_done"].noul >= CLAIM_THRESHOLD, answers["asks"].noul >= 0.5, answers["pays"].noul >= PAY_THRESHOLD, answers["refuses"].noul >= 0.6
+            return answers["claims_done"].noul >= CLAIM_THRESHOLD, answers["asks"].noul >= 0.5, answers["pays"].noul >= PAY_THRESHOLD, answers["refuses"].noul >= 0.6, answers["stalls"].noul >= STALL_THRESHOLD
         except (SarvamError, KeyError, AttributeError, TypeError) as e:
             log.warning("prism unavailable, so the reply was not checked: %s", e)
-            return (False,) * 4
+            return (False,) * 5
 
     def _says_when(self, text: str) -> bool:
         """The model keeps the day of an earlier photo search in a new one, which then finds nothing."""
@@ -584,25 +594,55 @@ class Agent:
             log.warning("prism unavailable, so the yes or no question has to be enough: %s", e)
             return True
 
-    def _wants_more(self, text: str) -> bool:
+    def _choose_again(self, turn: list[dict[str, Any]], call: Any, tool: Tool, args: dict[str, Any], problem: str, notes: list[str]) -> tuple[str, Tool, dict[str, Any]]:
+        """The check says that this is not what they asked for. The model gets the reason and chooses once more."""
+        wrong = {"role": "tool", "tool_call_id": call.id, "content": json.dumps({"status": "error", "reason": (
+            f"{problem}. Choose the tool that does. Most things are use_phone, with the app or the page of the Settings where it starts, or 'this screen' if it is about {self.front or 'the open app'}"
+        )})}
+        try:
+            again = self.sarvam.chat([*self._messages(turn), wrong], tools=[t for t in tool_schemas() if t["function"]["name"] != tool.name or tool.name == "use_phone"], tool_choice="required").tool_calls or []
+            other, new = _read_tool(again[0]) if again else (tool, args)
+        except (SarvamError, ValueError) as e:
+            log.warning("kept the first choice: %s", e)
+            return tool.name, tool, args
+        notes.append(f"{problem}, so chose again: {other.name} {new}")
+        if other.name == "use_phone":
+            new["app"] = self._place(new["app"])
+        return other.name, other, new
+
+    def _place(self, app: str) -> str:
+        """Where a task starts, in the form that the phone knows."""
+        if app.strip().lower() in {"this screen", "current screen", "current", "this app"}:
+            return HERE
+        page = app.lower().removeprefix("settings:").strip()
+        if page in SETTINGS_PAGES:
+            return f"Settings: {page}"
+        if app.lower().startswith("settings:"):
+            return "Settings"  # There is no such page. The first one has a search.
+        # Going on in the open app keeps the page they are on.
+        return HERE if self.front and not app.lower().startswith("settings:") and names.agreement(app, self.front) > 1 else app
+
+    def _where(self, text: str) -> float | None:
+        """Is this about the app that is open? Asked without the model's choice, which would sway the answer."""
         question = {
             "type": "noul",
-            "instructions": "Does the user ask for something to be done inside the app, beyond opening it?",
+            "instructions": f"The user has {self.front} open on their phone and talks to a phone assistant. Do they mean something in {self.front}?",
             "criteria": {
-                "true": "They also want something searched, played, sent, changed, turned on or looked up there",
-                "false": "They only want the app opened, or a photo or video app opened to use themselves",
+                "true": f"They name a part of {self.front}, such as one of its tabs, lists, chats, videos or buttons, or only a movement such as back, down or close, or say this or it",
+                "false": f"They name another app or the assistant itself as the place to go, or want a setting or fact of the phone, a new message, call, alarm or timer that {self.front} is not for",
             },
         }
         try:
-            return self.sarvam.decide({"user_said": text}, {"more": question})["more"].noul >= 0.6
+            return self.sarvam.decide({"open_app": self.front, "user_said": text}, {"here": question})["here"].noul
         except (SarvamError, KeyError, AttributeError, TypeError) as e:
-            log.warning("prism unavailable, so only the app is opened: %s", e)
-            return False
+            log.warning("prism unavailable, so it starts where the model said: %s", e)
+            return None
 
-    def _prism_mode(self, text: str, tool: Tool, args: dict[str, Any], notes: list[str]) -> tuple[str, bool]:
-        """Ask Prism whether to do, teach or stop. If Prism fails, it is only explained."""
+    def _prism_mode(self, text: str, tool: Tool, args: dict[str, Any], notes: list[str]) -> tuple[str, bool, dict[str, Any]]:
+        """Ask Prism whether to do, teach or stop, and whether the model chose the right thing. If Prism fails, it is only explained."""
         state = {
             "user_said": text,
+            "phone_time": self.now or "unknown",
             "proposed_action": {"tool": tool.name, "what_it_does": tool.description, "arguments": args},
         }
         questions = {
@@ -635,23 +675,38 @@ class Agent:
                 ),
             },
         }
-        # The model that picks the tool is not told which app is open: it then took everything to be about that one.
-        elsewhere = bool(self.front) and tool.name == "use_phone" and args["app"] != HERE and not args["app"].lower().startswith("settings:")
-        if elsewhere:
-            questions["here"] = {
+        if tool.name == "use_phone" and args["app"].lower() == "settings":
+            questions["page"] = {
+                "type": "choice",
+                "instructions": "Which page of the phone's settings has what the user wants, or leads to it?",
+                "criteria": {**{page: f"The page {page}" for page in SETTINGS_PAGES}, "other": "None of these"},
+            }
+        if tool.name not in {"use_phone", "fill_form", "read_screen", "official_site", "explain_how"}:
+            questions["covers"] = {
                 "type": "noul",
-                "instructions": f"The user is looking at {self.front} on their phone. Is this request about what is on that screen or something to do in {self.front}?",
+                "instructions": "Does the proposed action, by itself, do what the user asked for?",
+                "criteria": {"true": "Once it is carried out, they have what they asked for", "false": "It does something else, or only a part of it"},
+            }
+        if tool.name == "open_app":
+            questions["more"] = {
+                "type": "noul",
+                "instructions": "Does the user ask for something inside the app, beyond opening it?",
                 "criteria": {
-                    "true": f"It is about what they see now, such as going back, scrolling, or opening, pressing or playing something that {self.front} has",
-                    "false": f"It names another app, or is something done elsewhere: a message or call while {self.front} is not for that, or a phone setting such as battery, storage or dark mode",
+                    "true": "They also want a certain part or page of it opened, or something searched, played, sent, changed, turned on or looked up there",
+                    "false": "They only want the app opened, or a photo or video app opened to use themselves",
                 },
             }
+        look = self.front and (tool.name == "open_app" or tool.name == "use_phone" and not args["app"].lower().startswith("settings"))
         try:
-            answers = self.sarvam.decide(state, questions)
-            if elsewhere and (here := answers.get("here")) is not None:
-                notes.append(f"about the open {self.front}: {here.noul:.2f}")
-                if here.noul >= HERE_THRESHOLD:
-                    args["app"] = HERE
+            with ThreadPoolExecutor(1) as pool:  # Neither needs the other.
+                about = pool.submit(contextvars.copy_context().run, self._where, text) if look else None
+                answers = self.sarvam.decide(state, questions)
+            at: dict[str, Any] = {k: answers[k].noul for k in ("covers", "more") if k in answers}
+            if about and (here := about.result()) is not None:
+                at["here"] = here
+            if "page" in answers and answers["page"].choice in SETTINGS_PAGES:
+                at["page"] = answers["page"].choice
+            notes.append(f"checked: {at}")
             mode, risky = answers["mode"].choice, answers["risky"].noul
             notes.append(f"prism: mode={mode} p={answers['mode'].probabilities} risky={risky:.2f}")
             if mode not in {"do", "teach", "stop"}:
@@ -663,10 +718,10 @@ class Agent:
                 again = self.sarvam.decide({"user_said": text}, {"mode": questions["mode"]})["mode"]
                 notes.append(f"looked again: mode={again.choice} p={again.probabilities}")
                 mode = "stop" if again.choice == "stop" else "teach" if again.probabilities["teach"] >= TEACH_THRESHOLD else "do"
-            return mode, risky >= 0.5
+            return mode, risky >= 0.5, at
         except (SarvamError, KeyError, AttributeError, TypeError, ValueError) as e:
             notes.append(f"prism unavailable, explaining instead: {e}")
-            return "teach", True
+            return "teach", True, {}
 
     # -- waiting for a yes ------------------------------------------------
 
@@ -757,8 +812,8 @@ class Agent:
         reply = _clean(msg.content, code)
         if code:
             reply = in_language(self.sarvam, reply, code)
-        if result.get("status") == "done":
-            reply = _no_last_question(reply)
+        if result.get("status") in {"done", "shown", "stopped", "unsure"}:
+            reply = _no_last_question(reply, questions=result.get("status") == "done")
         turn.append({"role": "assistant", "content": reply})
         return reply
 
@@ -785,14 +840,6 @@ class Agent:
 _YOU_CAN = (
     "(Note from the app: you can work in the phone's other apps and on the home screen, with use_phone: tap, type, scroll, hold, swipe, drag and delete. fill_form fills in the form "
     "on the screen. The app itself asks for a yes before anything that lasts. If that does what they asked for, call it now. If not, repeat your answer.)"
-)
-
-
-_ON_THIS_PAGE = re.compile(r"\b(here|this|yahan|yahaan|isme|ismein|is (?:app|screen|page))\b|यहाँ|यहां|इसमें|इस (?:ऐप|स्क्रीन|पेज)", re.I)
-# "Go back and open Calls" is more than one press, and "the second one" is no name.
-_SEVERAL = re.compile(
-    r"\b(and|then|aur|phir|fir|baad|jao|first|second|third|last|pehla|pehli|pehle|doosra|doosri|dusra|dusri|teesra|teesri|aakhri|this|that|it|isko|ise|yeh?)\b"
-    r"|(?:^|\s)(और|फिर|बाद|जाओ|पहला|पहली|पहले|दूसरा|दूसरी|दूसरे|तीसरा|तीसरी|आखिरी|आख़िरी|इसको|इसे|यह|ये|आणि|અને|আর|এবং|மற்றும்|మరియు|ಮತ್ತು|ਅਤੇ|ଏବଂ|പിന്നെ)(?=\s)", re.I
 )
 
 
@@ -830,12 +877,30 @@ def _clean(content: str | None, language: str) -> str:
     return one_script(re.sub(r"[*_#`]", "", text.strip())) or phrase("failed", language)
 
 
-def _no_last_question(reply: str) -> str:
+# "Tell me what else to do." It says nothing, and the prompt alone does not stop it.
+_FILLER = re.compile(
+    r"\b(what|anything|something) (else|next)\b|\blet me know\b|\btell me (what|if)\b|(और|अब|आगे) (क्या|कुछ) (करना|करूँ|करूं|चाहिए|मदद)|(कोई|कुछ) और (काम|मदद|चीज़)|\baur (kya|kuch) (karna|chahiye|madad)\b", re.I
+)
+
+
+def _no_last_question(reply: str, questions: bool = True) -> str:
     """"The clock is open. What do you need with it?" The microphone stays on anyway, and a question would keep the panel in the way."""
     sentences = re.split(r"(?<=[.!?।॥])\s+", reply.strip())
-    while len(sentences) > 1 and sentences[-1].endswith("?"):
+    while len(sentences) > 1 and (_FILLER.search(sentences[-1]) or questions and sentences[-1].endswith("?")):
         sentences.pop()
     return " ".join(sentences)
+
+
+_CHOOSE_AGAIN = (
+    "Perhaps this is the wrong tool: use_phone can do anything else inside an app. If one fits what the user said, call it now. If the user really left out a detail, ask for it in one short question"
+)
+
+
+def _read_tool(call) -> tuple[Tool, dict[str, Any]]:
+    tool = TOOLS.get(call.function.name)
+    if tool is None:
+        raise ValueError(f"there is no tool called {call.function.name}")
+    return tool, tool.validate(json.loads(call.function.arguments or "{}"))
 
 
 def _no_safe_claim(reply: str, asked: str, language: str) -> str:

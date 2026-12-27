@@ -457,6 +457,29 @@ class AwaitChangeTest {
     }
 }
 
+class HiddenRowTest {
+    private fun hides(end: Int?, top: Int) = app.karyaai.screen.hidesRow(end, top, screenWidth = 1080)
+
+    @Test fun `a gap as high as a row means that a row is missing`() {
+        // Developer options on a OnePlus: USB debugging is on the screen from 580 to 733, and Android leaves it out.
+        assertTrue(hides(end = 580, top = 733))
+        assertFalse(hides(end = 733, top = 733))
+        assertFalse(hides(end = 480, top = 528)) // the space between two groups
+        assertFalse(hides(end = null, top = 900)) // the first row
+    }
+
+    @Test fun `a slider is called by its name and not by its value`() {
+        assertEquals("Brightness", app.karyaai.screen.sliderName("722,Brightness"))
+        assertEquals("Ring volume", app.karyaai.screen.sliderName("Ring volume"))
+        assertEquals("12, 34", app.karyaai.screen.sliderName("12, 34")) // no name to be found here
+    }
+
+    @Test fun `the server knows the words for a hidden row`() {
+        val words = Regex("HIDDEN = \"(.+)\"").find(java.io.File("../../server/karya/operate.py").readText())!!.groupValues[1]
+        assertTrue(app.karyaai.screen.HIDDEN_ROW.startsWith(words))
+    }
+}
+
 class SettingsPagesTest {
     private fun page(start: String) = app.karyaai.phone.SettingsPages.pageOf(start)
 

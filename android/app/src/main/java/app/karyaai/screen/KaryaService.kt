@@ -133,7 +133,16 @@ class KaryaService : AccessibilityService() {
             }
             found
         } ?: return null
-        return awaitStableTree(initial, { screen() }, { it.settleSignature }, { delay(quietMs) })
+        var settled = awaitStableTree(initial, { screen() }, { it.settleSignature }, { delay(quietMs) })
+        // A page that has only its title yet looks finished, because nothing moves. Its list can take seconds to come.
+        withTimeoutOrNull(BLANK_MS) {
+            while (settled.isBlank) {
+                delay(150)
+                val now = screen() ?: continue
+                if (!now.isBlank) settled = awaitStableTree(now, { screen() }, { it.settleSignature }, { delay(quietMs) })
+            }
+        }
+        return settled
     }
 
     /** Not on the main thread: a busy app answers late, and until then the user could not even stop us. */
@@ -147,6 +156,7 @@ class KaryaService : AccessibilityService() {
     val overlayState: OverlayState? get() = overlay?.state
 
     companion object {
+        private const val BLANK_MS = 5000L
         private val _running = MutableStateFlow<KaryaService?>(null)
 
         /** The live service, or null while the user has it switched off. */

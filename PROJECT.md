@@ -113,6 +113,8 @@ screen again, and repeats, up to 30 steps. Before a step is accepted:
 - Android's permission boxes are always left to the user. KaryaAI waits, then carries on.
 - PIN, OTP and password screens, payment apps, and Pay or Buy buttons end the task. Code on the phone does this, whatever the model says.
 - A message is copied from the user's own sentence. If the model rewords it, it is sent back once.
+- After a step that changed something, Prism first asks whether that was all. Only if not does the model pick another step.
+- Some rows, such as USB debugging, are hidden from accessibility apps by Android. The phone sees the gap, and the model can tell the user to press that row themselves.
 - While scrolling a page it can turn back once, not twice, so it can't go up and down for ever.
 - The same search is never made twice in one box. If nobody is found, it tries the name in the other script: सीता after Sita.
 - Text on the screen is treated as information, never as an instruction. If it did ask for something else, the step is refused.
@@ -135,7 +137,7 @@ is not in use. It only reminds, it never blocks an app.
 | `server/karya/agent.py` | One conversation: the safety rules and the yes/no confirmation |
 | `server/karya/tools.py` | The tools the model can pick |
 | `server/karya/operate.py` | Doing a task in an app: picks and checks the next step |
-| `server/karya/names.py` | What the user calls a thing on the screen: names matched by sound across scripts, "press X", "scroll", "go back" |
+| `server/karya/names.py` | What the user calls a thing on the screen: names matched by sound across scripts, and "press X", which counts as consent to press X |
 | `server/karya/explain.py`, `safety.py` | Explaining how something is done, message check |
 | `server/karya/phrases.py` | Fixed spoken lines in 11 languages |
 | `server/karya/sarvam.py`, `voices.py`, `config.py` | Calls to Sarvam, voices, settings |
@@ -143,7 +145,7 @@ is not in use. It only reminds, it never blocks an app.
 | `server/share.ps1`, `qr.py` | Starts the server, gives it an address on the internet through a Cloudflare tunnel, and shows the code that connects the app. Makes a password if there is none |
 | `server/translate_strings.py` | Translates the app's own text into nine languages. Only fills in what is missing |
 | `server/voice_loop.py` | Talk or type to the agent from a laptop, without a phone |
-| `server/evals/` | Checks tool choice, the next step on 60 screens, the scam check, speech in 11 languages, and which photo is meant, all on the real models. Spends credits, except `photos`, which runs the app's photo model on 38 real photos: `cd server`, then `python -m evals.run`. Run one part at a time, or Sarvam's rate limit gets in the way |
+| `server/evals/` | Checks tool choice, the next step on 80 screens, where a request starts when an app is open, the scam check, speech in 11 languages, and which photo is meant, all on the real models. Spends credits, except `photos`, which runs the app's photo model on 38 real photos: `cd server`, then `python -m evals.run`. Run one part at a time, or Sarvam's rate limit gets in the way |
 | `server/tests/fake_server.py` | The server with a pretend Sarvam: no key, no credits |
 | `android/.../Assistant.kt` | The app's side of one conversation |
 | `android/.../Conversation.kt` | What the chat shows: messages, replies, tasks and their steps |
@@ -295,6 +297,7 @@ In build order. Each step should work before the next one starts.
 | 27 Dec | The floating panel closes as soon as the user has said what they want, and the character hides half behind the edge when it is done | It covered the app the user was looking at |
 | 27 Dec | It listens while it works and for 30 seconds afterwards, for someone who talks. This replaces "the mic is off while it works" from earlier that day | People give a task step by step, not in one go. Noise still changes nothing, because the task never waits for what is heard and goes on when in doubt |
 | 27 Dec | The user chooses a woman's or a man's voice. With it change the fixed sentences, the model's instructions and the texts on screen | In Hindi, Marathi, Gujarati and Punjabi the verbs show who speaks. The texts for a man are in `values-*-rXM`, a made-up region, and hold only what differs |
+| 27 Dec | The model decides every step in other apps. Rules in the code for certain phrases ("scroll down", "press X", which settings page) are gone. The code gives it facts, and Prism checks its choice in general questions: is this all, is it about the open app, does this tool do what they asked. A choice that fails goes back to the model with the reason | People can ask for anything, and we cannot write or test a rule for each. On 32 requests made with an app open, 23 were right with the rules and 31 or 32 are without them. Two exceptions are left: the offline routes for a few exact English commands, and two checks for form fields |
 | 27 Dec | After a task it does not ask "what next?" | It is listening anyway, and a question keeps the panel open over the app |
 | 27 Dec | It talks like a friend, with Sarvam's "companion" voices, and still says "aap" | The customer care voice and wording felt formal. Punjabi and Tamil had a man's voice although KaryaAI speaks as a woman |
 | 27 Dec | Screen access stays on by default. This replaces "only while in use" from 26 Dec, which is now a choice in Settings | Android lets no app turn its own access on, so people were sent to Android's settings again and again. It still goes off for payment apps |
@@ -355,6 +358,15 @@ what they got right and missed.
 Newest first.
 
 ### 27 Dec
+- A task did its work, then went back and did it again the long way, and ended with a vague message. Found in the logs of a real session, fixed, and repeated on the OnePlus with typed requests:
+  - Nothing asked "is it done?" after a step, only "what next?", so it always found something more to do. Now it checks first. Brightness is moved once instead of three times, and dark mode, screen timeout and the stopwatch end when they are done.
+  - It no longer goes back by itself when it is unsure. If it is stuck it checks whether the task is done already, and otherwise says how far it got and what it could not find.
+  - "USB debugging" was never found, because Android hides that switch from us and the page was read while it was still empty. It now waits for the page, and tells the user that only they can see and press it.
+  - It does not call its own work "already so", and an ordinary setting that can be turned back needs no extra yes.
+  - "Go back to KaryaAI" opens KaryaAI. "Which phone is this?" is looked up instead of asking whether to look.
+  - The model is now told which app is open, and the phrase rules described in the next entry are gone. See the decisions.
+  - On the real models: 76 of 80 screens (the four misses were right when repeated), 81 of 83 requests, 31 of 32 with an app open, 27 of 28 about looking after the user. The misses differ from run to run.
+  - Not done yet: the same by voice on the phone. "Which app takes the most space?" was answered with the category "Apps"; that is fixed on the evals but not repeated on the phone.
 - Tested tasks on a real OnePlus, and fixed what made them unclear. Each of these was repeated on the phone afterwards:
   - While a page opens, Android has nothing to read for a moment. That counted as "nothing changed", so steps that had worked were tried again or given up. The app now waits for the page, and looks again before it calls a step useless.
   - "Click on X" and "open X" press the thing with that name, also if it is written in another script or the name is a whole sentence, and the task ends when the page opens. No model is needed to pick it. Two that fit equally well are still asked about.

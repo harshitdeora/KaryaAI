@@ -37,8 +37,8 @@ def prism(mode=None, risky=0.0, yes=None, new_request=0.0):
     return answers
 
 
-def reply_check(claims=0.0, asks=0.0, pays=0.0, refuses=0.0):
-    return {"claims_done": noul(claims), "asks": noul(asks), "pays": noul(pays), "refuses": noul(refuses)}
+def reply_check(claims=0.0, asks=0.0, pays=0.0, refuses=0.0, stalls=0.0):
+    return {"claims_done": noul(claims), "asks": noul(asks), "pays": noul(pays), "refuses": noul(refuses), "stalls": noul(stalls)}
 
 
 def silence(seconds=0.6, rate=16_000) -> bytes:
@@ -73,7 +73,7 @@ class ScriptedSarvam:
 
     def decide(self, state, questions):
         self.decide_calls.append((state, questions))
-        if not self.decisions and set(questions) == {"claims_done", "asks", "pays", "refuses"}:
+        if not self.decisions and set(questions) == {"claims_done", "asks", "pays", "refuses", "stalls"}:
             return reply_check()  # most tests are not about this check
         return self._next(self.decisions)
 

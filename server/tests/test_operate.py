@@ -1,5 +1,7 @@
 """Doing a task on the screen: the rules that hold whatever the model says."""
 
+from types import SimpleNamespace as NS
+
 import pytest
 
 from karya import names, operate
@@ -87,12 +89,13 @@ def test_it_leaves_the_wrong_chat_if_the_model_has_no_better_idea():
 def test_doubtful_step_is_never_executed_after_retries():
     tap = tool_call("tap", {"item": 3})
     m, _ = move([tap] * operate.MAX_TRIES, [ok(fits=0.1)] * operate.MAX_TRIES)
-    assert m.status == "ask" and m.item is None and m.say.endswith("?")
+    # It says how far it got. "What should I do next?" helped nobody.
+    assert m.status == "stop" and m.item is None and "Chat" in m.detail
     m, _ = move([tap, *[text_msg("hmm")] * 3], [ok(fits=0.1)])
-    assert m.status == "ask" and m.item is None
+    assert m.status == "stop" and m.item is None
     send = tool_call("tap", {"item": 1})
     m, _ = move([send] * operate.MAX_TRIES, [ok(fits=0.1, commits=0.9)] * operate.MAX_TRIES)
-    assert m.status == "ask" and m.item is None and not m.confirm
+    assert m.status == "stop" and m.item is None and not m.confirm
 
 
 def test_its_own_work_is_not_called_already_done():
@@ -159,7 +162,7 @@ def test_a_single_choice_is_not_offered():
 )
 def test_impossible_steps_never_reach_the_phone(bad):
     m, _ = move([bad] * operate.MAX_TRIES)
-    assert m.status == "ask" and m.item is None
+    assert m.status == "stop" and m.item is None
 
 
 def test_finished_only_when_the_screen_agrees():
@@ -308,7 +311,7 @@ def test_fuzzy_does_not_execute_when_safety_check_requires_confirmation(monkeypa
     monkeypatch.setattr(operate, "_check", needs_confirmation)
     model = ScriptedSarvam([call] * operate.MAX_TRIES)
     result = operate.next_move(model, "adjust display", "en-IN", "app", "Display", controls, [], [], (False, False))
-    assert result.status == "ask" and result.item is None
+    assert result.status == "stop" and result.item is None
 
 
 def test_an_earlier_failed_structured_step_is_not_repeated():
@@ -316,7 +319,7 @@ def test_an_earlier_failed_structured_step_is_not_repeated():
         {"step": 1, "screen_sig": "abc", "action": "tap", "node_id": 3, "outcome": "failed"},
         {"step": 2, "screen_sig": "xyz", "action": "back", "node_id": None, "outcome": "changed"},
     ]
-    sarvam = ScriptedSarvam([tool_call("tap", {"item": 3}), tool_call("go_back", {})])
+    sarvam = ScriptedSarvam([tool_call("tap", {"item": 3}), tool_call("go_back", {})], [{"enough": NS(probabilities={"movement": 0.0})}])
     result = operate.next_move(sarvam, "turn on dark mode", "en-IN", "app", "Display", LINES, [], [], (False, False), structured=history, screen_sig="abc")
     assert result.status == "back" and any("already failed" in note for note in result.notes)
 
@@ -345,14 +348,11 @@ def test_pressing_what_is_selected_already_is_questioned_once():
     assert run(tool_call("tap", {"item": 0}), tool_call("tap", {"item": 0})).item == 0
 
 
-def test_a_tap_that_led_nowhere_is_undone_before_asking():
-    def run(last):
-        chats = [tool_call("tap", {"item": 99})] * operate.MAX_TRIES
-        return operate.next_move(ScriptedSarvam(chats, []), "Delete the 6 am alarm", "en-IN", "clock", "", LINES, ["opened Clock", last], [], (False, False))
-
-    assert run("tapped 6:00 AM").status == "back"
-    assert run("went back").status == "ask"
-    assert run('tapped Send, which the user agreed to: "Send hi to Mummy?"').status == "ask"
+def test_without_a_good_step_it_stops_and_says_how_far_it_got():
+    # Going back by itself undid pages that were right, and then the whole way was done again.
+    chats = [tool_call("tap", {"item": 99})] * operate.MAX_TRIES
+    m = operate.next_move(ScriptedSarvam(chats, []), "Delete the 6 am alarm", "en-IN", "clock", "Alarm", LINES, ["opened Clock", "tapped 6:00 AM"], [], (False, False))
+    assert m.status == "stop" and "Alarm" in m.detail and "tapped 6:00 AM" in m.detail
 
 
 def test_a_question_is_in_the_users_language_and_without_our_numbers():
@@ -402,27 +402,10 @@ def press(said, taken=STARTED, chats=(), decisions=None, history=(), title="Chat
     return operate.next_move(s, "Press it", "hi-IN", "app", title, CHATS, taken, [], (True, False), said=said, structured=list(history)), s
 
 
-@pytest.mark.parametrize("said, item", [
-    ("archive पर click करो।", 1),
-    ("आज क्या बनेगा पे click करो।", 2),  # the name is a whole sentence, in the other script
-    ("ज़ुबिन मेहरा की चैट खोलो", 4),
-    ("Open Zubin Khanna please", 5),
-])
-def test_the_named_thing_is_pressed_at_once(said, item):
-    m, s = press(said)
-    assert (m.status, m.item, m.confirm, s.chat_calls) == ("tap", item, False, [])
-
-
 def test_two_of_the_same_name_are_not_guessed():
     question = tool_call("ask_user", {"question": "Which Zubin?", "options": [4, 5]})
     m, _ = press("Zubin पर click करो", chats=[question], decisions=[{"strange": noul(0.0)}])
     assert (m.status, m.options) == ("ask", ["Zubin Mehra · ok", "Zubin Khanna · hi"])
-
-
-def test_one_press_is_the_whole_task():
-    changed = [{"action": "tap", "outcome": "changed"}]
-    m, s = press("archive पर click करो", [*STARTED, "tapped Archived"], history=changed, title="Archived")
-    assert m.status == "done" and "Archived" in m.detail and not s.chat_calls and not s.decide_calls
 
 
 @pytest.mark.parametrize("last, outcome", [("tapped Archived: it did not work", "failed"), ("tapped More options", "changed")])
@@ -431,34 +414,10 @@ def test_a_press_that_failed_or_was_another_one_is_not_the_end(last, outcome):
     assert m.status == "back"
 
 
-def test_pressing_what_is_open_already_says_so():
-    m, _ = press("archive पर click करो", [*STARTED, "tapped Archived, but nothing on the screen changed"], history=[{"action": "tap", "outcome": "unchanged"}])
-    assert m.status == "done" and "already" in m.detail
-
-
-def test_the_last_of_several_steps_ends_the_task():
-    changed = [{"action": "tap", "outcome": "changed"}]
-    m, s = press("back jao aur archive kholo", [*STARTED, "went back", "tapped Archived"], history=changed)
-    assert m.status == "done" and not s.chat_calls
-    m, _ = press("archive kholo aur neeche scroll karo", [*STARTED, "tapped Archived"], [tool_call("scroll", {"direction": "down"})], history=changed)
-    assert m.status == "scroll_down"
-
-
 def test_typing_into_a_search_button_opens_it_first():
     items = {1: {"id": 1, "label": "Search YouTube", "kind": "button"}, 2: {"id": 2, "label": "Send", "kind": "button"}}
     assert operate._to_move("type_text", {"item": 1, "text": "x"}, items, (False, False), "")[0].status == "tap"
     assert operate._to_move("type_text", {"item": 2, "text": "x"}, items, (False, False), "")[0] is None
-
-
-def test_pressing_send_by_name_still_waits_for_a_yes():
-    s = ScriptedSarvam([SAME], [ok(commits=0.9), {"wanted": noul(0.9)}])
-    m = operate.next_move(s, "Press Send", "en-IN", "app", "Chat", LINES, STARTED, [], (False, False), said="press send")
-    assert (m.status, m.item, m.confirm) == ("tap", 1, True)
-
-
-def test_a_payment_is_never_pressed_by_name():
-    m = operate.next_move(ScriptedSarvam(), "Press Pay", "en-IN", "app", "Chat", LINES, STARTED, [], (False, False), said="press Pay 299")
-    assert m.status != "tap"
 
 
 def test_a_statement_with_one_choice_becomes_a_yes_or_no_question():
@@ -479,51 +438,23 @@ def test_a_name_the_user_said_is_not_a_guess():
     assert (m.status, m.item) == ("tap", 2)
 
 
-def test_a_page_of_settings_that_is_not_listed_is_opened_directly():
-    def ask(taken, steps=()):
-        return operate.next_move(ScriptedSarvam(), "Press it", "hi-IN", "com.android.settings", "Hotspot", LINES[:1], taken, [], (False, False), said="battery pe click karo", structured=list(steps))
-    m = ask(STARTED)
-    assert (m.status, m.text) == ("open", "Settings: battery")
-    assert ask([*STARTED, "opened Settings: battery"], [{"action": "open", "outcome": "changed"}]).status == "done"
-
-
-@pytest.mark.parametrize("said, status", [
-    ("neeche scroll karo", "scroll_down"), ("थोड़ा ऊपर स्क्रॉल करो", "scroll_up"), ("scroll down", "scroll_down"), ("wapas jao", "back"), ("home screen pe jao", "open"),
-])
-def test_a_simple_move_is_made_once(said, status):
-    s = ScriptedSarvam()
-    def step(taken):
-        return operate.next_move(s, "Do it", "hi-IN", "app", "Chats", CHATS, taken, [], (True, True), said=said)
-    assert step(STARTED).status == status
-    assert step([*STARTED, "scrolled down"]).status == "done" and not s.chat_calls
-
-
-@pytest.mark.parametrize("said", ["scroll down till you find Settings", "back jao aur calls kholo", "neeche scroll karo aur Zubin kholo", "back camera chalu karo"])
-def test_longer_requests_are_not_one_move(said):
-    assert names.movement(said) == ""
-
-
-def test_the_open_tab_is_not_looked_for_elsewhere():
-    lines = [*CHATS, {"id": -1, "label": "Status", "kind": "text", "on": None}]
-    m = operate.next_move(ScriptedSarvam(), "Press it", "hi-IN", "app", "Chats", lines, STARTED, [], (False, False), said="status pe click karo")
-    assert m.status == "done" and "already" in m.detail
+def test_a_movement_is_made_once_unless_more_is_needed():
+    def step(enough, taken=(*STARTED, "scrolled down"), last="scroll_down"):
+        s = ScriptedSarvam([tool_call("scroll", {"direction": "down"})], [{"enough": NS(probabilities={"movement": enough})}])
+        return operate.next_move(s, "Do it", "hi-IN", "app", "Chats", CHATS, list(taken), [], (True, True), said="neeche scroll karo", structured=[{"action": last, "outcome": "changed"}])
+    m = step(0.95)
+    assert m.status == "done" and "scrolled down" in m.detail
+    assert step(0.1).status == "scroll_down"  # looking for something
+    assert step(0.95, [*STARTED, "went back"], "back").status == "scroll_down"  # another movement than the last one
 
 
 def test_a_tab_named_calls_needs_no_yes_but_a_call_does():
     def asked(label, commits):
         lines = [{"id": 1, "label": label, "kind": "item", "on": None}]
-        s = ScriptedSarvam([SAME], [ok(commits=commits), {"wanted": noul(0.9)}])
+        s = ScriptedSarvam([tool_call("tap", {"item": 1}), SAME], [ok(commits=commits), {"wanted": noul(0.9)}])
         return operate.next_move(s, "Press it", "hi-IN", "app", "Chats", lines, STARTED, [], (False, False), said=f"{label} dabao").confirm
     assert not asked("Calls", 0.8)
     assert asked("Voice call", 0.8) and asked("Call Zubin", 0.95)
-
-
-def test_what_scrolled_away_is_looked_for_above_first():
-    def step(taken, up=True):
-        s = ScriptedSarvam([tool_call("go_back", {})])
-        return operate.next_move(s, "Press it", "hi-IN", "app", "Chats", CHATS[2:], taken, [], (True, up), said="archive kholo").status
-    assert step(STARTED) == step([*STARTED, "scrolled up"]) == "scroll_up"
-    assert step(STARTED, up=False) == step([*STARTED, "scrolled up", "scrolled up", "scrolled up"]) == "back"
 
 
 def test_a_shaky_tap_is_not_tried():
@@ -539,6 +470,137 @@ def test_names_agree_across_scripts(name, label, same):
     assert bool(names.agreement(name, label)) == same
 
 
-@pytest.mark.parametrize("said", ["Ravi ko message karo", "खोलो", "what is this", "archive kholo aur phir delete karo"])
+@pytest.mark.parametrize("said", ["Ravi ko message karo", "खोलो", "what is this"])
 def test_other_requests_are_not_a_press(said):
-    assert names.find(names.pressed(said), {1: "Archived", 2: "Ravi"}) is None
+    assert names.pressed(said) == []
+
+
+# -- is it done already? --------------------------------------------------
+
+TIMEOUT = [
+    {"id": 0, "label": "Auto screen off\n5 minutes", "kind": "item", "on": None},
+    {"id": 1, "label": "Brightness\nat 10%", "kind": "slider", "on": None},
+]
+
+
+def after(taken, decisions, action="tap", outcome="changed", chats=(), goal="Set the screen timeout to 5 minutes", lines=TIMEOUT, app="com.android.settings"):
+    s = ScriptedSarvam(chats, decisions)
+    last = {"step": 1, "action": action, "outcome": outcome, "screen_sig": "1", "after_sig": "2"}
+    return operate.next_move(s, goal, "en-IN", app, "Display", lines, taken, [], (False, False), structured=[last], screen_sig="2"), s
+
+
+def test_it_stops_at_the_step_that_did_it():
+    m, s = after(["opened Settings: display", "tapped 5 minutes"], [{"done": noul(0.95), "tell": noul(0.05)}])
+    assert m.status == "done" and "You did this just now: tapped 5 minutes" in m.detail
+    assert not s.chat_calls  # nobody was asked for one more step
+
+
+def test_it_knows_that_the_tab_it_tapped_is_open_now():
+    tab = [{"id": -1, "label": "Stopwatch", "kind": "text", "on": None}, {"id": 1, "label": "Start", "kind": "item", "on": None}]
+    m, s = after(["opened Clock", "tapped Stopwatch"], [{"done": noul(0.9), "tell": noul(0.0)}], lines=tab, goal="Open the stopwatch")
+    assert m.status == "done" and "open now" in s.decide_calls[0][0]["steps_so_far"][-1] and "open now" not in m.detail
+    _, s = after(["opened Clock", "tapped Start"], [{"done": noul(0.9), "tell": noul(0.0)}], lines=tab, goal="Start the stopwatch")
+    assert "open now" not in s.decide_calls[0][0]["steps_so_far"][-1]
+
+
+def test_no_next_step_can_mean_that_it_is_done():
+    bad = [tool_call("tap", {"item": 99})] * operate.MAX_TRIES
+    judged = {"done": noul(0.7), "tell": noul(0.0)}
+    m, _ = after(["opened Settings: display", "tapped 5 minutes"], [judged, {"finished": noul(0.95)}], chats=bad)
+    assert m.status == "done" and "tapped 5 minutes" in m.detail
+    m, _ = after(["opened Settings: display", "tapped 5 minutes"], [judged, {"finished": noul(0.6)}], chats=bad)
+    assert m.status == "stop"
+
+
+def test_a_slider_is_moved_once():
+    m, _ = after(["opened Settings: display", "set Brightness to 10%"], [{"done": noul(0.9), "tell": noul(0.1)}], action="slide", goal="Turn the brightness down")
+    assert m.status == "done"
+
+
+def test_it_goes_on_when_something_is_left_or_an_answer_is_wanted():
+    scroll = tool_call("tap", {"item": 0})
+    for answer in ({"done": noul(0.4), "tell": noul(0.0)}, {"done": noul(0.95), "tell": noul(0.9)}, SarvamError("down", 503)):
+        m, _ = after(["opened Settings: display", "tapped Display"], [answer, ok()], chats=[scroll])
+        assert m.status == "tap"
+
+
+def test_looking_around_or_a_failed_step_is_never_the_end():
+    for action, outcome in (("scroll_down", "changed"), ("back", "changed"), ("tap", "unchanged"), ("tap", "failed")):
+        m, s = after(["opened Settings: display", "x"], [ok()], action=action, outcome=outcome, chats=[tool_call("tap", {"item": 0})])
+        assert m.status == "tap" and all("done" not in q for _, q in s.decide_calls)
+
+
+def test_its_own_work_is_not_called_already_so():
+    finish = tool_call("finish", {"result": "The screen timeout is already 5 minutes, nothing was changed"})
+    taken = ["opened Settings: display", "tapped 5 minutes", "scrolled down"]
+    m, _ = after(taken[:2], [{"done": noul(0.1), "tell": noul(0.0)}, {"finished": noul(0.9), "own_work": noul(0.9)}], chats=[finish])
+    assert "already" not in m.detail and "tapped 5 minutes" in m.detail
+    m, _ = after(taken[:2], [{"done": noul(0.1), "tell": noul(0.0)}, {"finished": noul(0.9), "own_work": noul(0.1)}], chats=[finish])
+    assert "already" in m.detail  # it really was
+
+
+def test_an_ordinary_setting_needs_no_yes_but_a_lasting_one_does():
+    lines = [{"id": 0, "label": "5 minutes", "kind": "item", "on": None}, {"id": 1, "label": "Erase all data", "kind": "item", "on": None}]
+    taken = ["opened Settings: display"]
+    m, _ = after(taken, [ok(fits=0.97, commits=0.7)], action="open", chats=[tool_call("tap", {"item": 0})], lines=lines)
+    assert m.status == "tap" and not m.confirm
+    erase = [tool_call("tap", {"item": 1}), tool_call("compare", {"named": "", "on_screen": "", "same": "unknown"})]
+    m, _ = after(taken, [ok(fits=0.97, commits=0.7), {"wanted": noul(0.9)}], action="open", chats=erase, lines=lines)
+    assert m.confirm
+
+
+DEVELOPER = [
+    {"id": -1, "label": "Debugging", "kind": "text", "on": None},
+    {"id": 0, "label": "Allow mock modem", "kind": "switch", "on": False},
+    {"id": -1, "label": operate.HIDDEN + " from you, often a switch.)", "kind": "text", "on": None},
+    {"id": 1, "label": "Revoke USB debugging authorisations", "kind": "item", "on": None},
+]
+
+
+def developer(chats, decisions, lines=DEVELOPER, goal="Turn on USB debugging"):
+    s = ScriptedSarvam(chats, decisions)
+    return operate.next_move(s, goal, "en-IN", "com.android.settings", "Developer Options", lines, ["opened Settings: developer options"], [], (True, True)), s
+
+
+def leave(name):
+    return tool_call("leave_to_user", {"name": name})
+
+
+def test_a_row_that_android_hides_is_left_to_the_user():
+    m, _ = developer([leave("USB debugging")], [{"there": noul(0.95), "needed": noul(0.95)}])
+    assert m.status == "shown" and "'USB debugging' is on this screen, and that only they can see and press it" in m.detail and "do not know whether" in m.detail and "nothing was changed" in m.detail
+
+
+def test_only_the_needed_row_is_left_to_the_user():
+    tap = tool_call("tap", {"item": 0})
+    for there, needed in ((0.1, 0.9), (0.9, 0.1)):
+        m, _ = developer([leave("USB debugging"), tap], [{"there": noul(there), "needed": noul(needed)}, ok()])
+        assert m.status == "tap"
+    m, _ = developer([leave("USB debugging"), tap], [SarvamError("down", 503), ok()])
+    assert m.status == "tap"  # unchecked, so nobody is told to press something
+
+
+def test_it_hears_about_a_hidden_row_before_it_moves_on():
+    scroll = tool_call("scroll", {"direction": "down"})
+    m, s = developer([scroll, leave("USB debugging")], [{"row2": noul(0.9)}, {"there": noul(0.95), "needed": noul(0.95)}])
+    assert m.status == "shown" and "Allow mock modem" in s.chat_calls[1][0][-1]["content"]
+    m, _ = developer([scroll], [{"row2": noul(0.1)}])
+    assert m.status == "scroll_down"
+    m, _ = developer([scroll, scroll], [{"row2": noul(0.9)}])
+    assert m.status == "scroll_down"  # the model has the last word
+
+
+def test_what_can_be_read_is_not_left_to_the_user():
+    m, s = developer([leave("Allow mock modem"), tool_call("tap", {"item": 0})], [ok()], goal="Turn on the mock modem")
+    assert m.status == "tap" and len(s.decide_calls) == 1
+    m, _ = developer([leave("Debugging"), leave("USB debugging")], [{"there": noul(0.95), "needed": noul(0.95)}])
+    assert "that 'USB debugging' is" in m.detail  # the first was only the heading
+
+
+def test_leaving_it_to_the_user_is_offered_only_where_a_row_is_hidden():
+    offered = []
+    for lines in (DEVELOPER, [e for e in DEVELOPER if not e["label"].startswith(operate.HIDDEN)]):
+        s = ScriptedSarvam([], [ok()])
+        s.operate = lambda messages, tools, think=True: offered.append(operate.LEAVE_TO_USER in tools) or tool_call("tap", {"item": 0})
+        operate.next_move(s, "Turn on the mock modem", "en-IN", "com.android.settings", "Developer Options", lines, ["opened Settings"], [], (True, True))
+    assert offered[0] is True and offered[-1] is False

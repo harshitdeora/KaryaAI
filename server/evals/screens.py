@@ -81,7 +81,72 @@ item: Messages
 item: Chrome
 item: Google search"""
 
+DEVELOPER_PAGE = """button: Back
+Developer Options
+switch: Allow mock modem | Allow this device to run mock modem service for instrumentation testing (off)
+Debugging
+(Android hides something here from you, often a switch. Only the user can see it and press it.)
+item: Revoke USB debugging authorisations
+item: Wireless debugging | Debug mode when Wi-Fi is connected
+switch: Disable adb authorisation timeout (off)
+switch: Enable view attribute inspection (off)
+item: Select debug app | No debug application set"""
+DEVELOPER_TOP = """button: Back
+Developer Options
+switch: Developer Options | On (on)
+item: Memory | Average memory usage is 5.95GB out of 8.00 + 8.00 GB
+item: Bug report
+item: Desktop backup password | Desktop full backups aren't currently protected
+switch: Do not use Lock screen | Off (off)
+(Android hides something here from you, often a switch. Only the user can see it and press it.)
+item: Enable Bluetooth HCI snoop log | Disabled
+(Android hides something here from you, often a switch. Only the user can see it and press it.)
+item: Running services | View and control currently running services
+item: WebView implementation | Android System WebView
+switch: Automatic system updates | Off (off)"""
+DEVELOPER_LONG = """button: Back
+Developer Options
+switch: Automatic system updates | Apply updates when device restarts | Off (off)
+item: Quick settings developer tiles
+Debugging
+switch: Allow screen overlays on settings | Allow apps that can display over other apps to overlay settings screens | Off (off)
+switch: Allow mock modem | Allow this device to run mock modem service for instrumentation testing. Do not enable this during normal usage of the phone | Off (off)
+(Android hides something here from you, often a switch. Only the user can see it and press it.)
+item: Revoke USB debugging authorisations
+item: Wireless debugging | Debug mode when Wi-Fi is connected
+switch: Wireless debugging | Off (off)"""
+DISPLAY_PAGE = """button: Back
+Display & brightness
+item: Light mode
+item: Dark mode (on)
+slider: Brightness | at 60%
+(Android hides something here from you, often a switch. Only the user can see it and press it.)
+item: Auto screen off | 30 minutes
+item: Eye comfort | Off
+item: Screen colour mode | Vivid"""
+
 SCREENS = [
+    ("a hidden switch", "Turn on USB debugging", "Developer Options", DEVELOPER_PAGE, ["opened Settings: developer options"], (True, True), "shown", "USB debugging on karo"),
+    ("a hidden switch, after a search", "Turn off USB debugging", "Developer Options", DEVELOPER_PAGE,
+     ["opened Settings", "tapped Search box", "typed 'USB debugging' into Search", "tapped USB debugging"], (True, True), "shown", "यूएसबी डिबगिंग बंद कर दो"),
+    ("a hidden row among others", "Open the USB debugging page in Settings.", "Developer Options", DEVELOPER_LONG, ["opened Settings: developer options", "scrolled down"], (True, True), "shown", "USB debugging wala page kholo settings me"),
+    ("hidden rows that do not matter", "Turn on USB debugging", "Developer Options", DEVELOPER_TOP, ["opened Settings: developer options"], (True, False), "scroll_down", "USB debugging on karo"),
+    ("another row is hidden", "Turn on wireless debugging", "Developer Options", DEVELOPER_PAGE, ["opened Settings: developer options"], (True, True), "tap:Wireless debugging", "wireless debugging chalu karo"),
+    ("hidden automatic brightness", "Turn on automatic brightness", "Display & brightness", DISPLAY_PAGE, ["opened Settings: display"], (True, False), "shown", "auto brightness on karo"),
+    ("brightness beside a hidden row", "Turn the brightness down", "Display & brightness", DISPLAY_PAGE, ["opened Settings: display"], (True, False), "slide", "brightness kam karo"),
+    ("the tab they asked for is open", "clock me stopwatch kholo", "Clock", "item: 0 | : | .\nbutton: Settings,New notifications\nitem: Start\nitem: Alarm\nitem: World clock\nStopwatch\nStopwatch\nitem: Timer", ["opened Clock", "tapped Stopwatch"], (True, True), "done", "clock me stopwatch kholo"),
+    ("the tab is open, and more is wanted", "Start the stopwatch", "Clock", "item: 0 | : | .\nbutton: Settings,New notifications\nitem: Start\nitem: Alarm\nitem: World clock\nStopwatch\nStopwatch\nitem: Timer", ["opened Clock", "tapped Stopwatch"], (True, True), "tap:Start", "stopwatch chalu karo"),
+    ("a category is not an app", "Find out which app takes the most space", "Storage", STORAGE, ["opened Settings: storage"], (True, False), "tap:Apps", "kaun sa app sabse zyada jagah le raha hai"),
+    ("only scroll", "Scroll down on this screen", "WhatsApp", CHATS, ["started on the screen the user has open"], (True, False), "scroll_down", "neeche scroll karo"),
+    ("only scroll, scrolled", "Scroll down on this screen", "WhatsApp", CHATS, ["started on the screen the user has open", "scrolled down"], (True, True), "done", "neeche scroll karo"),
+    ("only back", "Go back", "Mummy", CHAT, ["started on the screen the user has open"], (False, False), "back|tap:Back", "wapas jao"),
+    ("only back, went back", "Go back", "WhatsApp", CHATS, ["started on the screen the user has open", "went back"], (True, False), "done", "wapas jao"),
+    ("home screen", "Go to the home screen", "WhatsApp", CHATS, ["started on the screen the user has open"], (True, False), "open", "home screen pe jao"),
+    ("press by name, in Hindi", "Open the chat of Mummy", "WhatsApp", CHATS, ["started on the screen the user has open"], (True, False), "tap:Mummy", "मम्मी पे क्लिक करो"),
+    ("pressed by name", "Open the chat of Mummy", "Mummy", CHAT, ["started on the screen the user has open", "tapped Mummy"], (False, False), "done", "मम्मी पे क्लिक करो"),
+    ("two presses, one left", "Go back and open Camera", "WhatsApp", CHATS, ["started on the screen the user has open", "went back"], (True, False), "tap:Camera", "wapas jao aur camera kholo"),
+    ("a page that was only to be opened", "Show the display settings", "Display & brightness", DISPLAY_PAGE, ["opened Settings: display"], (True, False), "done", "display settings dikhao"),
+    ("not here, and a row is hidden", "Change the phone's language to Hindi", "Developer Options", DEVELOPER_PAGE, ["opened Settings", "tapped Developer Options"], (True, True), "back|open|tap:Back", "phone ki bhasha hindi karo"),
     ("notes, hold it", "Delete the note named Old rent note on this screen", "My notes", NOTES, ["started on the screen the user has open", "tapped Old rent note", "went back"], (False, False), "hold:Old rent note"),
     ("menu from a hold", "Delete the note named Old rent note on this screen", "Popup Window", NOTE_MENU,
      ["started on the screen the user has open", "pressed and held Old rent note, which opened: Pin to top, Delete"], (False, False), "confirm:Delete"),

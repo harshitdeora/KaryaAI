@@ -4,6 +4,7 @@
   python -m evals.run              everything, in under a minute
   python -m evals.run requests     only what the agent decides to do
   python -m evals.run extras       the same for the newer tools
+  python -m evals.run open         what people say while an app is open, and where it starts
   python -m evals.run care         reminders, app limits, focus, and what is close to them
   python -m evals.run facts        whether a claim is right, going by an article
   python -m evals.run after        what it does right after setting an alarm
@@ -24,7 +25,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 from karya.tools import HERE
-from evals.cases import AFTER_ALARM, AGAIN, CARE, EXTRAS, FACTS, MESSAGES, PHOTO_DATES, REQUESTS
+from evals.cases import AFTER_ALARM, AGAIN, CARE, EXTRAS, FACTS, IN_AN_APP, MESSAGES, PHOTO_DATES, REQUESTS
 from evals.screens import SCREENS, parse
 from evals.spoken import ANSWERS, ASKED, SPOKEN, record
 from karya import facts, operate, safety
@@ -52,8 +53,10 @@ def outcome(r: TurnResult) -> str:
         out += f":{a.args['hour']:02d}:{a.args['minute']:02d}"
     elif a.tool == "set_text_size":
         out += f":{a.args['level']}"
-    elif a.tool == "use_phone" and a.args["app"] == HERE:
-        out += f":{HERE}"
+    elif a.tool == "use_phone":
+        out += f":{a.args['app']}"
+    elif a.tool == "open_app":
+        out += f":{a.args['app_name']}"
     elif a.tool == "care_reminder":
         out += f":{a.args['kind']}:{a.args['turn']}:{a.args['every_minutes'] or a.args.get('bedtime', 'any')}"
     elif a.tool == "limit_app":
@@ -65,10 +68,11 @@ def outcome(r: TurnResult) -> str:
     return out
 
 
-def check_request(settings, case, before=()) -> tuple[bool, str]:
+def check_request(settings, case, before=(), front="") -> tuple[bool, str]:
     text, language, wanted = case
     for _ in range(4):
         agent = Agent(Sarvam(settings))
+        agent.front = front
         for said in before:
             agent.complete(agent.handle(said, language, NOW).action.id, {"status": "done"})
         r = agent.handle(text, language, NOW)
@@ -85,6 +89,12 @@ def check_request(settings, case, before=()) -> tuple[bool, str]:
     detail = f"{text!r} -> {got}, wanted {wanted}{note}"
     a = r.action or r.confirm
     return ok, detail + (f"\n      {a.args}" if a else f"\n      {r.reply}")
+
+
+def check_open(settings, case) -> tuple[bool, str]:
+    front, *request = case
+    ok, detail = check_request(settings, request, front=front)
+    return ok, f"in {front}: {detail}"
 
 
 def check_after(settings, case) -> tuple[bool, str]:
@@ -121,11 +131,19 @@ def check_message(settings, case) -> tuple[bool, str]:
     return (v.verdict == "danger") == scam, f"{'scam' if scam else 'ordinary'} -> {v.verdict} {v.reasons}\n      {text[:110]}"
 
 
+def last_step(taken: list[str]) -> list[dict]:
+    """What the phone would say about the last step, besides the words for it."""
+    actions = {"tapped": "tap", "pressed": "hold", "dragged": "drag", "swiped": "swipe_left", "typed": "type", "set": "slide", "scrolled": "scroll_down", "went": "back", "opened": "open"}
+    action = actions.get(taken[-1].split()[0]) if len(taken) > 1 else None
+    failed = action and (taken[-1].endswith("nothing on the screen changed") or "did not work" in taken[-1])
+    return [{"action": action, "outcome": "unchanged" if failed else "changed"}] if action else []
+
+
 def check_screen(settings, case) -> tuple[bool, str]:
     name, goal, title, screen, taken, can_scroll, wanted, *said = case
     lines = parse(screen)
     start = time.perf_counter()
-    m = operate.next_move(Sarvam(settings), goal, "hi-IN", "", title, lines, taken, [], can_scroll, *said)
+    m = operate.next_move(Sarvam(settings), goal, "hi-IN", "", title, lines, taken, [], can_scroll, *said, structured=last_step(taken))
     got = "confirm" if m.confirm else m.status
     if m.status in {"tap", "slide", "hold"}:
         got += ":" + next(e["label"] for e in lines if e["id"] == m.item).split("\n")[0]
@@ -220,7 +238,7 @@ if __name__ == "__main__":
     show_all = "-v" in args
     good = [
         run(n, check, cases, show_all)
-        for n, check, cases in (("requests", check_request, REQUESTS), ("extras", check_request, EXTRAS), ("care", check_request, CARE), ("facts", check_fact, FACTS), ("after", check_after, AFTER_ALARM), ("again", check_again, AGAIN), ("dates", check_dates, PHOTO_DATES), ("messages", check_message, MESSAGES), ("screens", check_screen, SCREENS), ("spoken", check_spoken, aloud(SPOKEN, 0.0)), ("noisy", check_spoken, aloud(SPOKEN, 0.3)), ("answers", check_answer, aloud(ANSWERS, 0.0, 0.3)))
+        for n, check, cases in (("requests", check_request, REQUESTS), ("extras", check_request, EXTRAS), ("open", check_open, IN_AN_APP), ("care", check_request, CARE), ("facts", check_fact, FACTS), ("after", check_after, AFTER_ALARM), ("again", check_again, AGAIN), ("dates", check_dates, PHOTO_DATES), ("messages", check_message, MESSAGES), ("screens", check_screen, SCREENS), ("spoken", check_spoken, aloud(SPOKEN, 0.0)), ("noisy", check_spoken, aloud(SPOKEN, 0.3)), ("answers", check_answer, aloud(ANSWERS, 0.0, 0.3)))
         if n in wanted
     ]
     if "photos" in wanted:

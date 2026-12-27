@@ -85,15 +85,6 @@ def alike(name: str, label: str) -> bool:
     return bool(a and b) and (a in b or b in a or SequenceMatcher(None, a, b).ratio() >= 0.6)
 
 
-def find(names: list[str], labels: dict[int, str]) -> int | None:
-    """The one item with this name. None if there is none, or more than one that fits equally well."""
-    for name in names:
-        ranked = sorted(((agreement(name, label), n) for n, label in labels.items()), reverse=True)
-        if ranked and ranked[0][0]:
-            return ranked[0][1] if len(ranked) == 1 or ranked[1][0] < ranked[0][0] else None
-    return None
-
-
 def mentioned(label: str, text: str) -> bool:
     """Did the user say this name somewhere in their words, in any script?"""
     want, said = sounds(label.split("\n")[0].split("(")[0]), sounds(text)
@@ -131,27 +122,6 @@ _AND = re.compile(r"\s+(?:and then|and|then|aur phir|aur|phir|fir|और फि�
 def steps(said: str) -> list[str]:
     """ "Go back and open Calls" in its parts."""
     return [part for part in _AND.split(said.strip()) if part]
-
-
-_SCROLL = re.compile(r"scroll|स्क्रॉल|স্ক্রল|ஸ்க்ரோல்|స్క్రోల్|ಸ್ಕ್ರಾಲ್|സ്ക്രോൾ|સ્ક્રોલ|ਸਕ੍ਰੋਲ|ସ୍କ୍ରୋଲ", re.IGNORECASE)
-_UP = re.compile(r"\b(up|upar|oopar|uper)\b|ऊपर|उपर|वर|উপরে|மேலே|పైకి|ಮೇಲೆ|മുകളി|ઉપર|ਉੱਪਰ|ଉପର", re.IGNORECASE)
-_FAR = re.compile(r"\b(until|till|tak|end|bottom|top|last|find)\b|तक|आखिर|आख़िर|अंत", re.IGNORECASE)
-_BACK = {"go back", "back", "back jao", "wapas jao", "vapas jao", "peeche jao", "piche jao", "back karo", "wapas", "बैक जाओ", "वापस जाओ", "पीछे जाओ", "बैक करो", "back जाओ", "back करो", "वापस"}
-_HOME = {"go home", "go to home screen", "go to the home screen", "home screen pe jao", "home screen par jao", "home screen kholo", "होम स्क्रीन पे जाओ", "होम स्क्रीन पर जाओ",
-         "home screen पे जाओ", "home screen पर जाओ", "होम स्क्रीन खोलो"}
-
-
-def movement(said: str) -> str:
-    """scroll_down, scroll_up, back or home, if one such move is all they asked for."""
-    words = _plain(said)
-    bare = " ".join(w for w in words.split() if w not in {"please", "zara", "ज़रा", "जरा", "thoda", "थोड़ा", "aur", "और", "प्लीज़"})
-    if bare in {_plain(b) for b in _BACK}:
-        return "back"
-    if bare in {_plain(h) for h in _HOME}:
-        return "home"
-    if _SCROLL.search(words) and len(words.split()) <= 5 and not _FAR.search(words) and len(steps(said)) < 2:
-        return "scroll_up" if _UP.search(words) else "scroll_down"
-    return ""
 
 
 def pressed(said: str) -> list[str]:

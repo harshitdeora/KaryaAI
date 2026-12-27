@@ -34,8 +34,14 @@ class Item(
 /** The kind of an item that can only be pressed and held. */
 const val HELD = "words"
 
-/** One readable thing in reading order: plain text, or something to act on. */
-class Part(val text: String, val item: Item? = null)
+/** One readable thing in reading order: plain text, or something to act on. [hidden]: a row that Android keeps from us. */
+class Part(val text: String, val item: Item? = null, val hidden: Boolean = false)
+
+/**
+ * Android leaves some switches out of what we can read, such as USB debugging. The user sees them, and we only see a gap in the
+ * list. The server looks for the first words of this, see HIDDEN in operate.py.
+ */
+const val HIDDEN_ROW = "(Android hides something here from you, often a switch. Only the user can see it and press it.)"
 
 class Screen(
     val packageName: String,
@@ -46,7 +52,10 @@ class Screen(
     val asksPermission: Boolean = false,
     private val scrollers: List<AccessibilityNodeInfo> = emptyList(),
 ) {
-    val fullLabels: List<String> get() = parts.map { it.text }
+    val fullLabels: List<String> get() = parts.filterNot { it.hidden }.map { it.text }
+
+    /** Nothing but its title and perhaps a Back button: most likely it is still opening. */
+    val isBlank: Boolean get() = !isPrivate && !asksPermission && parts.count { it.text != title } <= 1
     val canScrollDown get() = scroller(down = true) != null
     val canScrollUp get() = scroller(down = false) != null
 
@@ -110,6 +119,7 @@ internal fun mostlySame(before: List<String>, now: List<String>): Boolean {
 /** Turns Android's tree of views into a short list of things a person could act on. */
 object ScreenReader {
     private const val MAX_NODES = 1500
+    private val STATES = setOf("on", "off", "चालू", "बंद")
 
     fun read(root: AccessibilityNodeInfo, title: String, display: Rect): Screen {
         val packageName = root.packageName?.toString().orEmpty()
@@ -142,7 +152,11 @@ object ScreenReader {
             val usable = node.isEnabled && (node.isClickable || node.isEditable || isSlider(node) || (node.isCheckable && !insideItem))
             if (usable) {
                 // Android writes "Wi-Fi" with a special hyphen. Use the plain one.
-                val label = (if (node.isEditable) fieldLabel else label(node)).replace('\u2011', '-').replace('\u00a0', ' ')
+                val own = (if (node.isEditable) fieldLabel else label(node)).replace('\u2011', '-').replace('\u00a0', ' ')
+                    .let { if (isSlider(node)) sliderName(it) else it }
+                // A switch beside a row that opens a page says only "Off". It belongs to that row.
+                val row = if (node.isCheckable && own.lowercase() in STATES) items.lastOrNull()?.takeIf { frame.centerY() in it.bounds.top..it.bounds.bottom } else null
+                val label = if (row == null) own else "${row.name}\n$own"
                 val twin = !node.isEditable && !node.isCheckable && !isSlider(node) && kind(node).let { kind ->
                     items.any { it.kind == kind && it.label == label && sameSpot(corners(it.bounds), corners(frame)) }
                 }
@@ -151,7 +165,7 @@ object ScreenReader {
                     val switch = if (node.isCheckable) node else innerSwitch(node)
                     val item = Item(
                         node, items.size, label, if (switch != null) "switch" else kind(node), switch?.let(::checked) ?: selected(node),
-                        fullLabel = if (node.isEditable) label else allWords(node).ifEmpty { label },
+                        fullLabel = if (node.isEditable || isSlider(node) || row != null) label else allWords(node).ifEmpty { label },
                         words = when {
                             isSlider(node) -> "at ${position(node)}%"
                             node.isEditable && !node.isShowingHintText -> node.text?.toString().orEmpty()
@@ -172,7 +186,17 @@ object ScreenReader {
                 // Words that are not on a button: headings, messages, values.
                 (node.text ?: node.contentDescription)?.toString()?.let(::plain)?.takeIf { it.isNotEmpty() }?.let { parts += Part(it) }
             }
-            for (i in 0 until node.childCount) node.getChild(i)?.let { walk(it, insideItem || usable) }
+            val rows = isRows(node)
+            var end: Int? = null
+            for (i in 0 until node.childCount) {
+                val child = node.getChild(i) ?: continue
+                if (rows && child.isVisibleToUser) {
+                    val row = Rect().also(child::getBoundsInScreen)
+                    if (hidesRow(end, row.top, minOf(display.width(), display.height()))) parts += Part("", hidden = true)
+                    if (!row.isEmpty) end = maxOf(end ?: row.bottom, row.bottom)
+                }
+                walk(child, insideItem || usable)
+            }
         }
         walk(root, false)
 
@@ -202,6 +226,12 @@ object ScreenReader {
     private fun corners(r: Rect) = intArrayOf(r.left, r.top, r.right, r.bottom)
 
     private fun plain(text: String) = text.replace('\u2011', '-').replace('\u00a0', ' ').trim()
+
+    /** A plain list, one row below the other. */
+    private fun isRows(node: AccessibilityNodeInfo): Boolean {
+        val name = node.className?.toString().orEmpty()
+        return ("RecyclerView" in name || "ListView" in name) && !movesSideways(node) && (node.collectionInfo?.columnCount ?: 1) <= 1
+    }
 
     /** Rows of tabs, pictures and pages that move left and right. */
     private fun movesSideways(node: AccessibilityNodeInfo): Boolean {
@@ -293,6 +323,12 @@ internal fun contextualFieldLabel(label: String, previousText: String?): String 
         (label == "Text box" && question.contains("required question", ignoreCase = true))
     return if (generic && question.isNotEmpty() && question.length <= 120) "$question — $label" else label
 }
+
+/** Some phones put the value first: "722,Brightness". */
+internal fun sliderName(label: String): String = label.replace(Regex("^\\d+\\s*%?\\s*,\\s*(?=[^\\d\\s])"), "")
+
+/** Whether so much is empty between the [end] of one row and the [top] of the next that a row must be missing. Groups of rows are closer than that. */
+internal fun hidesRow(end: Int?, top: Int, screenWidth: Int): Boolean = end != null && top - end > screenWidth / 9
 
 internal fun fieldHint(hint: CharSequence?, description: CharSequence?): String =
     listOfNotNull(hint, description).map { it.toString().trim() }.firstOrNull { it.isNotEmpty() } ?: "Text box"

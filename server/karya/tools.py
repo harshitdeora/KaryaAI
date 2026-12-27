@@ -19,39 +19,8 @@ HERE = "@here"
 SETTINGS_PAGES = (
     "storage", "battery", "battery saver", "data usage", "hotspot", "wifi", "bluetooth", "aeroplane mode", "display", "dark mode", "sound", "notifications",
     "do not disturb", "apps", "default apps", "language", "keyboard", "date and time", "location", "security", "accessibility", "about phone",
+    "developer options",
 )
-# Words in a request that say which page it is about. The first that fits counts, so the narrow ones come first.
-_PAGE_WORDS = {
-    "battery saver": r"battery sav(?:er|ing)|power sav(?:er|ing)|बैटरी सेवर",
-    "battery": r"battery|बैटरी|চার্জ|ব্যাটারি|பேட்டரி|బ్యాటరీ|ಬ್ಯಾಟರಿ|ബാറ്ററി|બેટરી|ਬੈਟਰੀ|ବ୍ୟାଟେରୀ",
-    "storage": r"storage|स्टोरेज|স্টোরেজ|ஸ்டோரேஜ்|స్టోరేజ్|ಸ್ಟೋರೇಜ್|സ്റ്റോറേജ്|સ્ટોરેજ|ਸਟੋਰੇਜ",
-    "hotspot": r"hot ?spot|tethering|हॉटस्पॉट",
-    "dark mode": r"dark (?:mode|theme)|night mode|डार्क (?:मोड|थीम)",
-    "do not disturb": r"do not disturb|\bdnd\b",
-    "aeroplane mode": r"(?:aero|air)plane mode|flight mode|एयरप्लेन मोड|फ़्लाइट मोड|फ्लाइट मोड",
-    "data usage": r"data (?:used|usage)|used .{0,20}\bdata|डेटा (?:खर्च|यूज़|यूज)",
-    "date and time": r"time ?zone|date and time|clock format",
-    "default apps": r"default (?:apps?|browser)",
-    "keyboard": r"keyboard|कीबोर्ड",
-    "language": r"(?:phone|system|display)(?:'s)? language",
-    "bluetooth": r"bluetooth|ब्लूटूथ",
-    "wifi": r"wi-?fi|वाई-?फ़?ाई|वाईफाई",
-    "display": r"display|brightness|screen time ?out|auto[- ]?rotat|डिस्प्ले|ब्राइटनेस",
-    "sound": r"ringtone|vibrat|\bsound|रिंगटोन|साउंड",
-    "about phone": r"android version|phone(?:'s)? model|about (?:the |this )?(?:phone|device)|\bimei\b",
-    "location": r"\blocation\b|\bgps\b|लोकेशन",
-}
-
-
-# These are about the phone, whatever app is open.
-OF_THE_PHONE = {"battery", "battery saver", "storage", "hotspot", "dark mode", "do not disturb", "aeroplane mode", "data usage"}
-
-
-def settings_page(words: str) -> str:
-    """The page of the phone's settings that this is about, or an empty string."""
-    return next((page for page, pattern in _PAGE_WORDS.items() if re.search(pattern, words, re.IGNORECASE)), "")
-
-
 
 @dataclass(frozen=True)
 class Tool:
@@ -151,13 +120,13 @@ TOOLS: dict[str, Tool] = {
         ),
         Tool(
             name="set_timer",
-            description="Start a countdown timer, for cooking or exercise. 'Remind me' or 'wake me' at or after some time is set_alarm. If they gave no length of time, ask instead of calling this.",
+            description="Start a countdown timer, for cooking or exercise. Not for a stopwatch, and not to change or stop a timer: that is use_phone in the Clock app. 'Remind me' or 'wake me' at or after some time is set_alarm. If they gave no length of time, ask instead of calling this.",
             properties={"seconds": {"type": "integer", "minimum": 1, "maximum": 86400, "description": "How long, in seconds: 5 minutes is 300, an hour and a half is 5400."}},
             goal=lambda a: "Start a timer",
         ),
         Tool(
             name="open_system_setting",
-            description="Turn Wi-Fi or Bluetooth on or off. For every other switch, such as hotspot, mobile data, torch or dark mode, call use_phone.",
+            description="Only turn Wi-Fi or Bluetooth on or off. Anything else about them, such as a network, a password or a paired device, is use_phone. For every other switch, such as hotspot, mobile data, torch or dark mode, call use_phone.",
             properties={
                 "setting": _text("Which one.", enum=["wifi", "bluetooth"]),
                 "direction": _text("What they want it to be.", enum=["on", "off"]),
@@ -166,7 +135,7 @@ TOOLS: dict[str, Tool] = {
         ),
         Tool(
             name="open_app",
-            description="Open an app on the phone. Only when opening it is all they want. To do something inside the app, call use_phone instead.",
+            description="Open an app on the phone, not a part of the app that is open now. Only when opening it is all they want. KaryaAI, the app that you are, is one too: open it when they name it or you as the place to go back to, not when they only say to go back. To do something inside the app, call use_phone instead.",
             properties={"app_name": _text("The app's usual English name, e.g. WhatsApp, Camera, YouTube.")},
             goal=lambda a: f"Open {a['app_name']} from the home screen",
         ),
@@ -215,11 +184,12 @@ TOOLS: dict[str, Tool] = {
             properties={
                 "goal": _text(
                     "The whole task as an instruction in English, not the user's sentence, with every detail they gave: names, "
-                    "numbers, times. Copy names letter by letter, however odd: a name can be a whole phrase. Put the words of a message in quotes, unchanged, in the user's own language, e.g. "
+                    "numbers, times. Do not add where you think it is found."
+                    " Copy names letter by letter, however odd: a name can be a whole phrase. Put the words of a message in quotes, unchanged, in the user's own language, e.g. "
                     "Send Ravi an SMS saying: 'kal chhutti hai'."
                 ),
                 "app": _text(
-                    "The app where the task starts, by its English name, e.g. Settings, WhatsApp, Phone. For a phone setting or fact, name its page: Settings: storage. The pages are " + ", ".join(SETTINGS_PAGES) + "; for anything else only Settings. Write 'this screen' when they mean something on "
+                    "The app where the task starts, by its English name, e.g. WhatsApp, Phone, Clock. For any setting of the phone or fact about it, write Settings: and the page that has it or is closest to it, e.g. 'Settings: storage'. The pages are " + ", ".join(SETTINGS_PAGES) + ". Only 'Settings' if none of them can have it. Write 'this screen' when they mean something on "
                     "the screen, form or page that is open now, with words such as here, this, yahan, isme or is screen par, and name no app."
                 ),
             },

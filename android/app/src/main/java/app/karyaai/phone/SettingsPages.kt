@@ -32,6 +32,7 @@ object SettingsPages {
         "location" to Settings.ACTION_LOCATION_SOURCE_SETTINGS,
         "security" to Settings.ACTION_SECURITY_SETTINGS,
         "accessibility" to Settings.ACTION_ACCESSIBILITY_SETTINGS,
+        "developer options" to Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS,
         "about phone" to Settings.ACTION_DEVICE_INFO_SETTINGS,
     )
 
