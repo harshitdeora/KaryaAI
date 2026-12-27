@@ -3,12 +3,14 @@ package app.karyaai
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.SystemClock
 import android.provider.Settings
 import app.karyaai.care.FocusService
 import app.karyaai.care.Plan
 import app.karyaai.net.ActStep
 import app.karyaai.net.Action
 import app.karyaai.net.ApiException
+import app.karyaai.net.Interruption
 import app.karyaai.net.KaryaApi
 import app.karyaai.net.Outcome
 import app.karyaai.net.PagePart
@@ -18,7 +20,7 @@ import app.karyaai.phone.PhotoQuery
 import app.karyaai.phone.Names
 import app.karyaai.phone.WhatsAppSender
 import app.karyaai.screen.Guard
-import app.karyaai.screen.Guide
+import app.karyaai.phone.SettingsPages
 import app.karyaai.screen.HERE
 import app.karyaai.screen.Answer
 import app.karyaai.screen.KaryaService
@@ -26,6 +28,7 @@ import app.karyaai.screen.Operator
 import app.karyaai.screen.Switcher
 import app.karyaai.ui.openAccessSettings
 import app.karyaai.ui.text
+import app.karyaai.ui.working
 import app.karyaai.voice.Recorder
 import app.karyaai.voice.Speaker
 import kotlinx.coroutines.CancellationException
@@ -43,17 +46,18 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicInteger
 
 /** Auto goes by what the user says. The other two are for someone who wants to decide it themselves. */
-enum class TaskMode(val wire: String) { Auto("auto"), Do("do"), Teach("teach") }
 
-enum class Phase { Idle, Listening, Thinking, Acting, Speaking, Guiding, Waiting }
+enum class Phase { Idle, Listening, Thinking, Acting, Speaking, Waiting }
 
 /** Problems we explain ourselves, because the server may be the thing that is missing. */
 enum class Notice { Offline, NotAllowed, Busy, Server, Mic, NotHeard }
@@ -72,8 +76,12 @@ data class AssistantState(
     val reply: String = "",
     val card: Card? = null,
     val notice: Notice? = null,
-    val mode: TaskMode = TaskMode.Auto,
-    val guideQuestions: Boolean = false,
+    /** The user interrupted a task. It waits until they have said what they want. */
+    val held: Boolean = false,
+    /** A task or an answer is finished, and KaryaAI stays for a moment in case there is a next step. */
+    val staying: Boolean = false,
+    /** While staying, it heard something and is working out whether that was meant for it. */
+    val wondering: Boolean = false,
 )
 
 /** One conversation, shared by the app's own screen and the floating mic. */
@@ -91,6 +99,9 @@ class Assistant(
     private val _state = MutableStateFlow(AssistantState())
     val state: StateFlow<AssistantState> = _state
     val level: StateFlow<Float> = recorder.level
+
+    /** The mic is on without a tap, while a task runs or just after it. */
+    val overhearing: StateFlow<Boolean> = recorder.quiet
     private val saved = ChatFile(File(app.filesDir, "chat.json"))
     val chat = Conversation(saved.read())
 
@@ -101,13 +112,36 @@ class Assistant(
 
     val canHear: Boolean get() = recorder.allowed
 
+    /** The user typed last, so there is nothing that could have been misheard. */
+    val typed: Boolean get() = prefs.types.value
+
     private var job: Job? = null
-    private var guideQuestionJob: Job? = null
-    private var guidePaused = false
-    private var guideGoal = ""
-    private var guideInstruction = ""
+    private var interruption: Job? = null
+
+    /** The task waits at the next [gate] while this is true. */
+    private val holding = MutableStateFlow(false)
+    private var heldPhase = Phase.Thinking
     private var waiting: Action? = null
     private var waitingPhoto: Uri? = null
+
+    private val _draft = MutableStateFlow<String?>(null)
+
+    /** Something the user said that they want to correct. The text box takes it from here. */
+    val draft: StateFlow<String?> = _draft
+
+    /** What the user asked for in the task that runs now, to compare with what they say meanwhile. */
+    private var doing = ""
+
+    /** More steps that they asked for while a task ran. They come after it, in this order. */
+    private val next = ArrayDeque<String>()
+    private var noted: Job? = null
+
+    /** Somebody is saying something while a task runs. */
+    private val speaking = MutableStateFlow(false)
+
+    /** Whether the mic may be on without a tap. Android lets us hear only while the app is open or screen access is on. */
+    private val ears: Boolean
+        get() = spoken && recorder.allowed && prefs.keepListening.value && (app.inFront.value || KaryaService.running.value != null)
 
     /** What the user typed, until the server has it. */
     private var unsent: String? = null
@@ -132,17 +166,14 @@ class Assistant(
 
     // -- what the user can do ----------------------------------------------
 
-    /** Choosing the same one again goes back to Auto. */
-    fun selectMode(mode: TaskMode) {
-        if (_state.value.phase == Phase.Idle || _state.value.phase == Phase.Speaking) _state.update { it.copy(mode = if (it.mode == mode) TaskMode.Auto else mode) }
-    }
-
     /** The one button: talk, finish talking, or stop whatever is happening. */
     fun tapMic() {
         when (_state.value.phase) {
             Phase.Listening -> recorder.finish()
-            Phase.Thinking, Phase.Acting, Phase.Guiding, Phase.Waiting -> stop()
+            Phase.Thinking, Phase.Acting, Phase.Waiting -> stop()
             Phase.Idle, Phase.Speaking -> {
+                prefs.setTypes(false)
+                if (_state.value.held) return hearInterruption()
                 val asked = question
                 if (asked == null) {
                     begin(keepWaiting = true) {
@@ -163,36 +194,227 @@ class Assistant(
         val words = text.trim().ifEmpty { return }
         val asked = question
         when {
-            _state.value.guideQuestions -> askGuide(words, voice = false)
-            asked != null -> typedAnswer(words, asked.text, asked.confirm) { asked.answer.complete(it) }
-            else -> begin {
-                spoken = false
-                chat.said(words)
-                unsent = words
-                _state.update { it.copy(heard = words) }
-                val turn = ask { turn(null, words, prefs.language.value.speech) }
-                unsent = null
-                follow(turn.copy(heard = "")) // it is in the chat already
+            asked != null -> typedAnswer(words, asked.text) { asked.answer.complete(it) }
+            _state.value.held || _state.value.phase.working -> {
+                hold()
+                interruption?.cancel()
+                interruption = scope.launch { decide(words, wav = null) }
+            }
+            else -> request(words, voice = false)
+        }
+    }
+
+    // -- interrupting --------------------------------------------------------
+
+    /** The user has something to say while a task runs. It waits, and goes on by itself if it was nothing. */
+    fun interrupt(byVoice: Boolean) {
+        if (!_state.value.phase.working || holding.value) return
+        hold()
+        if (byVoice && recorder.allowed) hearInterruption()
+    }
+
+    fun goOn() {
+        if (!holding.value) return
+        _state.update { it.copy(phase = if (job?.isActive == true) heldPhase else Phase.Idle, held = false) }
+        holding.value = false
+    }
+
+    private fun hold() {
+        if (holding.value) return
+        heldPhase = _state.value.phase
+        holding.value = true
+        _state.update { it.copy(phase = Phase.Idle, held = true, reply = "", heard = "") }
+    }
+
+    /** What a running task shows. While the user is interrupting, that has to wait until it goes on. */
+    private fun show(change: (AssistantState) -> AssistantState) = _state.update {
+        val next = change(it)
+        if (!it.held) next else it.also { heldPhase = next.phase }
+    }
+
+    private fun hearInterruption() {
+        interruption = scope.launch {
+            val wav = try {
+                listen()
+            } catch (e: IllegalStateException) {
+                if (e is CancellationException) throw e // otherwise the mic is taken
+                null
+            }
+            when {
+                // They would rather type it. Keep waiting for that.
+                wav == null && recorder.dropped -> _state.update { it.copy(phase = Phase.Idle) }
+                wav == null -> goOn()
+                else -> decide("", wav)
             }
         }
     }
 
-    private fun typedAnswer(words: String, asked: String, confirm: Boolean, done: (Answer) -> Unit) {
+    /** Stop, go on, or do something else instead. Noise, and people talking to each other, change nothing. */
+    private suspend fun decide(words: String, wav: ByteArray?) {
+        _state.update { it.copy(phase = Phase.Thinking) }
+        val answer = try {
+            api.interruption(doing, words, wav)
+        } catch (e: IOException) {
+            // What was typed is never noise.
+            Interruption(words, if (words.isEmpty()) "go_on" else "new")
+        }
+        when (answer.wants) {
+            "new" -> request(answer.heard, voice = wav != null)
+            "stop" -> {
+                chat.said(answer.heard)
+                stop()
+            }
+            "then" -> if (job?.isActive == true) {
+                goOn()
+                addStep(answer.heard)
+            } else request(answer.heard, voice = wav != null)
+            else -> goOn()
+        }
+    }
+
+    // -- listening without a tap ---------------------------------------------
+
+    /** Do this once the running task is finished. */
+    private fun addStep(words: String) {
+        next += words
+        chat.step(words().getString(R.string.step_next, words))
+        if (!aloud || !_state.value.phase.working) return
+        noted = scope.launch { speaker.say(words().getString(R.string.next_noted), talking.speech) }
+    }
+
+    /** Listen while [work] goes on. Only words that are clearly for KaryaAI change anything; the task does not even wait for them. */
+    private suspend fun <T> listeningMeanwhile(work: suspend () -> T): T = coroutineScope {
+        val ear = launch { hearMeanwhile() }
+        try {
+            work().also {
+                // Let them finish their sentence before talking back.
+                withTimeoutOrNull(5_000) { speaking.first { !it } }
+            }
+        } finally {
+            ear.cancel()
+            speaking.value = false
+        }
+    }
+
+    private suspend fun hearMeanwhile() {
+        val task = job
+        val ignored = AtomicInteger()
+        while (ignored.get() < TOO_NOISY) {
+            _state.first { (it.phase == Phase.Acting || it.phase == Phase.Thinking) && !it.held && it.card == null }
+            val said = if (!ears || question != null || speaker.talking) null else overhear(10 * 60_000, endMs = 900) { speaking.value = true }
+            speaking.value = false
+            if (said == null) delay(400) else scope.launch { if (!heed(said, task)) ignored.incrementAndGet() }
+        }
+    }
+
+    /** Null if nobody spoke, or if it had to stop listening for some reason. */
+    private suspend fun overhear(patienceMs: Int, endMs: Int, onSpeech: () -> Unit = {}): ByteArray? = try {
+        recorder.overhear(patienceMs, endMs, enough = { speaker.talking || !ears }, onSpeech)
+    } catch (e: IllegalStateException) {
+        if (e is CancellationException) throw e // otherwise the mic is taken, and nobody asked for it
+        null
+    }
+
+    /** Something was said while [task] ran. Returns whether it was for us. */
+    private suspend fun heed(wav: ByteArray, task: Job?): Boolean {
+        val answer = try {
+            api.interruption(doing, "", wav, byItself = true)
+        } catch (e: IOException) {
+            return false
+        }
+        // By now they may have tapped, or started something else.
+        if (answer.wants == "go_on" || job !== task || task?.isActive != true || holding.value) return answer.wants != "go_on"
+        when (answer.wants) {
+            "new" -> request(answer.heard, voice = true)
+            "stop" -> {
+                chat.said(answer.heard)
+                stop()
+            }
+            "then" -> if (_state.value.staying) request(answer.heard, voice = true) else addStep(answer.heard)
+        }
+        return true
+    }
+
+    /**
+     * The task is finished. Stay for a while, so that the user can say the next step without a tap, or type it.
+     * Noise and other people are ignored. Null if there is nothing more to do.
+     */
+    private suspend fun nextStep(language: String): Turn? {
+        val until = SystemClock.elapsedRealtime() + STAY_MS
+        var ignored = 0
+        _state.update { it.copy(phase = Phase.Idle, staying = true) }
+        try {
+            while (true) {
+                val left = (until - SystemClock.elapsedRealtime()).toInt()
+                if (left <= 0) return null
+                val said = if (ears && ignored < TOO_NOISY && !speaker.talking) overhear(left, endMs = 1300) else null
+                if (said == null) {
+                    delay(minOf(left, 400).toLong())
+                    continue
+                }
+                _state.update { it.copy(wondering = true) }
+                val turn = turn(said, null, language, followUp = true)
+                _state.update { it.copy(wondering = false) }
+                if (turn.ended) return null
+                if (turn.heard.isBlank()) {
+                    ignored++
+                    continue
+                }
+                doing = ""
+                _state.update { it.copy(phase = Phase.Thinking, reply = "", notice = null, card = null) }
+                return turn
+            }
+        } finally {
+            _state.update { it.copy(staying = false, wondering = false) }
+        }
+    }
+
+    /** Nothing more now: the phone was locked, or a payment app was opened. */
+    fun leave() {
+        if (!_state.value.staying) return
+        job?.cancel()
+        _state.update { it.copy(phase = Phase.Idle, staying = false, wondering = false) }
+    }
+
+    /** Every task passes through here between its steps. */
+    private suspend fun gate() {
+        holding.first { !it }
+    }
+
+    /** Something to do, in words we already have. */
+    private fun request(words: String, voice: Boolean, shown: Boolean = false) = begin {
+        spoken = voice
+        follow(tell(words, shown))
+    }
+
+    private suspend fun tell(words: String, shown: Boolean = false): Turn {
+        if (!shown) chat.said(words)
+        doing = words
+        unsent = words
+        _state.update { it.copy(heard = words) }
+        val turn = ask { turn(null, words, prefs.language.value.speech) }
+        unsent = null
+        return turn.copy(heard = "") // it is in the chat already
+    }
+
+    private fun typedAnswer(words: String, asked: String, done: (Answer) -> Unit) {
         chat.said(words)
         _state.update { it.copy(heard = words) }
         scope.launch {
             // Only a clear yes counts, and the server decides what is clear. If it can't, the question is asked again.
-            val yes = if (!confirm) null else try {
-                YES_NO[api.heard(asked, text = words).answer]
+            val answer = try {
+                api.heard(asked, text = words).answer
             } catch (e: IOException) {
-                null
+                "other"
             }
-            done(Answer(words, yes))
+            // They have gone on to something else, so the old task ends here.
+            if (answer == "new") request(words, voice = false, shown = true) else done(Answer(words, YES_NO[answer]))
         }
     }
 
     /** The user would rather type. Turn the mic off, and don't turn it on again by itself. */
     fun preferTyping() {
+        prefs.setTypes(true)
         spoken = false
         question?.let {
             it.typing = true
@@ -201,13 +423,22 @@ class Assistant(
         if (_state.value.phase == Phase.Listening) recorder.drop()
     }
 
+    /** It misheard. Stop working on the wrong thing, and put the words in the text box to be put right. */
+    fun correct(text: String) {
+        if (_state.value.phase != Phase.Idle || question != null) stop()
+        preferTyping()
+        _draft.value = text
+    }
+
+    fun takeDraft(): String? = _draft.value.also { _draft.value = null }
+
     /** Read one reply aloud, or stop reading it. */
     fun read(reply: Entry.Reply) {
         val current = _reading.value
         if (question != null || (current == null && _state.value.phase != Phase.Idle)) return
         _reading.value = null
         job?.cancel()
-        _state.update { it.copy(phase = Phase.Idle) }
+        _state.update { it.copy(phase = Phase.Idle, staying = false, wondering = false) }
         if (current == reply.id) return
         _reading.value = reply.id
         _state.update { it.copy(phase = Phase.Speaking) }
@@ -243,8 +474,10 @@ class Assistant(
             return
         }
         val action = waiting ?: return
+        val asked = _state.value.card?.question.orEmpty()
         chat.said(word)
         begin(keepWaiting = true) {
+            doing = asked
             _state.update { it.copy(card = null) }
             waiting = null
             follow(ask { api.confirm(action.id, yes) })
@@ -252,19 +485,18 @@ class Assistant(
     }
 
     fun stop() {
-        guideQuestionJob?.cancel()
-        guidePaused = false
+        holding.value = false
+        next.clear()
+        noted?.cancel()
         _reading.value = null
         job?.cancel()
         forgetQuestion()
         chat.endTask(Entry.Status.Stopped)
-        _state.update { AssistantState(mode = it.mode) }
+        _state.value = AssistantState()
+        interruption?.cancel() // last, because it may be the one that calls this
     }
 
     // -- one exchange --------------------------------------------------------
-
-    /** We can see the screen, or the user can let us again when a task needs it. */
-    private val canGuide get() = KaryaService.running.value != null || prefs.pausedFor.value != null || KaryaService.isEnabled(app)
 
     /** Screen access for a task. If it is off, open the page to turn it on, and go on as soon as it is. */
     private suspend fun access(): KaryaService? {
@@ -272,7 +504,7 @@ class Assistant(
         val stuck = KaryaService.isEnabled(app)
         // Someone who never had it on needs our own page first, which explains it.
         if (prefs.pausedFor.value == null && !stuck) app.navigator.open(app, Route.Setup) else openAccessSettings(app, stuck)
-        _state.update { it.copy(phase = Phase.Waiting) }
+        show { it.copy(phase = Phase.Waiting) }
         // Ask whether it works, not whether it is a new one: after an update Android can bring the same one back.
         val service = withTimeoutOrNull(180_000) {
             var live: KaryaService? = null
@@ -282,7 +514,7 @@ class Assistant(
             }
             live
         }
-        _state.update { it.copy(phase = Phase.Acting) }
+        show { it.copy(phase = Phase.Acting) }
         return service
     }
 
@@ -300,8 +532,11 @@ class Assistant(
         _reading.value = null
         job?.cancel()
         unsent = null
+        doing = ""
+        noted?.cancel()
+        holding.value = false
         chat.endTask(Entry.Status.Stopped)
-        _state.update { it.copy(phase = Phase.Thinking, notice = null, reply = "", heard = "", card = if (keepWaiting) it.card else null) }
+        _state.update { it.copy(phase = Phase.Thinking, held = false, staying = false, wondering = false, notice = null, reply = "", heard = "", card = if (keepWaiting) it.card else null) }
         job = scope.launch {
             try {
                 block()
@@ -327,7 +562,9 @@ class Assistant(
 
     private fun fail(notice: Notice) {
         forgetQuestion()
-        _state.update { AssistantState(heard = it.heard, notice = notice, mode = it.mode) }
+        next.clear()
+        holding.value = false
+        _state.update { AssistantState(heard = it.heard, notice = notice) }
         chat.endTask(Entry.Status.Unfinished)
         tellProblem(notice.text(), retry = unsent)
         if (!aloud) return
@@ -374,13 +611,27 @@ class Assistant(
         return recorder.record()
     }
 
-    private suspend fun turn(wav: ByteArray?, text: String?, language: String): Turn =
-        api.turn(wav, text, language, canGuide, aloud, _state.value.mode.wire, chat.entries.value.asked())
+    private suspend fun turn(wav: ByteArray?, text: String?, language: String, byItself: Boolean = false, followUp: Boolean = false): Turn =
+        api.turn(wav, text, language, aloud, chat.entries.value.asked(), byItself, followUp, actions.nameOf(KaryaService.running.value?.appRoot()?.packageName?.toString()))
             .also { turn -> AppLanguage.entries.firstOrNull { it.speech == turn.language }?.let { tongue = prefs.language.value to it } }
 
     private suspend fun ask(call: suspend () -> Turn): Turn {
+        gate()
         _state.update { it.copy(phase = Phase.Thinking) }
-        return call()
+        return call().also { gate() }
+    }
+
+    /**
+     * KaryaAI asked something, so listen for the answer without another tap. A television or other people can be heard instead of the user.
+     * That is not an answer, so listen once more. Null if there was none.
+     */
+    private suspend fun answered(language: String): Turn? {
+        repeat(2) {
+            val speech = listen() ?: return null
+            val turn = ask { turn(speech, null, language, byItself = true) }
+            if (turn.heard.isNotBlank()) return turn
+        }
+        return null
     }
 
     /** Carry a conversation through its actions until it needs the user again. */
@@ -391,6 +642,7 @@ class Assistant(
         while (true) {
             if (turn.heard.isNotBlank()) {
                 chat.said(turn.heard)
+                doing = listOf(doing, turn.heard).filter { it.isNotEmpty() }.joinToString(". ")
                 _state.update { it.copy(heard = turn.heard) }
             }
             val action = turn.action
@@ -404,41 +656,41 @@ class Assistant(
                         continue
                     }
                     speak(turn)
-                    // Listen once for a spoken yes or no. The buttons stay until there is an answer.
-                    val speech = if (spoken && recorder.allowed) listen() else null
-                    if (speech == null) return
-                    val answer = ask { turn(speech, null, turn.language) }
-                    if (answer.heard.isBlank()) return // only noise, so the question still stands
-                    turn = answer
+                    // The buttons stay until there is an answer.
+                    turn = (if (spoken && recorder.allowed) answered(turn.language) else null) ?: return
                     // The server has now either accepted, cancelled or replaced the question.
                     waiting = null
                     _state.update { it.copy(card = null) }
                 }
                 action != null -> {
-                    _state.update { it.copy(phase = if (action.tool == "guide") Phase.Guiding else Phase.Acting, reply = "", card = null) }
-                    val outcome = run(action)
+                    _state.update { it.copy(phase = Phase.Acting, reply = "", card = null) }
                     acted = true
-                    failed = outcome.status == "error"
-                    turn = ask { api.result(action.id, outcome) }
+                    turn = listeningMeanwhile {
+                        val outcome = run(action)
+                        failed = outcome.status == "error"
+                        ask { api.result(action.id, outcome) }
+                    }
                 }
                 else -> {
-                    if (turn.reply.isBlank()) {
-                        if (turn.heard.isBlank() && !acted) notHeard() // after something was read out, there is nothing to add
+                    if (turn.reply.isNotBlank()) {
+                        chat.reply(turn.reply, turn.language, failed = failed)
+                        speak(turn)
+                    } else if (turn.heard.isBlank() && !acted) {
+                        notHeard()
                         return
-                    }
-                    chat.reply(turn.reply, turn.language, failed = failed)
+                    } // else something was read out, and there is nothing to add
                     failed = false
-                    speak(turn)
-                    if (!(turn.asks || turn.reply.trimEnd().endsWith("?")) || !spoken || !recorder.allowed) return
-                    // KaryaAI asked something, so listen for the answer without another tap.
-                    val speech = listen() ?: return
-                    turn = ask { turn(speech, null, turn.language) }
+                    val asks = turn.asks || turn.reply.trimEnd().endsWith("?")
+                    val answer = if (asks && spoken && recorder.allowed) answered(turn.language) else null
+                    val step = if (answer == null) next.removeFirstOrNull() else null
+                    turn = answer ?: step?.let { tell(it) } ?: nextStep(turn.language) ?: return
                 }
             }
         }
     }
 
     private suspend fun speak(turn: Turn) {
+        noted?.join()
         _state.update { it.copy(phase = if (aloud) Phase.Speaking else it.phase, reply = turn.reply) }
         if (aloud) speaker.play(turn.speech, turn.reply, turn.language)
     }
@@ -466,7 +718,15 @@ class Assistant(
         "set_timer" -> actions.setTimer(action.number("seconds") ?: -1)
         "open_system_setting" -> switch(action.text("setting"), action.text("direction"))
         "set_brightness" -> actions.setBrightness(action.number("percent") ?: -1)
-        "open_app" -> actions.openApp(action.text("app_name"))
+        "open_app" -> {
+            val name = action.text("app_name")
+            val service = KaryaService.running.value
+            // "Shorts kholo" in YouTube, "downloads kholo" in a browser: no app has that very name, but perhaps something on their screen has.
+            val elsewhere = service?.appRoot()?.packageName.let { it != null && it != app.packageName } && !actions.hasApp(name)
+            val here = suspend { operate("Open \"$name\" on the screen that is open now", HERE) }
+            if (elsewhere && service?.screen()?.items.orEmpty().any { it.name.equals(name, ignoreCase = true) }) here()
+            else actions.openApp(name).let { if (it.status == "error" && elsewhere) here() else it }
+        }
         "send_whatsapp_photo" -> {
             val service = access()
             val photo = waitingPhoto
@@ -500,7 +760,6 @@ class Assistant(
         "start_focus" -> focus(action.number("minutes") ?: -1)
         "my_day" -> myDay(action.text("what"))
         "open_site" -> if (actions.openSite(action.text("url"))) Outcome("opened_site", detail = "the official website of ${action.text("name")}") else Outcome.failed("no browser opened the website")
-        "guide" -> teach(action.text("goal"), action.text("app"))
         "use_phone" -> operate(action.text("goal"), action.text("app"))
         else -> Outcome.failed("this version of the app cannot do that")
     }
@@ -602,8 +861,8 @@ class Assistant(
     }
 
     /** Show a task in the chat while it runs, with how it ended. */
-    private suspend fun inChat(teaching: Boolean, task: suspend () -> Outcome): Outcome {
-        chat.startTask(teaching)
+    private suspend fun inChat(task: suspend () -> Outcome): Outcome {
+        chat.startTask()
         val outcome = task()
         chat.endTask(
             when (outcome.status) {
@@ -613,39 +872,6 @@ class Assistant(
             },
         )
         return outcome
-    }
-
-    fun askGuideByVoice() {
-        if (_state.value.guideQuestions && recorder.allowed) askGuide(null, voice = true)
-    }
-
-    private fun askGuide(text: String?, voice: Boolean) {
-        if (guidePaused || !_state.value.guideQuestions) return
-        val service = KaryaService.running.value ?: return
-        val screen = service.screen() ?: return
-        if (screen.isPrivate) return
-        guidePaused = true
-        guideQuestionJob = scope.launch {
-            try {
-                val wav = if (voice) listen() else null
-                if (voice && wav == null) return@launch
-                _state.update { it.copy(phase = Phase.Thinking, guideQuestions = false) }
-                val answer = api.guideQuestion(guideGoal, guideInstruction, screen.title, screen.items.joinToString("; ") { it.name }.take(4000), text, wav)
-                if (answer.heard.isNotBlank()) chat.said(answer.heard)
-                if (answer.reply.isNotBlank()) {
-                    chat.reply(answer.reply, talking.speech)
-                    _state.update { it.copy(reply = answer.reply) }
-                    if (voice || prefs.speakAll.value) speaker.say(answer.reply, talking.speech)
-                }
-            } catch (e: IOException) {
-                val message = words().getString(R.string.guide_question_failed)
-                chat.problem(message, talking.speech, null)
-                _state.update { it.copy(reply = message) }
-            } finally {
-                guidePaused = false
-                if (job?.isActive == true) _state.update { it.copy(phase = Phase.Guiding, guideQuestions = true) }
-            }
-        }
     }
 
     /** Read out or explain what is on the screen, a few screens long if it goes on. */
@@ -675,6 +901,7 @@ class Assistant(
             val answer = api.page(seen.toList().takeLast(400), "explain", screen = true)
             val text = answer.parts.joinToString(" ") { it.text }
             chat.reply(text, answer.language)
+            gate()
             _state.update { it.copy(reply = text, phase = if (aloud) Phase.Speaking else it.phase) }
             if (aloud) speaker.say(text, answer.language)
             told.append(text)
@@ -686,6 +913,7 @@ class Assistant(
     private suspend fun readOut(parts: List<PagePart>): String = coroutineScope {
         var next = parts.firstOrNull()?.let { async { clip(it) } }
         for ((i, part) in parts.withIndex()) {
+            gate()
             chat.reply(part.text, part.language)
             _state.update { it.copy(phase = Phase.Speaking, reply = part.text) }
             val sound = next?.await()
@@ -716,51 +944,6 @@ class Assistant(
         return null
     }
 
-    private suspend fun teach(goal: String, start: String): Outcome {
-        val service = access() ?: return noAccess()
-        openFor(start)?.let { return it }
-        // The last instruction is out of date as soon as the user has followed it.
-        val think = { _state.update { it.copy(phase = Phase.Thinking, reply = "", guideQuestions = false) } }
-        guideGoal = goal
-        val guide = Guide(service, api, think, paused = { guidePaused }, warn = { risk ->
-            val message = words().getString(when (risk) {
-                "delete" -> R.string.guide_warning_delete
-                "install" -> R.string.guide_warning_install
-                else -> R.string.guide_warning_security
-            })
-            val proceed = words().getString(R.string.guide_warning_continue)
-            val explain = words().getString(R.string.guide_warning_explain)
-            val stop = words().getString(R.string.guide_warning_stop)
-            var approved = false
-            var warningText = message
-            while (true) {
-                val answer = askUser(ActStep(status = "ask", say = warningText, options = listOf(proceed, explain, stop), language = talking.speech)) ?: break
-                if (answer.words == proceed) { approved = true; break }
-                if (answer.words != explain) break
-                val screen = service.screen()
-                if (screen == null || screen.isPrivate) break
-                val response = api.guideQuestion(goal, message, screen.title, screen.items.joinToString("; ") { it.name }.take(4000),
-                    "Explain this warning and the possible consequences simply. Do not claim the file is safe.", null)
-                if (response.reply.isNotBlank()) {
-                    warningText = response.reply + "\n\n" + message
-                }
-            }
-            approved
-        }) { step ->
-            guideInstruction = step.say
-            chat.step(step.say)
-            _state.update { it.copy(phase = Phase.Guiding, reply = step.say, guideQuestions = true) }
-            if (aloud) speaker.play(step.speech, step.say, step.language)
-        }
-        return try {
-            inChat(teaching = true) { guide.run(goal, start) }
-        } finally {
-            guideQuestionJob?.cancel()
-            guidePaused = false
-            _state.update { it.copy(guideQuestions = false) }
-        }
-    }
-
     /** A step as the user sees it. */
     private fun ActStep.inWords(name: String): String = when (status) {
         "tap" -> words().getString(R.string.step_tap, name)
@@ -782,31 +965,32 @@ class Assistant(
         // If the app is not there, start from the home screen and let the task find another way.
         // An app that is open already stays on the page it is on.
         val foreground = service.appRoot()?.packageName?.toString().orEmpty()
-        val alreadyOpen = start != HERE && !start.equals("Settings", ignoreCase = true) && foreground != service.packageName && actions.isAppOpen(start, foreground)
+        val alreadyOpen = start != HERE && SettingsPages.pageOf(start) == null && foreground != service.packageName && actions.isAppOpen(start, foreground)
         val unopened = if (alreadyOpen) null else openFor(start)
         if (unopened != null && start == HERE) return unopened
         val problem = unopened?.also { openFor("") }?.reason
         val operator = Operator(
             service, api,
+            hold = ::gate,
             open = { name -> openFor(name) ?: Outcome.done() },
             onStep = { step, name ->
                 val text = step.inWords(name)
                 chat.step(text)
-                _state.update { it.copy(phase = Phase.Acting, reply = text) }
+                show { it.copy(phase = Phase.Acting, reply = text) }
             },
             ask = ::askUser,
             again = { name -> words().getString(R.string.tap_again, name) },
             onPermission = { asked ->
                 val text = if (asked.isEmpty()) words().getString(R.string.permission_hidden) else words().getString(R.string.permission_yours, asked)
-                _state.update { it.copy(phase = Phase.Waiting, reply = text) }
+                show { it.copy(phase = Phase.Waiting, reply = text) }
                 val voice = scope.launch { if (aloud) speaker.say(text, talking.speech) }
                 return@Operator {
                     voice.cancel()
-                    _state.update { it.copy(phase = Phase.Acting, reply = "") }
+                    show { it.copy(phase = Phase.Acting, reply = "") }
                 }
             },
         )
-        return inChat(teaching = false) {
+        return inChat {
             operator.run(goal, if (start == HERE || alreadyOpen) "started on the screen the user has open" else if (problem == null) "opened $start".takeIf { start.isNotEmpty() } else "tried to open $start: $problem")
         }
     }
@@ -816,6 +1000,7 @@ class Assistant(
      * by itself; after that they tap it to speak. Null if there is no answer in two minutes.
      */
     private suspend fun askUser(step: ActStep): Answer? = coroutineScope {
+        gate()
         val asked = Question(step.say, step.confirm, typing = !spoken)
         question = asked
         chat.reply(step.say, step.language)
@@ -831,16 +1016,21 @@ class Assistant(
             }
             talk.join()
             skip.cancel()
+            var listens = 2 // once more by itself, if the first time it only heard noise
             while (true) {
                 try {
                     val speech = if (!asked.typing && recorder.allowed) listen() else null
                     if (speech != null) {
                         _state.update { it.copy(phase = Phase.Thinking) }
                         val said = api.heard(step.say, speech)
+                        if (said.answer == "new" && !asked.answer.isCompleted) {
+                            request(said.heard, voice = true)
+                            return@launch
+                        }
                         if (said.heard.isNotBlank()) {
                             _state.update { it.copy(heard = said.heard) }
                             if (asked.answer.complete(Answer(said.heard, YES_NO[said.answer]))) chat.said(said.heard)
-                        }
+                        } else if (--listens > 0) continue
                     }
                 } catch (e: IOException) {
                     // The buttons still work.
@@ -866,7 +1056,8 @@ class Assistant(
             if (KaryaService.running.value?.appRoot()?.packageName == app.packageName) return onlyUs("the app or page they mean")
         } else if (start.startsWith("https://")) {
             return if (actions.openSite(start)) null else Outcome.failed("no browser opened the website")
-        } else if (start.equals("Settings", ignoreCase = true)) {
+        } else if (SettingsPages.pageOf(start) != null) {
+            if (SettingsPages.open(app, SettingsPages.pageOf(start).orEmpty())) return null
             // Start from the first page, wherever the user last left Settings.
             actions.launch(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK))
         } else if (start.isNotEmpty() && !Regex("home( ?screen)?|launcher", RegexOption.IGNORE_CASE).matches(start)) {
@@ -895,6 +1086,12 @@ class Assistant(
 private const val PAGES_READ = 8
 private const val PAGES_EXPLAINED = 3
 
+/** How long it stays after a task for the next step. */
+private const val STAY_MS = 30_000L
+
+/** After hearing this many things that were not for us, it stops listening by itself until the next task. */
+private const val TOO_NOISY = 4
+
 private val YES_NO = mapOf("yes" to true, "no" to false)
 
 /** "22:30" as minutes after midnight, or null. */
@@ -906,6 +1103,8 @@ internal fun minuteOfDay(time: String): Int? {
 /** This context, with text in the chosen language. */
 fun Context.localized(language: AppLanguage): Context {
     val config = android.content.res.Configuration(resources.configuration)
-    config.setLocale(java.util.Locale.forLanguageTag(language.tag))
+    // The texts for a man are kept under a made-up region, XM, and hold only what is different.
+    val man = (applicationContext as? KaryaApp)?.prefs?.man?.value == true
+    config.setLocale(java.util.Locale.forLanguageTag(if (man) language.tag + "-XM" else language.tag))
     return createConfigurationContext(config)
 }

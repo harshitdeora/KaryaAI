@@ -2,7 +2,7 @@
 
 import pytest
 
-from karya import operate
+from karya import names, operate
 from karya.sarvam import SarvamError
 from karya.voices import in_language
 from tests.fakes import ScriptedSarvam, noul, text_msg, tool_call
@@ -382,3 +382,163 @@ def test_a_drop_that_worked_is_told_to_the_model(listed, told):
     operate.next_move(sarvam, "Put YouTube into Google", "en-IN", "", "Home", [{"id": 0, "label": listed, "kind": "item", "on": None}],
                       ["dragged YouTube onto Folder: Google, 2 items"], [], (False, False))
     assert ("and it worked" in str(sarvam.chat_calls)) == told
+
+
+# -- "Click on X": one press, by name ----------------------------------------
+
+CHATS = [
+    {"id": 0, "label": "Back", "kind": "button", "on": None},
+    {"id": 1, "label": "Archived", "kind": "button", "on": None},
+    {"id": 2, "label": "Aaj Kya Banega (You)\n14:55", "kind": "item", "on": None},
+    {"id": 3, "label": "Aaj Kya Banega picture", "kind": "item", "on": None},
+    {"id": 4, "label": "Zubin Mehra\nok", "kind": "item", "on": None},
+    {"id": 5, "label": "Zubin Khanna\nhi", "kind": "item", "on": None},
+]
+STARTED = ["started on the screen the user has open"]
+
+
+def press(said, taken=STARTED, chats=(), decisions=None, history=(), title="Chats"):
+    s = ScriptedSarvam(chats, [ok(fits=0.2, guesses=0.9, other=0.9)] if decisions is None else decisions)
+    return operate.next_move(s, "Press it", "hi-IN", "app", title, CHATS, taken, [], (True, False), said=said, structured=list(history)), s
+
+
+@pytest.mark.parametrize("said, item", [
+    ("archive पर click करो।", 1),
+    ("आज क्या बनेगा पे click करो।", 2),  # the name is a whole sentence, in the other script
+    ("ज़ुबिन मेहरा की चैट खोलो", 4),
+    ("Open Zubin Khanna please", 5),
+])
+def test_the_named_thing_is_pressed_at_once(said, item):
+    m, s = press(said)
+    assert (m.status, m.item, m.confirm, s.chat_calls) == ("tap", item, False, [])
+
+
+def test_two_of_the_same_name_are_not_guessed():
+    question = tool_call("ask_user", {"question": "Which Zubin?", "options": [4, 5]})
+    m, _ = press("Zubin पर click करो", chats=[question], decisions=[{"strange": noul(0.0)}])
+    assert (m.status, m.options) == ("ask", ["Zubin Mehra · ok", "Zubin Khanna · hi"])
+
+
+def test_one_press_is_the_whole_task():
+    changed = [{"action": "tap", "outcome": "changed"}]
+    m, s = press("archive पर click करो", [*STARTED, "tapped Archived"], history=changed, title="Archived")
+    assert m.status == "done" and "Archived" in m.detail and not s.chat_calls and not s.decide_calls
+
+
+@pytest.mark.parametrize("last, outcome", [("tapped Archived: it did not work", "failed"), ("tapped More options", "changed")])
+def test_a_press_that_failed_or_was_another_one_is_not_the_end(last, outcome):
+    m, _ = press("archive पर click करो", [*STARTED, last], [tool_call("go_back", {})], history=[{"action": "tap", "outcome": outcome}])
+    assert m.status == "back"
+
+
+def test_pressing_what_is_open_already_says_so():
+    m, _ = press("archive पर click करो", [*STARTED, "tapped Archived, but nothing on the screen changed"], history=[{"action": "tap", "outcome": "unchanged"}])
+    assert m.status == "done" and "already" in m.detail
+
+
+def test_the_last_of_several_steps_ends_the_task():
+    changed = [{"action": "tap", "outcome": "changed"}]
+    m, s = press("back jao aur archive kholo", [*STARTED, "went back", "tapped Archived"], history=changed)
+    assert m.status == "done" and not s.chat_calls
+    m, _ = press("archive kholo aur neeche scroll karo", [*STARTED, "tapped Archived"], [tool_call("scroll", {"direction": "down"})], history=changed)
+    assert m.status == "scroll_down"
+
+
+def test_typing_into_a_search_button_opens_it_first():
+    items = {1: {"id": 1, "label": "Search YouTube", "kind": "button"}, 2: {"id": 2, "label": "Send", "kind": "button"}}
+    assert operate._to_move("type_text", {"item": 1, "text": "x"}, items, (False, False), "")[0].status == "tap"
+    assert operate._to_move("type_text", {"item": 2, "text": "x"}, items, (False, False), "")[0] is None
+
+
+def test_pressing_send_by_name_still_waits_for_a_yes():
+    s = ScriptedSarvam([SAME], [ok(commits=0.9), {"wanted": noul(0.9)}])
+    m = operate.next_move(s, "Press Send", "en-IN", "app", "Chat", LINES, STARTED, [], (False, False), said="press send")
+    assert (m.status, m.item, m.confirm) == ("tap", 1, True)
+
+
+def test_a_payment_is_never_pressed_by_name():
+    m = operate.next_move(ScriptedSarvam(), "Press Pay", "en-IN", "app", "Chat", LINES, STARTED, [], (False, False), said="press Pay 299")
+    assert m.status != "tap"
+
+
+def test_a_statement_with_one_choice_becomes_a_yes_or_no_question():
+    tap, says = tool_call("tap", {"item": 4}), tool_call("ask_user", {"question": "Zubin wali chat par click karna hai.", "options": [4]})
+    m, _ = press("kuch karo", chats=[tap, says], decisions=[ok(guesses=0.9)])
+    assert (m.status, m.item, m.confirm) == ("tap", 4, True) and m.say.endswith("?")
+
+
+def test_a_statement_is_not_put_to_the_user_as_a_question():
+    calls = [tool_call("ask_user", {"question": "Which chat."}), tool_call("ask_user", {"question": "Which chat?"})]
+    m, _ = press("kuch karo", chats=calls, decisions=[{"strange": noul(0.0)}])
+    assert (m.status, m.say) == ("ask", "Which chat?")
+
+
+def test_a_name_the_user_said_is_not_a_guess():
+    s = ScriptedSarvam([tool_call("tap", {"item": 2})], [ok(guesses=0.9)])
+    m = operate.next_move(s, "Mute the chat", "hi-IN", "app", "Chats", CHATS, STARTED, [], (True, False), said="आज क्या बनेगा को mute कर दो")
+    assert (m.status, m.item) == ("tap", 2)
+
+
+def test_a_page_of_settings_that_is_not_listed_is_opened_directly():
+    def ask(taken, steps=()):
+        return operate.next_move(ScriptedSarvam(), "Press it", "hi-IN", "com.android.settings", "Hotspot", LINES[:1], taken, [], (False, False), said="battery pe click karo", structured=list(steps))
+    m = ask(STARTED)
+    assert (m.status, m.text) == ("open", "Settings: battery")
+    assert ask([*STARTED, "opened Settings: battery"], [{"action": "open", "outcome": "changed"}]).status == "done"
+
+
+@pytest.mark.parametrize("said, status", [
+    ("neeche scroll karo", "scroll_down"), ("थोड़ा ऊपर स्क्रॉल करो", "scroll_up"), ("scroll down", "scroll_down"), ("wapas jao", "back"), ("home screen pe jao", "open"),
+])
+def test_a_simple_move_is_made_once(said, status):
+    s = ScriptedSarvam()
+    def step(taken):
+        return operate.next_move(s, "Do it", "hi-IN", "app", "Chats", CHATS, taken, [], (True, True), said=said)
+    assert step(STARTED).status == status
+    assert step([*STARTED, "scrolled down"]).status == "done" and not s.chat_calls
+
+
+@pytest.mark.parametrize("said", ["scroll down till you find Settings", "back jao aur calls kholo", "neeche scroll karo aur Zubin kholo", "back camera chalu karo"])
+def test_longer_requests_are_not_one_move(said):
+    assert names.movement(said) == ""
+
+
+def test_the_open_tab_is_not_looked_for_elsewhere():
+    lines = [*CHATS, {"id": -1, "label": "Status", "kind": "text", "on": None}]
+    m = operate.next_move(ScriptedSarvam(), "Press it", "hi-IN", "app", "Chats", lines, STARTED, [], (False, False), said="status pe click karo")
+    assert m.status == "done" and "already" in m.detail
+
+
+def test_a_tab_named_calls_needs_no_yes_but_a_call_does():
+    def asked(label, commits):
+        lines = [{"id": 1, "label": label, "kind": "item", "on": None}]
+        s = ScriptedSarvam([SAME], [ok(commits=commits), {"wanted": noul(0.9)}])
+        return operate.next_move(s, "Press it", "hi-IN", "app", "Chats", lines, STARTED, [], (False, False), said=f"{label} dabao").confirm
+    assert not asked("Calls", 0.8)
+    assert asked("Voice call", 0.8) and asked("Call Zubin", 0.95)
+
+
+def test_what_scrolled_away_is_looked_for_above_first():
+    def step(taken, up=True):
+        s = ScriptedSarvam([tool_call("go_back", {})])
+        return operate.next_move(s, "Press it", "hi-IN", "app", "Chats", CHATS[2:], taken, [], (True, up), said="archive kholo").status
+    assert step(STARTED) == step([*STARTED, "scrolled up"]) == "scroll_up"
+    assert step(STARTED, up=False) == step([*STARTED, "scrolled up", "scrolled up", "scrolled up"]) == "back"
+
+
+def test_a_shaky_tap_is_not_tried():
+    m, _ = move([tool_call("tap", {"item": 3}), tool_call("scroll", {"direction": "down"})], [ok(fits=0.5, guesses=0.53)])
+    assert m.status == "scroll_down"
+
+
+@pytest.mark.parametrize("name, label, same", [
+    ("देवांशु", "Devanshu", True), ("সীতা", "सीता", True), ("சீதா", "Sita", True), ("Rohan", "रोहन", True), ("प्रिया", "Priya Office", True),
+    ("Rahul Sharma", "Rahul Verma", False), ("Papa", "Papu", False), ("रीना", "Rani", False), ("Zubin", "Family with Zubin", False), ("", "Back", False),
+])
+def test_names_agree_across_scripts(name, label, same):
+    assert bool(names.agreement(name, label)) == same
+
+
+@pytest.mark.parametrize("said", ["Ravi ko message karo", "खोलो", "what is this", "archive kholo aur phir delete karo"])
+def test_other_requests_are_not_a_press(said):
+    assert names.find(names.pressed(said), {1: "Archived", 2: "Ravi"}) is None

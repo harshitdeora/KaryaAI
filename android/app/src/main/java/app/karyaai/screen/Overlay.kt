@@ -1,6 +1,7 @@
 package app.karyaai.screen
 
 import android.app.KeyguardManager
+import android.animation.ValueAnimator
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -33,6 +34,7 @@ import app.karyaai.Phase
 import app.karyaai.ui.FloatingMic
 import app.karyaai.ui.FloatingPanel
 import app.karyaai.ui.Localized
+import app.karyaai.ui.asks
 import app.karyaai.ui.working
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -64,6 +66,19 @@ class OverlayState {
         panelOnTop.value = top
     }
 
+    /** KaryaAI is about to tap or swipe, and its own character must not catch that. */
+    val aside = MutableStateFlow(false)
+
+    suspend fun <T> outOfTheWay(act: suspend () -> T): T {
+        aside.value = true
+        try {
+            delay(50) // Android needs a moment to hear about it
+            return act()
+        } finally {
+            aside.value = false
+        }
+    }
+
     fun clear() {
         mark.value = null
         panelOnTop.value = null
@@ -86,6 +101,13 @@ class Overlay(private val service: KaryaService, private val app: KaryaApp) {
     /** The user is typing in the panel, so it has the keyboard. */
     private val typing = MutableStateFlow(false)
 
+    /** The user opened a long answer to read all of it, so it stays until they close it. */
+    private val held = MutableStateFlow(false)
+
+    /** The side of the screen where the character rests. */
+    private val atLeft = MutableStateFlow(false)
+    private var slide: ValueAnimator? = null
+
     private val screenOn = MutableStateFlow(true)
     private val screenChange = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -94,14 +116,21 @@ class Overlay(private val service: KaryaService, private val app: KaryaApp) {
     }
 
     private val markView = MarkView(service)
-    private val micView = compose { FloatingMic(onTap = ::onTap, onDrag = ::moveMic) }
+    private val micView = compose {
+        val assistantState by app.assistant.state.collectAsState()
+        val types by app.prefs.types.collectAsState()
+        val left by atLeft.collectAsState()
+        val hearing by app.assistant.overhearing.collectAsState()
+        FloatingMic(assistantState, types, hearing, left, onTap = ::onTap, onDrag = ::moveMic, onDrop = ::dropMic)
+    }
     private val panelView = compose {
         val typing by typing.collectAsState()
-        FloatingPanel(app.assistant, typing, onType = ::setTyping, onClose = ::closePanel)
+        FloatingPanel(app.assistant, typing, onType = ::setTyping, onHold = { held.value = true }, onClose = ::closePanel)
     }
 
     private val micLayout = layout(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
         gravity = Gravity.TOP or Gravity.START
+        flags = flags or LayoutParams.FLAG_LAYOUT_NO_LIMITS // so that it can go behind the edge
         x = service.resources.displayMetrics.run { widthPixels - (76 * density).toInt() }
         y = (service.resources.displayMetrics.heightPixels * 0.62f).toInt()
     }
@@ -116,18 +145,39 @@ class Overlay(private val service: KaryaService, private val app: KaryaApp) {
     fun start() {
         owner.resume()
         scope.launch {
-            combine(app.assistant.state, front, app.prefs.floatingMic, typing) { assistant, front, micOn, typing ->
-                Showing(assistant.busy || typing, front, micOn)
-            }.distinctUntilChanged().collectLatest { (busy, front, micOn) ->
-                val hidden = front == app.packageName || (Guard.isMoneyApp(front) && !busy)
+            var seen = "" // the last answer, once there was time to read it
+            var spoken = false
+            combine(app.assistant.state, front, app.prefs.floatingMic, typing, held) { assistant, front, micOn, typing, held ->
+                Showing(assistant.view(typing || held), front, micOn, if (assistant.phase == Phase.Idle) assistant.notice?.name ?: assistant.reply else "", assistant.asks)
+            }.distinctUntilChanged().collectLatest { (view, front, micOn, answer, asks) ->
+                if (view == Look.Working) {
+                    seen = ""
+                    spoken = false
+                    held.value = false
+                }
+                if (view == Look.Speaking) spoken = true
                 when {
-                    hidden -> show(panel = false, mic = false)
-                    busy -> show(panel = true, mic = false)
-                    else -> {
-                        // Leave the answer up long enough to read, then shrink back to the mic.
-                        if (panelView.isAttachedToWindow) delay(8000)
-                        show(panel = false, mic = micOn)
+                    front == app.packageName -> {
+                        seen = answer // it is in the chat there
+                        show(panel = false, mic = false)
                     }
+                    Guard.isMoneyApp(front) && (view == Look.Rest || view == Look.Staying) -> {
+                        app.assistant.leave()
+                        show(panel = false, mic = false)
+                    }
+                    view == Look.Open || view == Look.Speaking -> show(panel = true, mic = false)
+                    // Out of the way while it works. The character is there to stop it.
+                    view == Look.Working -> {
+                        show(panel = false, mic = true)
+                        rest(false)
+                    }
+                    answer.isNotEmpty() && answer != seen -> {
+                        show(panel = true, mic = false)
+                        delay(if (asks) 20_000 else if (spoken) 2_500 else readingTime(answer))
+                        seen = answer
+                        dock(view, micOn)
+                    }
+                    else -> dock(view, micOn)
                 }
             }
         }
@@ -156,6 +206,7 @@ class Overlay(private val service: KaryaService, private val app: KaryaApp) {
                 }
             }
         }
+        scope.launch { screenOn.collect { on -> if (!on) app.assistant.leave() } }
         // Give the keyboard back before the task goes on in the app below.
         scope.launch { app.assistant.state.collect { if (it.phase.working) setTyping(false) } }
         scope.launch {
@@ -166,7 +217,21 @@ class Overlay(private val service: KaryaService, private val app: KaryaApp) {
                 if (mark != null) movePanelAway(mark.bounds)
             }
         }
+        scope.launch {
+            state.aside.collect { aside ->
+                for ((view, layout) in listOf(micView to micLayout, panelView to panelLayout)) {
+                    layout.flags = if (aside) layout.flags or LayoutParams.FLAG_NOT_TOUCHABLE else layout.flags and LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+                    update(view, layout)
+                }
+            }
+        }
         scope.launch { state.panelOnTop.collect { top -> if (top != null) panelAt(if (top) Gravity.TOP else Gravity.BOTTOM) } }
+    }
+
+    /** At the edge, half hidden. While it waits for the next step it stays in sight, because then the mic may be on. */
+    private fun dock(view: Look, micOn: Boolean) {
+        show(panel = false, mic = micOn || view == Look.Staying)
+        rest(view != Look.Staying)
     }
 
     private fun movePanelAway(from: Rect) =
@@ -175,7 +240,7 @@ class Overlay(private val service: KaryaService, private val app: KaryaApp) {
     private fun panelAt(gravity: Int) {
         if (panelLayout.gravity == gravity) return
         panelLayout.gravity = gravity
-        if (panelView.isAttachedToWindow) windows.updateViewLayout(panelView, panelLayout)
+        update(panelView, panelLayout)
     }
 
     fun stop() {
@@ -185,10 +250,30 @@ class Overlay(private val service: KaryaService, private val app: KaryaApp) {
         owner.destroy()
     }
 
-    private val AssistantState.busy get() = phase != Phase.Idle || card != null
+    private val AssistantState.busy get() = phase != Phase.Idle || card != null || held
+
+    private fun AssistantState.view(open: Boolean) = when {
+        open || card != null || phase == Phase.Listening || (held && phase == Phase.Idle) -> Look.Open
+        phase == Phase.Speaking -> Look.Speaking
+        phase == Phase.Waiting && reply.isNotBlank() -> Look.Open // it says what the user has to do
+        phase == Phase.Idle -> if (staying) Look.Staying else Look.Rest
+        else -> Look.Working
+    }
 
     private fun onTap() {
-        if (!keyguard.isKeyguardLocked) app.assistant.tapMic()
+        if (keyguard.isKeyguardLocked) return
+        // Open the way it was used last. The other way is one tap away in the panel.
+        val types = app.prefs.types.value || !app.assistant.canHear
+        val now = app.assistant.state.value
+        when {
+            now.held -> return // it is thinking about what the user just said
+            now.phase.working -> {
+                app.assistant.interrupt(byVoice = !types)
+                if (types) setTyping(true)
+            }
+            types -> setTyping(true)
+            else -> app.assistant.tapMic()
+        }
     }
 
     /** Our panel normally never takes the keyboard from the app below. It has to while the user types in it. */
@@ -200,20 +285,48 @@ class Overlay(private val service: KaryaService, private val app: KaryaApp) {
             else panelLayout.flags or LayoutParams.FLAG_NOT_FOCUSABLE
         // The keyboard would cover the bottom of the screen.
         if (on) panelLayout.gravity = Gravity.TOP
-        if (panelView.isAttachedToWindow) windows.updateViewLayout(panelView, panelLayout)
+        update(panelView, panelLayout)
         typing.value = on
     }
 
     private fun closePanel() {
+        held.value = false
         setTyping(false)
         app.assistant.stop()
         show(panel = false, mic = app.prefs.floatingMic.value)
     }
 
     private fun moveMic(dx: Float, dy: Float) {
+        slide?.cancel()
         micLayout.x += dx.toInt()
         micLayout.y += dy.toInt()
-        if (micView.isAttachedToWindow) windows.updateViewLayout(micView, micLayout)
+        update(micView, micLayout)
+    }
+
+    /** Let go of it, and it goes to the nearer side. */
+    private fun dropMic() {
+        atLeft.value = micLayout.x + micSize / 2 < service.resources.displayMetrics.widthPixels / 2
+        rest(app.assistant.state.value.run { !phase.working && !staying })
+    }
+
+    private val micSize get() = (68 * service.resources.displayMetrics.density).toInt()
+
+    /** With nothing to do, it slips half behind the edge of the screen, so that it covers as little as possible. */
+    private fun rest(hidden: Boolean) {
+        val metrics = service.resources.displayMetrics
+        val out = if (hidden) -(micSize * 0.42f).toInt() else (6 * metrics.density).toInt()
+        val to = if (atLeft.value) out else metrics.widthPixels - micSize - out
+        micLayout.y = micLayout.y.coerceIn(0, (metrics.heightPixels - micSize).coerceAtLeast(0))
+        slide?.cancel()
+        if (micLayout.x == to) return
+        slide = ValueAnimator.ofInt(micLayout.x, to).apply {
+            duration = 260
+            addUpdateListener {
+                micLayout.x = it.animatedValue as Int
+                update(micView, micLayout)
+            }
+            start()
+        }
     }
 
     private fun show(panel: Boolean, mic: Boolean) {
@@ -232,6 +345,11 @@ class Overlay(private val service: KaryaService, private val app: KaryaApp) {
         }
     }
 
+    /** Not isAttachedToWindow: that is still false right after it was added, and the change would be lost. */
+    private fun update(view: View, layout: LayoutParams) {
+        if (view.parent != null) windows.updateViewLayout(view, layout)
+    }
+
     private fun layout(width: Int, height: Int) = LayoutParams(
         width, height, LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
         LayoutParams.FLAG_NOT_FOCUSABLE or LayoutParams.FLAG_LAYOUT_IN_SCREEN, PixelFormat.TRANSLUCENT,
@@ -247,7 +365,12 @@ class Overlay(private val service: KaryaService, private val app: KaryaApp) {
 /** How long the floating mic stays after the last use. */
 private const val UNUSED_MS = 2 * 60_000L
 
-private data class Showing(val busy: Boolean, val front: String, val micOn: Boolean)
+private enum class Look { Rest, Open, Speaking, Working, Staying }
+
+private data class Showing(val view: Look, val front: String, val micOn: Boolean, val answer: String, val asks: Boolean)
+
+/** How long a written answer stays. */
+private fun readingTime(text: String) = (2_000L + 45L * text.length).coerceIn(3_000L, 12_000L)
 
 /** Compose expects an activity around it. This is the little that it needs. */
 private class OverlayOwner : LifecycleOwner, SavedStateRegistryOwner {

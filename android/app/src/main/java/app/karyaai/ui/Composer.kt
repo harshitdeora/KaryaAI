@@ -24,6 +24,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -31,6 +32,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.InputMode
@@ -42,10 +45,13 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.karyaai.Assistant
@@ -63,23 +69,39 @@ private const val MAX_TYPED = 1000
 @Composable
 fun Composer(assistant: Assistant, phase: Phase, level: Float, go: (Route) -> Unit) {
     val state by assistant.state.collectAsStateWithLifecycle()
+    val hearing by assistant.overhearing.collectAsStateWithLifecycle()
     var text by rememberSaveable { mutableStateOf("") }
     val focus = LocalFocusManager.current
     val input = LocalInputModeManager.current
+    val box = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val draft by assistant.draft.collectAsStateWithLifecycle()
+    LaunchedEffect(draft, phase) {
+        // While it listens there is no text box to put it in.
+        if (draft != null && phase != Phase.Listening) {
+            assistant.takeDraft()?.let { text = it }
+            box.requestFocus()
+            keyboard?.show()
+        }
+    }
     val askForMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { yes ->
         // Android stops asking after two refusals. The permissions page explains what to do then.
         if (yes) assistant.tapMic() else go(Route.Setup)
     }
     fun send() {
-        if (text.isBlank() || (phase.working && !state.guideQuestions)) return
+        if (text.isBlank() || (phase.working && state.held)) return // it is still thinking about the last words
         assistant.submit(text)
         text = ""
         // Put the keyboard away. With a real keyboard, stay in the box, or the focus would jump to some button.
         if (input.inputMode == InputMode.Touch) focus.clearFocus()
     }
+    val activeBorder = when {
+        phase == Phase.Listening || hearing -> BorderStroke(2.dp, palette.blue)
+        else -> BorderStroke(1.dp, palette.line)
+    }
     Surface(
         Modifier.navigationBarsPadding().imePadding().padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 10.dp).fillMaxWidth(),
-        shape = RoundedCornerShape(30.dp), color = palette.surface, border = BorderStroke(1.dp, palette.line),
+        shape = RoundedCornerShape(30.dp), color = palette.surface, border = activeBorder,
     ) {
         if (phase == Phase.Listening) {
             Listening(level, onCancel = assistant::preferTyping, onDone = assistant::tapMic)
@@ -88,17 +110,15 @@ fun Composer(assistant: Assistant, phase: Phase, level: Float, go: (Route) -> Un
         Row(Modifier.padding(6.dp), verticalAlignment = Alignment.Bottom) {
             Tools(go)
             TypingBox(
-                text, { text = it }, ::send, if (state.guideQuestions) R.string.guide_ask_hint else R.string.ask_hint,
-                Modifier.weight(1f).padding(start = 2.dp, end = 8.dp).onFocusChanged { if (it.isFocused) assistant.preferTyping() },
+                text, { text = it }, ::send, if (hearing) R.string.whats_next else R.string.ask_hint,
+                Modifier.weight(1f).padding(start = 2.dp, end = 8.dp).focusRequester(box).onFocusChanged { if (it.isFocused) assistant.preferTyping() },
             )
             when {
-                state.guideQuestions && text.isNotBlank() -> RoundTap(R.drawable.ic_send, R.string.send, ::send)
-                state.guideQuestions -> {
-                    IconTap(R.drawable.ic_mic, R.string.guide_ask_voice, assistant::askGuideByVoice)
+                text.isNotBlank() -> RoundTap(R.drawable.ic_send, R.string.send, ::send)
+                phase.working -> {
+                    if (assistant.canHear && !state.held) IconTap(R.drawable.ic_mic, R.string.interrupt, { assistant.interrupt(byVoice = true) })
                     RoundTap(R.drawable.ic_stop, R.string.stop, assistant::stop, color = palette.ink.copy(alpha = 0.72f))
                 }
-                phase.working -> RoundTap(R.drawable.ic_stop, R.string.stop, assistant::tapMic, color = palette.ink.copy(alpha = 0.72f))
-                text.isNotBlank() -> RoundTap(R.drawable.ic_send, R.string.send, ::send)
                 else -> RoundTap(R.drawable.ic_mic, R.string.mic_idle, { if (assistant.canHear) assistant.tapMic() else askForMic.launch(Manifest.permission.RECORD_AUDIO) })
             }
         }
@@ -118,8 +138,14 @@ private fun Listening(level: Float, onCancel: () -> Unit, onDone: () -> Unit) {
 /** A plain text box that grows to a few lines. Also used in the floating panel. */
 @Composable
 fun TypingBox(text: String, onText: (String) -> Unit, onSend: () -> Unit, @StringRes hint: Int, modifier: Modifier = Modifier) {
+    var field by remember { mutableStateOf(TextFieldValue(text)) }
     BasicTextField(
-        text, { onText(it.take(MAX_TYPED)) },
+        // Words that were put in for the user, to correct them, start with the cursor at the end.
+        if (field.text == text) field else TextFieldValue(text, TextRange(text.length)),
+        {
+            field = if (it.text.length > MAX_TYPED) TextFieldValue(it.text.take(MAX_TYPED), TextRange(MAX_TYPED)) else it
+            onText(field.text)
+        },
         // A real keyboard's Enter key sends too. Shift and Enter starts a new line.
         modifier.onPreviewKeyEvent { key ->
             val enter = key.key == Key.Enter && !key.isShiftPressed

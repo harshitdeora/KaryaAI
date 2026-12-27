@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import closing
 import hashlib
 import json
 import re
@@ -12,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 KEEP_DAYS = 3
+MAX_CANDIDATES = 5000
 _DAY = re.compile(r"\d{4}-\d\d-\d\d")
 
 
@@ -36,6 +38,13 @@ def forget_old(root: Path) -> None:
     for day in root.iterdir():
         if day.is_dir() and _DAY.fullmatch(day.name) and day.name < oldest:
             shutil.rmtree(day, ignore_errors=True)
+    db_path = root / "action_candidates.sqlite"
+    if db_path.exists():
+        try:
+            with closing(sqlite3.connect(db_path, timeout=2)) as db, db:
+                db.execute("DELETE FROM candidates WHERE rowid NOT IN (SELECT rowid FROM candidates ORDER BY rowid DESC LIMIT ?)", (MAX_CANDIDATES,))
+        except sqlite3.Error:
+            pass
 
 
 def append_run(root: Path, session: str, record: dict[str, Any], secrets: tuple[str, ...] = ()) -> Path:
@@ -58,7 +67,8 @@ def save_candidate(root: Path, previous: dict[str, Any]) -> None:
     if previous.get("outcome") != "changed" or not previous.get("screen_sig"):
         return
     root.mkdir(parents=True, exist_ok=True)
-    with sqlite3.connect(root / "action_candidates.sqlite", timeout=2) as db:
+    with closing(sqlite3.connect(root / "action_candidates.sqlite", timeout=2)) as db, db:
         db.execute("CREATE TABLE IF NOT EXISTS candidates (screen_sig TEXT NOT NULL, action TEXT NOT NULL, node_id INTEGER, after_sig TEXT, verified INTEGER NOT NULL DEFAULT 0)")
         db.execute("INSERT INTO candidates (screen_sig, action, node_id, after_sig) VALUES (?, ?, ?, ?)",
                    (previous["screen_sig"], previous.get("action", ""), previous.get("node_id"), previous.get("after_sig", "")))
+        db.execute("DELETE FROM candidates WHERE rowid NOT IN (SELECT rowid FROM candidates ORDER BY rowid DESC LIMIT ?)", (MAX_CANDIDATES,))

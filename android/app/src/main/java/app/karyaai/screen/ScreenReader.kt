@@ -143,7 +143,10 @@ object ScreenReader {
             if (usable) {
                 // Android writes "Wi-Fi" with a special hyphen. Use the plain one.
                 val label = (if (node.isEditable) fieldLabel else label(node)).replace('\u2011', '-').replace('\u00a0', ' ')
-                if (label.isNotBlank() && !Rect().also(node::getBoundsInScreen).isEmpty) {
+                val twin = !node.isEditable && !node.isCheckable && !isSlider(node) && kind(node).let { kind ->
+                    items.any { it.kind == kind && it.label == label && sameSpot(corners(it.bounds), corners(frame)) }
+                }
+                if (label.isNotBlank() && !frame.isEmpty && !twin && !onlyWraps(node, label)) {
                     // In Settings the row takes the tap, but the switch inside it knows whether it is on.
                     val switch = if (node.isCheckable) node else innerSwitch(node)
                     val item = Item(
@@ -181,6 +184,22 @@ object ScreenReader {
     /** Browsers call every line of a page holdable, which says nothing. */
     private fun onlyHeld(node: AccessibilityNodeInfo) =
         node.isEnabled && node.isLongClickable && !node.text.isNullOrBlank() && !node.extras.containsKey("AccessibilityNodeInfo.chromeRole")
+
+    /** A frame that has no words of its own, around a button that is listed by itself. A finger would press that button. */
+    private fun onlyWraps(node: AccessibilityNodeInfo, label: String): Boolean {
+        if (node.isEditable || node.isCheckable || isSlider(node) || !node.contentDescription.isNullOrBlank() || !node.text.isNullOrBlank()) return false
+        fun button(n: AccessibilityNodeInfo, depth: Int): AccessibilityNodeInfo? {
+            if (depth > 6 || !n.isVisibleToUser) return null
+            if (depth > 0 && n.isClickable && n.isEnabled) return n
+            // Words beside the button belong to the frame.
+            if (depth > 0 && !(n.text ?: n.contentDescription).isNullOrBlank()) return null
+            return (0 until n.childCount).firstNotNullOfOrNull { i -> n.getChild(i)?.let { button(it, depth + 1) } }
+        }
+        val inside = button(node, 0) ?: return false
+        return kind(inside) == kind(node) && label(inside) == label
+    }
+
+    private fun corners(r: Rect) = intArrayOf(r.left, r.top, r.right, r.bottom)
 
     private fun plain(text: String) = text.replace('\u2011', '-').replace('\u00a0', ' ').trim()
 
@@ -251,12 +270,15 @@ object ScreenReader {
         val own = node.contentDescription?.toString() ?: node.text?.toString()
         if (!own.isNullOrBlank()) return own.trim()
         val words = mutableListOf<String>()
-        fun gather(n: AccessibilityNodeInfo, depth: Int) {
+        // A button inside it, such as the picture in a row of chats, has its own name and is not what the row is called.
+        fun gather(n: AccessibilityNodeInfo, depth: Int, buttonsToo: Boolean) {
             if (words.size >= 2 || depth > 6 || n.isPassword || n.isEditable) return
+            if (!buttonsToo && depth > 0 && n.isClickable && n.isEnabled) return
             (n.text ?: n.contentDescription)?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { words += it }
-            for (i in 0 until n.childCount) n.getChild(i)?.let { gather(it, depth + 1) }
+            for (i in 0 until n.childCount) n.getChild(i)?.let { gather(it, depth + 1, buttonsToo) }
         }
-        gather(node, 0)
+        gather(node, 0, buttonsToo = false)
+        if (words.isEmpty()) gather(node, 0, buttonsToo = true)
         return words.joinToString("\n")
     }
 

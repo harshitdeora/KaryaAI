@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What changes when the user chose a man's voice for KaryaAI: only the texts where its own verbs show it. -->
+<resources>
+    <string name="mic_listening">सुन रहा हूँ</string>
+    <string name="mic_thinking">सोच रहा हूँ</string>
+    <string name="mic_acting">कर रहा हूँ</string>
+    <string name="mic_why">आपकी बात सुनने के लिए: माइक दबाने पर, जब यह आपका काम कर रहा हो, और उसके आधे मिनट बाद तक। आख़िरी दो को सेटिंग्स में बंद कर सकते हैं। माइक न हो तो लिख सकते हैं।</string>
+    <string name="next_noted">ठीक है, इसके बाद वो भी करता हूँ।</string>
+    <string name="settings_listen">काम के दौरान और बाद में सुनता रहे</string>
+    <string name="settings_listen_hint">अगला काम बिना माइक दबाए बता सकें। शोर और दूसरों की बातों पर ध्यान नहीं देता</string>
+    <string name="access_off_hint">इसके बिना मैं दूसरे ऐप में आपके साथ नहीं रह सकता, और वहाँ आपका अगला काम नहीं सुन सकता।</string>
+    <string name="permission_hidden">स्क्रीन पर जो पूछा गया है, उसका जवाब सिर्फ़ आप दे सकते हैं। अपना जवाब दबाइए, फिर मैं आगे बढ़ूँगा।</string>
+    <string name="photos_looking">फ़ोटो देख रहा हूँ: %2$d में से %1$d</string>
+    <string name="photos_searching">ढूँढ रहा हूँ</string>
+    <string name="check_working">जाँच रहा हूँ</string>
+    <string name="settings_pay_hint">पेमेंट ऐप खुलते ही KaryaAI स्क्रीन देखना बंद कर देता है। बाद में आप इसे चालू कीजिए।</string>
+    <string name="paused_unused_hint">जब आप मुझे इस्तेमाल नहीं करते, मैं इसे बंद कर देता हूँ। दूसरे ऐप में काम के लिए चालू कीजिए।</string>
+    <string name="step_type">लिख रहा हूँ: %1$s</string>
+    <string name="step_scroll">पेज देख रहा हूँ</string>
+    <string name="step_back">वापस जा रहा हूँ</string>
+    <string name="step_open">%1$s खोल रहा हूँ</string>
+    <string name="page_hint">किताब के पन्ने, चिट्ठी या बिल की फ़ोटो खींचिए। मैं उसे पढ़कर सुना सकता हूँ, समझा सकता हूँ, या उस पर सवाल पूछ सकता हूँ।</string>
+    <string name="page_looking">फ़ोटो पढ़ रहा हूँ</string>
+    <string name="page_reading">पढ़कर सुना रहा हूँ</string>
+    <string name="page_note">फ़ोटो आपके फ़ोन पर ही पढ़ी जाती है और कहीं नहीं भेजी जाती। सिर्फ़ शब्द KaryaAI के सर्वर और Sarvam AI को जाते हैं। फ़ोटो में मैं हिंदी, मराठी और अंग्रेज़ी की छपाई पढ़ सकता हूँ। बाकी भाषाओं के शब्द पेस्ट कीजिए।</string>
+    <string name="step_hold">“%1$s” दबाकर रख रहा हूँ</string>
+    <string name="step_drag">“%1$s” खिसका रहा हूँ</string>
+    <string name="step_swipe">बगल में खिसका रहा हूँ</string>
+    <string name="care_title">मैं आपका ख़याल रखूँगा</string>
+    <string name="care_limits_hint">दिन का समय पूरा होने पर बता दूँगा। ऐप बंद नहीं करूँगा।</string>
+    <string name="care_focus_hint">पढ़ाई या काम के लिए। ध्यान भटकाने वाला ऐप खोला, तो मैं वापस बुला लूँगा।</string>
+    <string name="nudge_water_2">आप एक घूँट पीजिए, मैं मुस्कुरा दूँगा।</string>
+</resources>

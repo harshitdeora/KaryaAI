@@ -41,6 +41,9 @@ data class Palette(
     val line: Color,
     val blue: Color,
     val blueText: Color,
+    val blueTint: Color,
+    val goldTint: Color,
+    val goldText: Color,
     val go: Color,
     val danger: Color,
     val dangerPaper: Color,
@@ -51,12 +54,14 @@ data class Palette(
 }
 
 private val Light = Palette(
-    paper = Color.White, surface = Color(0xFFF3F4F7), ink = Color(0xFF1A1C22), soft = Color(0xFF5C606C), line = Color(0xFFDFE1E7),
-    blue = Color(0xFF2A3FD6), blueText = Color(0xFF2A3FD6), go = Color(0xFF0B7347), danger = Color(0xFFBF2318), dangerPaper = Color(0xFFFCEBE8),
+    paper = Color(0xFFFCFBF8), surface = Color(0xFFF3F1EA), ink = Color(0xFF1A1C22), soft = Color(0xFF565A66), line = Color(0xFFE2DFD5),
+    blue = Color(0xFF2A3FD6), blueText = Color(0xFF2336C2), blueTint = Color(0xFFEEF1FF), goldTint = Color(0xFFFFF6D6), goldText = Color(0xFF14183A),
+    go = Color(0xFF0B7347), danger = Color(0xFFBF2318), dangerPaper = Color(0xFFFCEBE8),
 )
 private val Dark = Palette(
     paper = Color(0xFF121318), surface = Color(0xFF1F2128), ink = Color(0xFFE9EAEF), soft = Color(0xFFA6A9B5), line = Color(0xFF343741),
-    blue = Color(0xFF4C5EF0), blueText = Color(0xFFA9B4FF), go = Color(0xFF11804F), danger = Color(0xFFD23A2E), dangerPaper = Color(0xFF3A1D1C),
+    blue = Color(0xFF4C5EF0), blueText = Color(0xFFA9B4FF), blueTint = Color(0xFF1E2448), goldTint = Color(0xFF332B12), goldText = Color(0xFFFFC21A),
+    go = Color(0xFF11804F), danger = Color(0xFFD23A2E), dangerPaper = Color(0xFF3A1D1C),
 )
 
 private val LocalPalette = staticCompositionLocalOf { Light }
@@ -105,9 +110,10 @@ fun KaryaTheme(content: @Composable () -> Unit) {
 @Composable
 fun Localized(prefs: Prefs, content: @Composable () -> Unit) {
     val language by prefs.language.collectAsStateWithLifecycle()
+    val man by prefs.man.collectAsStateWithLifecycle()
     val base = LocalContext.current
     val configuration = LocalConfiguration.current
-    val context = remember(language, configuration, base) {
+    val context = remember(language, man, configuration, base) {
         val res = base.localized(language).resources
         // Wrapped, not replaced, so that the activity can still be found from here.
         object : ContextWrapper(base) {

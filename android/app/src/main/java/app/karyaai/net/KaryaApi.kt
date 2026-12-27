@@ -45,6 +45,8 @@ data class Turn(
     val confirm: Action? = null,
     /** The reply needs an answer. */
     val asks: Boolean = false,
+    /** They said that they need nothing else. */
+    val ended: Boolean = false,
 )
 
 /** What the phone reports after an action. `reason` and `detail` are for the model, so they are in English. */
@@ -66,11 +68,6 @@ data class ScreenElement(
     val bounds: ScreenBounds? = null,
 )
 
-@Serializable
-data class GuideStep(
-    val status: String, val say: String, val element: Int? = null, val detail: String = "", val language: String, val speech: String? = null,
-)
-
 /** One step of a task that KaryaAI does on the screen itself. */
 @Serializable
 data class ActStep(
@@ -89,8 +86,9 @@ data class ActStep(
     val speech: String? = null,
 )
 
+/** What the user wants after interrupting a task: "new", "stop" or "go_on". */
 @Serializable
-data class GuideAnswer(val heard: String = "", val reply: String = "")
+data class Interruption(val heard: String = "", val wants: String = "go_on")
 
 @Serializable
 data class Heard(val heard: String, val answer: String = "other")
@@ -103,19 +101,6 @@ private data class ConfirmBody(val session: String, val actionId: String, val ye
 
 @Serializable
 private data class ResultBody(val session: String, val actionId: String, val status: String, val reason: String, val detail: String)
-
-@Serializable
-private data class GuideBody(
-    val session: String,
-    val goal: String,
-    val app: String,
-    val screen: String,
-    val title: String,
-    val elements: List<ScreenElement>,
-    val taken: List<String>,
-    val canScroll: Boolean,
-    val canScrollUp: Boolean,
-)
 
 @Serializable
 data class TaskStep(
@@ -187,14 +172,18 @@ class KaryaApi(private val prefs: Prefs, private val context: Context) {
         .build()
 
     /** [voice] is false if the reply will only be read, so that no speech is made for nothing. */
-    suspend fun turn(wav: ByteArray?, text: String?, language: String, canGuide: Boolean, voice: Boolean, mode: String = "auto", earlier: List<Pair<String, String>> = emptyList()): Turn {
+    suspend fun turn(wav: ByteArray?, text: String?, language: String, voice: Boolean, earlier: List<Pair<String, String>> = emptyList(), byItself: Boolean = false, followUp: Boolean = false, front: String = ""): Turn {
         val body = MultipartBody.Builder().setType(MultipartBody.FORM)
             .addFormDataPart("session", prefs.session)
             .addFormDataPart("language", language)
             .addFormDataPart("now", SimpleDateFormat("EEE d MMM yyyy HH:mm", Locale.ENGLISH).format(Date()))
-            .addFormDataPart("can_guide", canGuide.toString())
-            .addFormDataPart("requested_mode", mode)
+            // The mic opened by itself after a question, so it may have heard somebody else.
+            .addFormDataPart("by_itself", byItself.toString())
+            // The mic stayed on after a task, so the server first decides whether this was meant for us at all.
+            .addFormDataPart("follow_up", followUp.toString())
             .addFormDataPart("voice", voice.toString())
+            // Only the name of the open app, so that "press Subscribe" or "go back" is about the right one.
+            .addFormDataPart("front", front.take(100))
         // The server forgets a conversation when it restarts or after half an hour. The chat on the phone does not.
         if (earlier.isNotEmpty()) body.addFormDataPart("earlier", json.encodeToString(earlier.map { listOf(it.first.take(500), it.second.take(500)) }))
         if (text != null) body.addFormDataPart("text", text)
@@ -212,18 +201,6 @@ class KaryaApi(private val prefs: Prefs, private val context: Context) {
         return decode(post("/v1/turn", body.build()))
     }
 
-    suspend fun guideQuestion(goal: String, instruction: String, title: String, labels: String, text: String?, wav: ByteArray?): GuideAnswer {
-        val body = MultipartBody.Builder().setType(MultipartBody.FORM)
-            .addFormDataPart("session", prefs.session)
-            .addFormDataPart("goal", goal.take(300))
-            .addFormDataPart("instruction", instruction.take(500))
-            .addFormDataPart("title", title.take(200))
-            .addFormDataPart("labels", labels.take(4000))
-        if (text != null) body.addFormDataPart("text", text.take(1000))
-        if (wav != null) body.addFormDataPart("audio", "speech.wav", wav.toRequestBody("audio/wav".toMediaType()))
-        return decode(post("/v1/guide/question", body.build()))
-    }
-
     suspend fun confirm(actionId: String, yes: Boolean): Turn =
         decode(post("/v1/confirm", encode(ConfirmBody(prefs.session, actionId, yes))))
 
@@ -233,11 +210,6 @@ class KaryaApi(private val prefs: Prefs, private val context: Context) {
             encode(ResultBody(prefs.session, actionId, outcome.status, outcome.reason.take(200), outcome.detail.take(1000))),
         ),
     )
-
-    suspend fun guide(
-        goal: String, app: String, screen: String, title: String, elements: List<ScreenElement>, taken: List<String>,
-        canScroll: Boolean, canScrollUp: Boolean,
-    ): GuideStep = decode(post("/v1/guide", encode(GuideBody(prefs.session, goal, app, screen, title, elements, taken, canScroll, canScrollUp))))
 
     suspend fun act(
         goal: String, screen: String, title: String, lines: List<ScreenElement>, taken: List<String>, seen: List<String>,
@@ -251,6 +223,15 @@ class KaryaApi(private val prefs: Prefs, private val context: Context) {
             .addFormDataPart("question", question.take(400))
         if (wav != null) body.addFormDataPart("audio", "speech.wav", wav.toRequestBody("audio/wav".toMediaType())) else body.addFormDataPart("text", text)
         return decode(post("/v1/answer", body.build()))
+    }
+
+    suspend fun interruption(task: String, text: String, wav: ByteArray?, byItself: Boolean = false): Interruption {
+        val body = MultipartBody.Builder().setType(MultipartBody.FORM)
+            .addFormDataPart("session", prefs.session)
+            .addFormDataPart("task", task.take(400))
+            .addFormDataPart("by_itself", byItself.toString())
+        if (wav != null) body.addFormDataPart("audio", "speech.wav", wav.toRequestBody("audio/wav".toMediaType())) else body.addFormDataPart("text", text.take(1000))
+        return decode(post("/v1/interrupt", body.build()))
     }
 
     suspend fun check(text: String, language: String): CheckResult =
@@ -274,6 +255,14 @@ class KaryaApi(private val prefs: Prefs, private val context: Context) {
     suspend fun speak(text: String, language: String): String? =
         decode<Speech>(post("/v1/speak", encode(SpeakBody(prefs.session, text.take(1000), language)))).speech
 
+    /** Whether the server answers and takes our password. It looks for a clip that never exists, which costs nothing. */
+    suspend fun answers(): Boolean = try {
+        speech("none")
+        true
+    } catch (e: ApiException) {
+        e.kind == ApiException.Kind.Server && e.message == "HTTP 404"
+    }
+
     suspend fun speech(clip: String): ByteArray = send(request("/v1/speech/$clip").build())
 
     private inline fun <reified T> encode(body: T): RequestBody =
@@ -284,7 +273,7 @@ class KaryaApi(private val prefs: Prefs, private val context: Context) {
     private suspend fun post(path: String, body: RequestBody) = send(request(path).post(body).build())
 
     private fun request(path: String): Request.Builder = try {
-        Request.Builder().url(prefs.server + path).header("X-Karya-Token", prefs.token)
+        Request.Builder().url(prefs.server + path).header("X-Karya-Token", prefs.token).header("X-Voice", if (prefs.man.value) "man" else "woman")
     } catch (e: IllegalArgumentException) {
         throw ApiException(ApiException.Kind.Offline, "bad server address")
     }

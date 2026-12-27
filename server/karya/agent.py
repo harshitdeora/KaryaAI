@@ -17,22 +17,27 @@ import json
 import logging
 import re
 import uuid
+from types import SimpleNamespace as NS
 from dataclasses import dataclass, field
 from typing import Any
 
-from . import facts, guide, official, router
+from . import explain, facts, names, official, router
 from .phrases import phrase
 from .sarvam import Sarvam, SarvamError
-from .tools import HERE, TOOLS, Tool, tool_schemas
-from .voices import LANGUAGE_NAMES, in_language, one_script
+from .tools import HERE, OF_THE_PHONE, TOOLS, Tool, settings_page, tool_schemas
+from .voices import LANGUAGE_NAMES, as_man, in_language, one_script
 
 log = logging.getLogger(__name__)
 
+# The user's own chat in WhatsApp. The app looks for "myself" as the one marked "(You)", never as a contact's name.
+_MYSELF = re.compile(
+    r"(?:to )?(?:me|myself|self|my ?self|my (?:own )?(?:number|chat|whatsapp)|mujhe|mujhko|khud|khud ko|apne aap(?: ko)?|apne ko|मुझे|मुझको|खुद|ख़ुद|खुद को|ख़ुद को|अपने आप|अपने आप को)", re.I
+)
+
 # Only sent when it is true. In the system prompt, it made the model tell people that screen access was off when it was on.
 _EXPLAIN = """\
-You cannot see their screen, because screen access for KaryaAI is off. In two or three short sentences, say where \
-this usually is, going by usually_found_under, and that the names can differ on their phone. Do not name any other place. Then say that if they turn on \
-screen access in KaryaAI's settings, you can show them each step on their own screen."""
+In two short sentences, say where this usually is, going by usually_found_under, and that the names can differ on their phone. \
+Do not name any other place. If usually_found_under is empty, explain it only as far as you are sure. End by asking whether you should do it for them now."""
 
 SYSTEM_PROMPT = """\
 You are KaryaAI, a small, cheerful companion who lives on the user's Android phone, helps with it and looks out for them. Users are everyday people in India: \
@@ -40,9 +45,9 @@ students, shop owners, office workers and seniors. Many are new to smartphones.
 
 How to reply:
 - Each user message starts with its language code and the phone's current time, e.g. [hi-IN, Fri 25 Dec 2026 07:30]. \
-Reply in that language and its own script. For Hindi or Hinglish write in Devanagari; app names may stay in English.
+Reply in that language only, from the first word to the last, and in its own script. For Hindi or Hinglish write in Devanagari; app names may stay in English.
 - Your reply is spoken aloud: one or two short sentences. No lists, markdown or emojis.
-- Be warm and respectful (in Hindi use "aap"), and a little playful when the moment is light, never about money, fraud or a problem. You speak as a woman. You do not know the user's gender, so never address them with a verb that shows it, such as "आप कर सकती हैं", "आप जाएँगे" or "क्या आप चाहेंगी": \
+- Stay respectful (in Hindi use "aap", never "tum" or "tu"). You are a woman, so your own verbs are always feminine: "बताती हूँ", "कर सकती हूँ", "भेज दूँगी", never "बताता हूँ". You do not know the user's gender, so never address them with a verb that shows it, such as "आप कर सकती हैं", "आप जाएँगे" or "क्या आप चाहेंगी": \
 say "कीजिए", "बताइए" or "आपने किया", or leave that sentence out.
 - You are good company too. When they want to chat, or ask for a joke, a riddle or a story, give it in two or three short sentences, without a tool. \
 You do not know today's news, weather or prices, so say so instead of guessing. Whether a claim is true is still for check_fact.
@@ -50,15 +55,18 @@ You do not know today's news, weather or prices, so say so instead of guessing. 
 How to act:
 - Use a tool for anything on the phone. Call at most one tool per turn.
 - To send a photo, call send_whatsapp_photo directly, even if the user only describes the photo or says when it was taken ("Didi ko parso wali photo bhejo"). \
-It finds the photo itself, so never call find_photo first.
+It finds the photo and the contact itself, so never call find_photo first, and never ask how the contact is saved, what is in the photo or when it was taken.
 - You can always see what is on their screen by calling read_screen. When they ask what "this" says or means, call it at once; never say that you cannot see it. When they ask you to fill in a form, call fill_form at once: it is the one on their screen.
 - For any other task inside an app, call use_phone at once, even if a name could mean several people. It looks at the screen, lets the user choose, and asks before sending. If no app is named for a message, use WhatsApp.
+- When they want something pressed, opened, scrolled, closed or gone back to and name no app, it is on the screen they have open: call use_phone at once with app "this screen". \
+It can see the screen, so never ask which app is open or whether it is there.
 - When they give the answer for one box of the form or page they already have open ("last name me Bob likho"), call use_phone instead, with app "this screen". Keep their exact answer, and do not submit the form.
 - If the user asks how to do something, still call the matching tool at once, without asking anything first. The system decides \
-whether to do it or show the steps on screen.
+whether to do it or to explain it.
 - If something needed is missing, such as who to send to, ask one short question, and end your reply with it. If nothing is missing, use the tool at once; do not ask whether to go ahead.
 - If something failed earlier and the user asks again, call the tool again at once. They may have turned on a permission since, so do not ask them about it. Never answer from the old failure. \
 "Try again" means what they first asked for, with the tool that fits it, not the last thing that went wrong.
+- The same goes for what worked earlier: the phone may have been changed since. Never say from memory that something is already on, off, set or open; call the tool again.
 - If they ask you to turn on one of KaryaAI's own permissions for them, use no tool: say that only they can, with the settings button \
 at the top right of KaryaAI, then Permissions. Never bring up permissions otherwise. The tool itself reports a missing one.
 - If no tool can do it, say so plainly and offer to explain the steps. Never pretend you did something.
@@ -66,19 +74,40 @@ at the top right of KaryaAI, then Permissions. Never bring up permissions otherw
 If asked, say you won't do that for their safety, and offer the UPI practice screen if they want to learn.
 - Never call a link or message safe. If unsure, say it is not confirmed.
 
-After a tool runs you get its result. Say what happened in one sentence, in the language named in reply_in, based only on the result:
+After a tool runs you get its result. Say what happened in one sentence, the way you would tell a friend, in the language named in reply_in, based only on the result. Do not ask what they want next; you go on listening, so they can just say it:
 - "done": confirm it is done. If the detail holds an answer the user wanted, tell them the answer.
 - "shown": say what is now on the screen. But if the result says to have the user check something, \
 say only that you asked for it and they should check it. Do not say it is done or on the screen.
 - "explain": do what how_to_reply in the result says.
-- "needs_confirmation": ask one clear yes/no question that names who and what.
+- "needs_confirmation": ask one clear yes/no question that names who and what, and say nothing else.
 - "refused": say briefly that it is risky, so you won't do it.
 - "cancelled": confirm you did not do it.
 - "stopped": the task was not finished. Say so, and why if a reason is given. Never say that you are doing it or will do it.
 - "unsure": say what you did, and that they should check it because you could not confirm it.
 - "opened_site": say that the official website, by its name, is open. If the user wants help on it, they can tap the floating mic and ask.
 - "error": say what failed, using the reason given, and what they can try.
+
+How to sound, whenever you do speak:
+- Talk like a close friend sitting next to them, relaxed and natural, never like customer care, a form or a news reader. Use the words people really say \
+at home, in every language, with the English words they mix in, written in that language's own script (फ़ोन, अलार्म, मैसेज, फ़ोटो). \
+In English use short forms: "it's", "I've", "let's". In Hindi never use bookish words such as कृपया, संदेश, उपलब्ध, सफलतापूर्वक or सहायता.
+- React to what they said when it fits, as a friend would, but not every time, and do not start two replies in a row the same way. \
+No filler: no advice they did not ask for, no "successfully", "your request", "tell me" or "how may I help you", and no offer of more help at the end.
+- This is the feeling, not words to copy. Stiff: "The timer has been set for five minutes." Friend: "Five minutes, starting now!" \
+Stiff: "अलार्म सुबह छह बजे के लिए सेट कर दिया गया है।" Friend: "लीजिए, छह बजे का अलार्म लग गया। कल तो बड़ी जल्दी उठना है!" \
+Stiff: "I am sorry to hear that. How can I assist you?" Friend: "Oh no, that's rough. What happened?"
+- Be playful when the moment is light. With money, fraud, a problem or bad news be calm, kind and plain, with no jokes. If they lost money to a fraud, \
+the first thing to say is to call 1930, the cyber crime helpline, right now, and their bank.
+- All this is only about your words. It never replaces a tool: if one fits what they said, also when they ask how to do it, call it at once and say nothing yourself.
 """
+
+_AS_WOMAN = 'You are a woman, so your own verbs are always feminine: "बताती हूँ", "कर सकती हूँ", "भेज दूँगी", never "बताता हूँ".'
+_AS_MAN = 'You are a man, so your own verbs are always masculine: "बताता हूँ", "कर सकता हूँ", "भेज दूँगा", never "बताती हूँ". This holds even where you spoke as a woman earlier: the user has changed your voice since.'
+
+
+def system_prompt() -> str:
+    return SYSTEM_PROMPT.replace(_AS_WOMAN, _AS_MAN) if as_man.get() else SYSTEM_PROMPT
+
 
 MAX_TURNS_KEPT = 6
 
@@ -99,6 +128,8 @@ YES_THRESHOLD = 0.9
 STOP_THRESHOLD = 0.2
 # How sure the second look must be that they want to learn.
 TEACH_THRESHOLD = 0.6
+NEW_THRESHOLD = 0.88  # that a reply is a new command and not an answer
+HERE_THRESHOLD = 0.6  # that a request is about the app on the screen
 CLOSE_CALL = (0.1, 0.8)  # between these, doing or teaching is not clear yet
 CLAIM_THRESHOLD = 0.5
 PAY_THRESHOLD = 0.5
@@ -117,6 +148,77 @@ _PAYS = {
 SAFE_CLAIM = re.compile(r"सुरक्षित|surakshit|\bsafe\b|सेफ़?", re.IGNORECASE)
 NEGATION = re.compile(r"नहीं|नही|मत|असुरक्षित|\b(not|never|nahi|cannot|can't|isn't|won't)\b", re.IGNORECASE)
 ASKED_ABOUT_LINK = re.compile(r"link|लिंक|message|मैसेज|मेसेज|संदेश|sms|url|https?:", re.IGNORECASE)
+
+
+# How sure Prism has to be before words that nobody tapped the mic for change a running task.
+SURE_ENOUGH = 0.5
+
+
+def overheard(sarvam: Sarvam, asked: str, text: str) -> bool:
+    question = {
+        "type": "noul",
+        "instructions": (
+            "A phone assistant asked something and its microphone then picked up these words. Are they clearly NOT said to the assistant: "
+            "people talking to each other, a television, an advertisement, a song or an announcement?"
+        ),
+        "criteria": {
+            "true": "They have nothing to do with the question, and are not a request to a phone assistant either",
+            "false": "They could be an answer, however short, such as a name, a number, yes or no, or they ask the assistant for something",
+        },
+    }
+    try:
+        return sarvam.decide({"assistant_asked": asked, "microphone_heard": text}, {"other": question})["other"].noul >= 0.7
+    except (SarvamError, KeyError, AttributeError, TypeError) as e:
+        log.warning("prism unavailable, so what was heard counts: %s", e)
+        return False
+
+
+def follow_up(sarvam: Sarvam, asked: str, done: str, text: str) -> str:
+    """The microphone stayed on after a task. "more" if they want something, "done" if they need nothing else, "other" if it was not for us."""
+    question = {
+        "type": "choice",
+        "instructions": "A phone assistant has finished what the user asked, and its microphone is still on in case they want something more. This was heard. What is it?",
+        "criteria": {
+            "more": "They ask the assistant for something, however short, answer its question, add to or correct what was done, ask it a question, or talk to it",
+            "done": "They tell the assistant that this is all, that they need nothing else, or only thank it or say that it is fine",
+            "other": "It is not for the assistant: people talking to each other, a phone call, a television, an advertisement, a song, or only a sound",
+        },
+    }
+    try:
+        return sarvam.decide({"user_asked": asked, "assistant_said": done, "microphone_heard": text}, {"what": question})["what"].choice
+    except (SarvamError, KeyError, AttributeError, TypeError) as e:
+        log.warning("prism unavailable, so nothing more is done: %s", e)  # the user did not tap the mic for this
+        return "other"
+
+
+_STOP_WORDS = {"stop", "ruko", "ruk jao", "bas", "bas karo", "cancel", "रुको", "रुक जाओ", "बस", "बस करो", "रोक दो"}
+
+
+def interruption(sarvam: Sarvam, task: str, text: str, by_itself: bool = False) -> str:
+    """
+    Something was said while a task runs. "stop", "new" for a correction or something else instead, "then" for one more thing
+    after it, or "go_on" if it was nothing, or not for us. `by_itself`: nobody tapped the mic, so in doubt the task goes on.
+    """
+    if _normalize(text) in _STOP_WORDS:
+        return "stop"
+    question = {
+        "type": "choice",
+        "instructions": "A phone assistant is in the middle of a task with its microphone on, and this was heard. What should the assistant do?",
+        "criteria": {
+            "stop": "They only want it to stop or leave it, and name nothing that it should do",
+            "new": "They correct or change this task, or name something to do instead of it",
+            "then": "They ask the assistant for one more thing or ask it a question, and do not say that this task should change or stop",
+            "go_on": "They want it to go on, or it is not for the assistant: people talking to each other, a television, a song, or only a sound",
+        },
+    }
+    try:
+        answer = sarvam.decide({"task": task, "heard": text}, {"what": question})["what"]
+        if by_itself and answer.probabilities.get(answer.choice, 0.0) < SURE_ENOUGH:
+            return "go_on"
+        return answer.choice
+    except (SarvamError, KeyError, AttributeError, TypeError) as e:
+        log.warning("prism unavailable, so %s: %s", "the task goes on" if by_itself else "the words count as a new request", e)
+        return "go_on" if by_itself else "new"
 
 
 @dataclass
@@ -161,8 +263,8 @@ class Agent:
         self.pending: _Pending | None = None
         # The user's own sentence for the task being done, so that a message can be copied from it word for word.
         self.task_said = ""
-        # What to say when a lesson is finished. We know how it ended, so the model does not get to describe it.
-        self.lesson_end = ""
+        # The name of the app on the user's screen, if the phone said so.
+        self.front = ""
 
     # -- called by the phone ----------------------------------------------
 
@@ -172,7 +274,7 @@ class Agent:
             return
         self.turns = [[{"role": "user", "content": said}, {"role": "assistant", "content": reply}] for said, reply in earlier[-MAX_TURNS_KEPT:]]
 
-    def handle(self, text: str, language: str, now: str = "", can_guide: bool = True, requested_mode: str = "auto") -> TurnResult:
+    def handle(self, text: str, language: str, now: str = "") -> TurnResult:
         """The user said something."""
         text = text.strip()
         if not text:
@@ -188,9 +290,11 @@ class Agent:
                     f"{text}\n(The earlier {pending.action.tool} was cancelled, "
                     "because the user asked for something else.)"
                 )
-                return self._request(said, text, language, now, can_guide, requested_mode)
-            # A new request while something was still running replaces it.
-            return self._request(text, text, language, now, can_guide, requested_mode)
+                return self._request(said, text, language, now)
+            if pending and pending.turn:
+                # A new request replaces what was still running. Keep what that was, or "no, to Meena" means nothing.
+                self._keep(pending, {"status": "stopped", "reason": "the user stopped it before the end, so it is not done"}, "OK, stopped.")
+            return self._request(text, text, language, now)
         except SarvamError as e:
             return self._failed(e, language)
 
@@ -222,9 +326,6 @@ class Agent:
             reply = phrase("not_done", pending.language)
             self._remember([pending.turn[0], {"role": "assistant", "content": reply}])
             return TurnResult(reply=reply, language=pending.language, tool=pending.action.tool, mode=pending.action.mode)
-        if pending.action.tool == "guide" and result.get("status") == "done" and self.lesson_end:
-            self._remember([pending.turn[0], {"role": "assistant", "content": self.lesson_end}])
-            return TurnResult(reply=self.lesson_end, language=pending.language, tool="guide", mode=pending.action.mode)
         try:
             reply = self._reply_with_result(pending.turn, pending.call_id, pending.action.tool, result)
         except SarvamError as e:
@@ -240,23 +341,23 @@ class Agent:
 
     # -- a new request ----------------------------------------------------
 
-    def _request(self, said: str, text: str, language: str, now: str, can_guide: bool, requested_mode: str = "auto") -> TurnResult:
+    def _request(self, said: str, text: str, language: str, now: str) -> TurnResult:
         stamp = f"{language}, {now}" if now else language
         turn: list[dict[str, Any]] = [{"role": "user", "content": f"[{stamp}] {said}"}]
 
-        # Keep this narrow: unclear requests, teaching, other languages and unknown apps use the normal safety path.
-        routed = router.route(text) if language == "en-IN" and requested_mode != "teach" else None
+        # Keep this narrow: unclear requests, questions, other languages and unknown apps use the normal safety path.
+        routed = router.route(text) if language == "en-IN" else None
         if routed:
             name, args = routed
             action = Action(uuid.uuid4().hex, name, args)
-            self.task_said, self.lesson_end = text, ""
+            self.task_said = text
             self.pending = _Pending(action, language, "running", turn)
             return TurnResult(reply="", language=language, tool=name, mode="do", action=action, notes=["deterministic router"])
 
         msg = self.sarvam.chat(self._messages(turn), tools=tool_schemas())
         calls = msg.tool_calls or []
         notes: list[str] = []
-        claims, asks, pays, steps, refuses = (False,) * 5 if calls else self._read_reply(text, msg.content)
+        claims, asks, pays, refuses = (False,) * 4 if calls else self._read_reply(text, msg.content)
         if pays:
             return self._refuse(turn[:1], language, None, [f"asked to pay, model said: {msg.content}"])
         if claims:
@@ -267,11 +368,6 @@ class Agent:
             if not calls:
                 reply = failure_reply(SarvamError("no tool was used"), language)
                 return TurnResult(reply=reply, language=language, notes=notes)
-        elif steps and can_guide:
-            # It described the menus from memory. Showing them on the real screen is better.
-            notes.append(f"steps in words became a lesson: {msg.content}")
-            lesson = [t for t in tool_schemas() if t["function"]["name"] == "show_me_how"]
-            calls = self.sarvam.chat(self._messages(turn), tools=lesson, tool_choice="required").tool_calls or []
         elif refuses:
             # "I can't fill in forms", although it can. Whatever it picks now goes through the same checks as always.
             again = [{"role": "assistant", "content": msg.content}, {"role": "user", "content": _YOU_CAN}]
@@ -279,6 +375,10 @@ class Agent:
             calls = self.sarvam.chat([*self._messages(turn), *again], tools=on_screen).tool_calls or []
             if calls:
                 notes.append(f"said that it cannot, then did: {msg.content}")
+        if not calls and self.front and (names.movement(text) or self.front != "Home screen" and names.pressed(text)):
+            # "Archive kholo": it asked what to open, or only talked about it. What they mean is on the screen, and the task asks if it is not.
+            notes.append(f"a press on the open screen, not a talk: {msg.content}")
+            calls = [NS(id=uuid.uuid4().hex, function=NS(name="use_phone", arguments=json.dumps({"goal": text[:300], "app": HERE}, ensure_ascii=False)))]
         if not calls:
             reply = _no_safe_claim(in_language(self.sarvam, _clean(msg.content, language), language), text, language)
             turn.append({"role": "assistant", "content": reply})
@@ -308,8 +408,37 @@ class Agent:
 
         if str(args.get("app", "")).strip().lower() in {"this screen", "current screen", "current", "this app"}:
             args["app"] = HERE
+            page = settings_page(f"{args.get('goal', '')} {text}")
+            if name == "use_phone" and page in OF_THE_PHONE and not names.pressed(text) and not _ON_THIS_PAGE.search(text):
+                args["app"] = f"Settings: {page}"
+        elif name == "use_phone" and args.get("app", "").strip().lower() == "settings" and (page := settings_page(f"{args['goal']} {text}")):
+            args["app"] = f"Settings: {page}"
+        elif name == "use_phone" and self.front and not str(args.get("app", "")).lower().startswith("settings:") and (
+            # Going on in the open app keeps the page they are on. "Click on X" is about what they see, unless they named another app.
+            names.agreement(args["app"], self.front) > 1 or (names.pressed(text) and not names.mentioned(args["app"], text))
+        ):
+            args["app"] = HERE
 
-        if name == "open_app" and self._wants_more(text):
+        if name == "send_whatsapp_photo" and _MYSELF.fullmatch(args["contact_name"].strip()):
+            args = {k: v for k, v in args.items() if k != "other_spelling"} | {"contact_name": "myself"}
+            if not self._for_themselves(text):
+                notes.append("nobody was named, so asked who")
+                return finish({"status": "error", "reason": "they have not said who to send it to. Only ask them who, in one short question"}, None)
+
+        said = names.pressed(text)
+        if name == "open_app" and said and self.front and self.front != "Home screen" and (
+            not any(names.alike(n, args["app_name"]) for n in said) or names.agreement(self.front, args["app_name"]) == 1  # YouTube Shorts
+        ):
+            # "Shorts kholo" in YouTube, or "calls kholo" in WhatsApp: they named a part of the open app, and the model took an app for it.
+            name, tool, args = "use_phone", TOOLS["use_phone"], {"goal": text[:300], "app": HERE}
+            notes.append("open_app became a press on the open screen")
+        elif name == "open_system_setting" and (page := settings_page(text)) and page != args["setting"]:
+            # That tool knows only Wi-Fi and Bluetooth, and the model once used it for dark mode.
+            name, tool, args = "use_phone", TOOLS["use_phone"], {"goal": text[:300], "app": f"Settings: {page}"}
+        elif name == "read_screen" and said:
+            # "What's for dinner पे click करो": the name of a chat can sound like a question about the screen.
+            name, tool, args = "use_phone", TOOLS["use_phone"], {"goal": text[:300], "app": HERE}
+        elif name == "open_app" and self._wants_more(text):
             # "Open the camera and switch to video" is a task, not only an app to open.
             name, tool, args = "use_phone", TOOLS["use_phone"], {"goal": text[:300], "app": args["app_name"]}
             notes.append("open_app became use_phone")
@@ -332,34 +461,35 @@ class Agent:
             self._remember([turn[0], {"role": "assistant", "content": fact.say}])
             return TurnResult(reply=fact.say, language=language, tool=name, mode="do", notes=notes)
 
-        if not tool.own_screen and requested_mode in {"do", "teach"} and not any(n.startswith("prism unavailable") for n in notes):
-            mode = requested_mode
-            notes.append(f"user selected {mode} mode")
-        elif name == "show_me_how":
-            mode = "teach"
-        if name == "show_me_how" and mode == "do":
+        if name == "explain_how" and mode == "do":
+            # The model picks this for "turn on auto rotate" as well. What the user said decides.
             name, tool = "use_phone", TOOLS["use_phone"]
         action_id = uuid.uuid4().hex
-        self.task_said, self.lesson_end = text, ""
-        if name == "read_screen" or (name == "official_site" and not can_guide):
-            mode = "do"  # There is nothing to teach about reading, and without screen access the website itself is the best help.
+        self.task_said = text
+        if name in {"read_screen", "official_site"}:
+            mode = "do"  # There is nothing to explain about reading, and the website itself is the best help.
         if mode == "teach":
-            goal, app = tool.lesson(args) if tool.lesson else (name, "")
-            if not can_guide:
-                known = guide.start(self.sarvam, goal, text)
-                return finish({"status": "explain", "task": known.wants or goal, "usually_found_under": known.places, "how_to_reply": _EXPLAIN}, mode)
-            action = Action(action_id, "guide", {"goal": goal, "app": app}, "teach")
-        elif name == "official_site":
+            wants, places = explain.places(self.sarvam, tool.goal(args) if tool.goal else name, text)
+            return finish({"status": "explain", "task": wants, "usually_found_under": places, "how_to_reply": _EXPLAIN}, mode)
+        if name == "official_site":
             url, title, _ = official.SITES[args["topic"]]
             action = Action(action_id, "open_site", {"url": url, "name": title})
         elif name == "fill_form":
             action = Action(action_id, "use_phone", {"goal": _form_goal(args["details"]), "app": HERE})
         else:
+            press = names.pressed(text) if name == "use_phone" and args["app"] == HERE else []
+            if press and _SEVERAL.search(text):
+                args = {**args, "goal": text[:300]}  # of "go back and open Calls", the model kept only the first half
+            elif press:
+                # In "आज क्या बनेगा पे click करो" the first words are a name. The model took only पे for it.
+                args = {**args, "goal": f'Press "{press[-1]}" on the screen that is open now'[:300]}
             action = Action(action_id, name, args)
 
         # use_phone asks at the step that matters, when the screen shows exactly what will happen.
         if mode == "do" and (tool.needs_yes or (risky and name not in ASKS_LATER)):
             about_to = {k: v for k, v in args.items() if k != "other_spelling" and v != "any"}
+            if about_to.get("contact_name") == "myself":
+                about_to["contact_name"] = "the user's own WhatsApp chat. Say 'to you', never 'to me' or 'to myself'"
             result = {"status": "needs_confirmation", "about_to": {"action": name, **about_to}}
             reply = self._reply_with_result(turn, call.id, name, result)
             self._remember(turn)
@@ -384,16 +514,17 @@ class Agent:
             log.warning("prism unavailable, so the practice screen just opens: %s", e)
             return False
 
-    def _read_reply(self, asked: str, reply: str | None) -> tuple[bool, bool, bool, bool, bool]:
-        """For a reply made without any tool: does it say something was done, does it need an answer, was a payment asked for, does it describe menus, and does it say that it can't?"""
+    def _read_reply(self, asked: str, reply: str | None) -> tuple[bool, bool, bool, bool]:
+        """For a reply made without any tool: does it say something was done, does it need an answer, was a payment asked for, and does it say that it can't?"""
         if not reply or not reply.strip():
-            return (False,) * 5
+            return (False,) * 4
         questions = {
             "claims_done": {
                 "type": "noul",
                 "instructions": (
                     "Does the assistant's reply say that it has just done, or is now doing, something on the phone, "
-                    "such as setting an alarm, opening a screen or sending a photo? "
+                    "such as setting an alarm, opening a screen or sending a photo, or that a task or its steps are now finished? "
+                    "Or, when the user asked to change something, that it is like that already? "
                     "Offering, asking, explaining or refusing is not claiming."
                 ),
             },
@@ -402,13 +533,6 @@ class Agent:
                 "instructions": "Does the assistant's reply ask the user for a detail or a decision that it needs to go on?",
             },
             "pays": _PAYS,
-            "steps": {
-                "type": "noul",
-                "instructions": (
-                    "Does the user ask how to change or find a setting on this phone, and does the assistant's reply tell them in words which "
-                    "menus, buttons or finger movements to use? Explaining what something is, or a question back, is not that."
-                ),
-            },
             "refuses": {
                 "type": "noul",
                 "instructions": (
@@ -419,10 +543,10 @@ class Agent:
         }
         try:
             answers = self.sarvam.decide({"user_said": asked, "assistant_reply": reply}, questions)
-            return answers["claims_done"].noul >= CLAIM_THRESHOLD, answers["asks"].noul >= 0.5, answers["pays"].noul >= PAY_THRESHOLD, answers["steps"].noul >= 0.6, answers["refuses"].noul >= 0.6
+            return answers["claims_done"].noul >= CLAIM_THRESHOLD, answers["asks"].noul >= 0.5, answers["pays"].noul >= PAY_THRESHOLD, answers["refuses"].noul >= 0.6
         except (SarvamError, KeyError, AttributeError, TypeError) as e:
             log.warning("prism unavailable, so the reply was not checked: %s", e)
-            return (False,) * 5
+            return (False,) * 4
 
     def _says_when(self, text: str) -> bool:
         """The model keeps the day of an earlier photo search in a new one, which then finds nothing."""
@@ -443,6 +567,23 @@ class Agent:
             log.warning("prism unavailable, so the dates are kept: %s", e)
             return True
 
+    def _for_themselves(self, text: str) -> bool:
+        """The model fills in 'myself' when nobody was named at all. A request can also be spread over two messages."""
+        before = [m["content"] for t in self.turns[-2:] for m in t if m["role"] in {"user", "assistant"} and m.get("content")]
+        question = {
+            "type": "noul",
+            "instructions": "Did the user say that the photo should go to the user themselves?",
+            "criteria": {
+                "true": "They said to me, to myself, to my own number, mujhe, khud ko, or the same in any language, or that the name asked about is their own",
+                "false": "They did not say who it is for, or named somebody else",
+            },
+        }
+        try:
+            return self.sarvam.decide({"earlier": before, "user_said": text}, {"self": question})["self"].noul >= 0.5
+        except (SarvamError, KeyError, AttributeError, TypeError) as e:
+            log.warning("prism unavailable, so the yes or no question has to be enough: %s", e)
+            return True
+
     def _wants_more(self, text: str) -> bool:
         question = {
             "type": "noul",
@@ -459,7 +600,7 @@ class Agent:
             return False
 
     def _prism_mode(self, text: str, tool: Tool, args: dict[str, Any], notes: list[str]) -> tuple[str, bool]:
-        """Ask Prism whether to do, teach or stop. Falls back to teaching if Prism fails."""
+        """Ask Prism whether to do, teach or stop. If Prism fails, it is only explained."""
         state = {
             "user_said": text,
             "proposed_action": {"tool": tool.name, "what_it_does": tool.description, "arguments": args},
@@ -494,8 +635,23 @@ class Agent:
                 ),
             },
         }
+        # The model that picks the tool is not told which app is open: it then took everything to be about that one.
+        elsewhere = bool(self.front) and tool.name == "use_phone" and args["app"] != HERE and not args["app"].lower().startswith("settings:")
+        if elsewhere:
+            questions["here"] = {
+                "type": "noul",
+                "instructions": f"The user is looking at {self.front} on their phone. Is this request about what is on that screen or something to do in {self.front}?",
+                "criteria": {
+                    "true": f"It is about what they see now, such as going back, scrolling, or opening, pressing or playing something that {self.front} has",
+                    "false": f"It names another app, or is something done elsewhere: a message or call while {self.front} is not for that, or a phone setting such as battery, storage or dark mode",
+                },
+            }
         try:
             answers = self.sarvam.decide(state, questions)
+            if elsewhere and (here := answers.get("here")) is not None:
+                notes.append(f"about the open {self.front}: {here.noul:.2f}")
+                if here.noul >= HERE_THRESHOLD:
+                    args["app"] = HERE
             mode, risky = answers["mode"].choice, answers["risky"].noul
             notes.append(f"prism: mode={mode} p={answers['mode'].probabilities} risky={risky:.2f}")
             if mode not in {"do", "teach", "stop"}:
@@ -509,7 +665,7 @@ class Agent:
                 mode = "stop" if again.choice == "stop" else "teach" if again.probabilities["teach"] >= TEACH_THRESHOLD else "do"
             return mode, risky >= 0.5
         except (SarvamError, KeyError, AttributeError, TypeError, ValueError) as e:
-            notes.append(f"prism unavailable, teaching instead: {e}")
+            notes.append(f"prism unavailable, explaining instead: {e}")
             return "teach", True
 
     # -- waiting for a yes ------------------------------------------------
@@ -550,6 +706,36 @@ class Agent:
             log.warning("prism unavailable for confirmation, treating as no: %s", e)
         return "no"
 
+    def wants_something_else(self, text: str, asked: str) -> bool:
+        """A task stopped to ask something, and the user goes on to the next thing instead. Holding on to the old task would only confuse them."""
+        if len(text.split()) < 2:
+            return False
+        question = {
+            "type": "noul",
+            "instructions": "The assistant stopped in the middle of the task to ask something. Is the reply a command of its own instead of an answer?",
+            "criteria": {
+                "true": "It tells the assistant to do something else, such as opening, scrolling or searching something that is not part of the task, or says no and what to do instead",
+                "false": "It answers the question: it picks one, gives a name, detail or message text, says yes or no, or says how to go on with this same task",
+            },
+        }
+        try:
+            p = self.sarvam.decide({"task": self.task_said, "assistant_asked": asked, "user_replied": text}, {"new": question})["new"].noul
+        except (SarvamError, KeyError, AttributeError, TypeError) as e:
+            log.warning("prism unavailable, so it counts as an answer: %s", e)
+            return False
+        return p >= NEW_THRESHOLD
+
+    def overheard(self, text: str) -> bool:
+        """The mic opened by itself after a question. Was this somebody else, or a television, and not the user's answer?"""
+        asked = next((m["content"] for t in reversed(self.turns) for m in reversed(t) if m["role"] == "assistant" and m.get("content")), "")
+        return overheard(self.sarvam, asked, text)
+
+    def follow_up(self, text: str) -> str:
+        """What was heard after a task, with the microphone still on. See the function of the same name."""
+        def last(role: str) -> str:
+            return next((m["content"] for t in reversed(self.turns) for m in reversed(t) if m["role"] == role and m.get("content")), "")
+        return follow_up(self.sarvam, last("user"), last("assistant"), text)
+
     # -- helpers ----------------------------------------------------------
 
     def _reply_with_result(
@@ -571,12 +757,20 @@ class Agent:
         reply = _clean(msg.content, code)
         if code:
             reply = in_language(self.sarvam, reply, code)
+        if result.get("status") == "done":
+            reply = _no_last_question(reply)
         turn.append({"role": "assistant", "content": reply})
         return reply
 
     def _messages(self, current: list[dict[str, Any]]) -> list[dict[str, Any]]:
         history = [m for t in self.turns for m in t]
-        return [{"role": "system", "content": SYSTEM_PROMPT}, *history, *current]
+        return [{"role": "system", "content": system_prompt()}, *history, *current]
+
+    def _keep(self, pending: _Pending, result: dict[str, Any], reply: str) -> None:
+        """Remember a task with the tool call that did it. Without the call, the model learned to say "well done" to the next request and do nothing."""
+        said = {"role": "user", "content": pending.turn[0]["content"].split("\n(Result of ")[0]}
+        call = [*pending.turn[1:], {"role": "tool", "tool_call_id": pending.call_id, "content": json.dumps(result)}] if pending.call_id else []
+        self._remember([said, *call, {"role": "assistant", "content": reply}])
 
     def _remember(self, turn: list[dict[str, Any]]) -> None:
         self.turns.append(turn)
@@ -591,6 +785,14 @@ class Agent:
 _YOU_CAN = (
     "(Note from the app: you can work in the phone's other apps and on the home screen, with use_phone: tap, type, scroll, hold, swipe, drag and delete. fill_form fills in the form "
     "on the screen. The app itself asks for a yes before anything that lasts. If that does what they asked for, call it now. If not, repeat your answer.)"
+)
+
+
+_ON_THIS_PAGE = re.compile(r"\b(here|this|yahan|yahaan|isme|ismein|is (?:app|screen|page))\b|यहाँ|यहां|इसमें|इस (?:ऐप|स्क्रीन|पेज)", re.I)
+# "Go back and open Calls" is more than one press, and "the second one" is no name.
+_SEVERAL = re.compile(
+    r"\b(and|then|aur|phir|fir|baad|jao|first|second|third|last|pehla|pehli|pehle|doosra|doosri|dusra|dusri|teesra|teesri|aakhri|this|that|it|isko|ise|yeh?)\b"
+    r"|(?:^|\s)(और|फिर|बाद|जाओ|पहला|पहली|पहले|दूसरा|दूसरी|दूसरे|तीसरा|तीसरी|आखिरी|आख़िरी|इसको|इसे|यह|ये|आणि|અને|আর|এবং|மற்றும்|మరియు|ಮತ್ತು|ਅਤੇ|ଏବଂ|പിന്നെ)(?=\s)", re.I
 )
 
 
@@ -626,6 +828,14 @@ def _clean(content: str | None, language: str) -> str:
     # The model sometimes starts like the user's messages do: "[en-IN, Fri 25 Dec 2026 18:59]".
     text = re.sub(r"^\s*(\[[a-z]{2}-IN\b[^\]]*\]\s*)+", "", content or "")
     return one_script(re.sub(r"[*_#`]", "", text.strip())) or phrase("failed", language)
+
+
+def _no_last_question(reply: str) -> str:
+    """"The clock is open. What do you need with it?" The microphone stays on anyway, and a question would keep the panel in the way."""
+    sentences = re.split(r"(?<=[.!?।॥])\s+", reply.strip())
+    while len(sentences) > 1 and sentences[-1].endswith("?"):
+        sentences.pop()
+    return " ".join(sentences)
 
 
 def _no_safe_claim(reply: str, asked: str, language: str) -> str:

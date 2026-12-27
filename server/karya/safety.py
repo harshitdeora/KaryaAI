@@ -39,7 +39,7 @@ SHORTENERS = {
 }
 # Names that scammers imitate, with the domains that really belong to them.
 BRANDS = {
-    "sbi": ("sbi.co.in", "onlinesbi.sbi", "sbicard.com", "sbi.bank.in"),
+    "sbi": ("sbi.co.in", "sbi", "onlinesbi.com", "sbicard.com", "sbi.bank.in"),
     "hdfc": ("hdfcbank.com", "hdfc.bank.in", "hdfclife.com"),
     "icici": ("icicibank.com", "icici.bank.in"),
     "axis": ("axisbank.com", "axisbank.co.in", "axis.bank.in"),
@@ -54,9 +54,11 @@ BRANDS = {
     "irctc": ("irctc.co.in", "irctc.com"),
 }
 URL = re.compile(
-    r"(?:https?://|www\.)[^\s<>\"']+|\b(?:[a-z0-9-]+\.)+(?:com|in|net|org|info|xyz|top|online|site|shop|club|live|link|ly|cc|me|io|app|apk)\b(?:/[^\s<>\"']*)?",
+    r"(?:https?://|www\.)[^\s<>\"']+|\b(?:[a-z0-9-]+\.)+(?:com|in|co|net|org|info|xyz|top|online|site|shop|club|live|link|ly|cc|me|io|app|apk|vip|click|buzz|icu|work)\b(?:/[^\s<>\"']*)?",
     re.IGNORECASE,
 )
+# Common lure words joined onto short bank names (e.g. sbikyc.in, hdfcupdate.com, axislogin.xyz).
+_BRAND_LURES = ("kyc", "bank", "online", "login", "verify", "update", "card", "pay", "secure", "account", "reward", "net", "yono", "mobile", "care", "help", "support", "refund")
 
 
 @dataclass
@@ -101,8 +103,10 @@ def _is_lookalike(host: str) -> bool:
     for brand, real in BRANDS.items():
         if any(host == d or host.endswith("." + d) for d in real):
             return False
-        # Short names must be a whole word, so that "sbi" does not match inside another word.
+        # Short names match as whole words or when joined with a banking/phishing lure (e.g. sbikyc, hdfcupdate, axislogin).
         if brand in words or (len(brand) > 4 and brand in host):
+            return True
+        if any((w.startswith(brand) or w.endswith(brand)) and len(w) > len(brand) and any(k in w for k in _BRAND_LURES) for w in words):
             return True
     return False
 

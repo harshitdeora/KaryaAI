@@ -100,7 +100,7 @@ android {
 
     androidResources {
         noCompress += "onnx" // so that the app can read it in place
-        localeFilters += listOf("en", "hi", "bn", "gu", "kn", "ml", "mr", "or", "pa", "ta", "te")
+        localeFilters += listOf("en", "hi", "bn", "gu", "kn", "ml", "mr", "or", "pa", "ta", "te", "hi-rXM", "mr-rXM", "gu-rXM", "pa-rXM") // XM: as a man
     }
 }
 
@@ -117,5 +117,6 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.onnxruntime)
     implementation(libs.mlkit.text)
+    implementation(libs.mlkit.code)
     testImplementation(libs.junit)
 }

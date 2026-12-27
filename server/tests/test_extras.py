@@ -189,13 +189,6 @@ def test_the_address_comes_from_our_list():
     assert agent.handle("aadhaar", "hi-IN").action is None
 
 
-def test_official_work_can_be_taught_on_the_site():
-    _, r = handle(tool_call("official_site", AADHAAR), mode="teach")
-    assert r.action.tool == "guide" and r.action.args == {"goal": AADHAAR["goal"], "app": "https://myaadhaar.uidai.gov.in"}
-    _, r = handle(tool_call("official_site", AADHAAR), mode="teach", can_guide=False)
-    assert r.action.tool == "open_site"
-
-
 def test_a_form_starts_where_the_user_is_and_is_not_submitted():
     _, r = handle(tool_call("fill_form", {"details": "name: Asha Devi"}), risky=0.9)
     assert r.confirm is None and r.action.tool == "use_phone" and r.action.args["app"] == HERE
@@ -338,10 +331,9 @@ def test_a_word_in_two_scripts_is_repaired(wrote, meant):
 
 
 @pytest.mark.parametrize("said", ["this screen", "current"])
-@pytest.mark.parametrize("mode, tool", [("do", "use_phone"), ("teach", "guide")])
-def test_a_task_can_start_on_the_open_screen(mode, tool, said):
-    _, r = handle(tool_call("use_phone", {"goal": "Pin the note School notes", "app": said}), mode=mode)
-    assert (r.action.tool, r.action.args["app"]) == (tool, HERE)
+def test_a_task_can_start_on_the_open_screen(said):
+    _, r = handle(tool_call("use_phone", {"goal": "Pin the note School notes", "app": said}))
+    assert (r.action.tool, r.action.args["app"]) == ("use_phone", HERE)
 
 
 @pytest.mark.parametrize("details", ["none", "last name: Bob", "name: Asha Devi, village: Rampur"])
@@ -363,9 +355,9 @@ def test_filling_a_whole_form_is_not_taken_for_one_box(details):
     ("my_day", {"what": "phone_time"}),
 ])
 def test_care_goes_straight_to_the_phone(name, args):
-    # Even with "Show me how" chosen: these only change KaryaAI's own reminders, so there is no lesson and nothing for Prism.
+    # These only change KaryaAI's own reminders, so there is nothing for Prism.
     s = ScriptedSarvam([tool_call(name, args)])
-    r = Agent(s).handle("x", "hi-IN", requested_mode="teach")
+    r = Agent(s).handle("x", "hi-IN")
     assert (r.action.tool, r.action.args, r.mode) == (name, args, "do") and not s.decide_calls
 
 

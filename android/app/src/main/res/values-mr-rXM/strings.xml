@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What changes when the user chose a man's voice for KaryaAI: only the texts where its own verbs show it. -->
+<resources>
+    <string name="home_title">मी तुमची काय मदत करू शकतो?</string>
+    <string name="next_noted">ठीक आहे, यानंतर तेही करतो.</string>
+    <string name="settings_pay_hint">जेव्हा पेमेंट अ‍ॅप उघडते, तेव्हा KaryaAI त्याचा स्क्रीन अ‍ॅक्सेस सोडतो. नंतर तुम्ही तो पुन्हा चालू करा.</string>
+    <string name="paused_unused_hint">जेव्हा तुम्ही माझा वापर करत नसता, तेव्हा मी तो बंद करतो. इतर अ‍ॅप्समधील कामांसाठी तो चालू करा.</string>
+    <string name="step_type">लिहितोय: %1$s</string>
+    <string name="step_scroll">पेज बघतोय</string>
+    <string name="step_back">मागे जातोय</string>
+    <string name="step_open">%1$s उघडतोय</string>
+    <string name="page_hint">पुस्तकाचे पान, पत्र किंवा बिलाचा फोटो काढा. मी ते वाचून दाखवू शकतो, समजावून सांगू शकतो, किंवा त्याबद्दल तुम्हाला प्रश्न विचारू शकतो.</string>
+    <string name="page_note">फोटो तुमच्या फोनवरच वाचल्या जातात आणि कुठेही पाठवल्या जात नाहीत. फक्त शब्द KaryaAI च्या सर्व्हर आणि Sarvam AI कडे जातात. फोटोमध्ये मी हिंदी, मराठी आणि इंग्रजीतील प्रिंट वाचू शकतो. इतर भाषांसाठी, शब्द पेस्ट करा.</string>
+    <string name="care_title">मी तुमची काळजी घेतो</string>
+    <string name="care_water_hint">मी तुम्हाला सकाळी 8 पासून रात्री 10 पर्यंत रिमाइंड करतो</string>
+    <string name="care_limits_hint">जेव्हा दिवसाची वेळ संपते तेव्हा मी तुम्हाला सांगतो. मी अॅप ब्लॉक करत नाही.</string>
+</resources>

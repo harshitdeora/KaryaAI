@@ -23,7 +23,12 @@ class GuardTest {
     private fun field(text: String) = Facts(text, isPassword = false, isField = true)
 
     @Test fun `payment and bank apps are private`() {
-        for (app in listOf("com.phonepe.app", "net.one97.paytm", "com.google.android.apps.nbu.paisa.user", "in.org.npci.upiapp", "com.somebank.mobile", "in.co.unionbank", "com.samsung.android.spay", "com.axis.mobile", "com.google.android.apps.walletnfcrel"))
+        for (app in listOf(
+            "com.phonepe.app", "com.phonepe.app.business", "net.one97.paytm", "com.paytm.business",
+            "com.google.android.apps.nbu.paisa.user", "in.org.npci.upiapp", "com.somebank.mobile",
+            "in.co.unionbank", "com.samsung.android.spay", "com.axis.mobile",
+            "com.google.android.apps.walletnfcrel", "com.Version1", "com.nextbillion.groww", "com.zerodha.kite3", "com.bharatpe.app",
+        ))
             assertTrue(app, Guard.isMoneyApp(app))
     }
 
@@ -42,12 +47,17 @@ class GuardTest {
     }
 
     @Test fun `secret boxes make any screen private`() {
-        for (f in listOf(field("Enter OTP"), field("UPI PIN"), field("4 digit mpin"), field("CVV"), field("पासवर्ड"), field("पिन डालें"), Facts("", true, true)))
+        for (f in listOf(
+            field("Enter OTP"), field("UPI PIN"), field("4 digit mpin"), field("CVV"),
+            field("पासवर्ड"), field("पिन डालें"), field("கடவுச்சொல்"), field("ওটিপি"), field("పాస్‌వర్డ్"),
+            field("பின்"), field("உங்கள் UPI பின்னை உள்ளிடவும்"), field("4 இலக்க பின் எண்"), field("പിൻ നൽകുക"),
+            Facts("", true, true),
+        ))
             assertTrue(f.text, Guard.isPrivate("com.example", listOf(f)))
     }
 
     @Test fun `ordinary boxes do not`() {
-        for (f in listOf(field("Search"), field("PIN code"), field("पिन कोड"), field("Message"), field("Shopping list"), Facts("Forgot password?", false, false)))
+        for (f in listOf(field("Search"), field("PIN code"), field("पिन कोड"), field("পিন কোড"), field("பின் கோடு"), field("பின்னூட்டம்"), field("பின்தொடர்பவர்கள்"), field("പിൻ കോഡ്"), field("പിൻവലിക്കാനുള്ള കാരണം"), field("Message"), field("Shopping list"), Facts("Forgot password?", false, false)))
             assertFalse(f.text, Guard.isPrivate("com.example", listOf(f)))
     }
 }
@@ -63,12 +73,13 @@ class DoModeGuardTest {
     @Test fun `codes in messages are hidden, ordinary numbers are not`() {
         assertEquals("Your OTP is ••••. Do not share.", Guard.mask("Your OTP is 482913. Do not share."))
         assertEquals("•••• आपका ओटीपी है", Guard.mask("4829 आपका ओटीपी है"))
+        assertEquals("আপনার ওটিপি ••••", Guard.mask("আপনার ওটিপি 482913"))
         assertEquals("Card •••• saved", Guard.mask("Card 4111 1111 1111 1111 saved"))
         for (plain in listOf("Meet at 7:30", "Call 98765 43210", "128 GB used", "Alarm 06:00")) assertEquals(plain, Guard.mask(plain))
     }
 
     @Test fun `pay buttons are never pressed`() {
-        for (label in listOf("Pay ₹299", "Buy now", "Place order", "भुगतान करें", "Proceed to pay")) assertTrue(label, Guard.isPayButton(label))
+        for (label in listOf("Pay ₹299", "Buy now", "Place order", "भुगतान करें", "Proceed to pay", "பணம் செலுத்து", "টাকা পাঠান", "చెల్లించండి")) assertTrue(label, Guard.isPayButton(label))
         for (label in listOf("Send", "Display", "Payment history", "Rahul\nPlease pay me back", "Play")) assertFalse(label, Guard.isPayButton(label))
     }
 }
@@ -93,7 +104,7 @@ class ConversationTest {
 
     @Test fun `steps go to the running task only`() {
         chat.said("dark mode on karo")
-        chat.startTask(teaching = false)
+        chat.startTask()
         chat.step("Display")
         chat.step("Display") // the same step again is not news
         chat.step("")
@@ -125,6 +136,11 @@ class NamesTest {
         fun same(a: String, b: String) = Names.sameSound(a, b) { latin[it] ?: it }
         for ((a, b) in listOf("राहुल" to "Rahul", "Deepak" to "दीपक", "सीता" to "Seeta", "Vijay" to "विजय", "Sheetal" to "शीतल")) assertTrue(a, same(a, b))
         for ((a, b) in listOf("राहुल" to "Ravi", "राहुल" to "रवि", "Rahul" to "", "Sita" to "राहुल")) assertFalse(a, same(a, b))
+    }
+
+    @Test fun `only the chat with oneself is marked as one's own`() {
+        for (own in listOf("Asha Devi (You)", "Asha (you)", "\u200eAsha\u200e (You)", "आशा (आप)", "ஆஷா (நீங்கள்)")) assertTrue(own, Names.isOwnChat(own))
+        for (other in listOf("Asha Devi", "You", "Your Dentist", "You Mobile Shop", "Asha (Youth club)", "Asha (You) Office", "")) assertFalse(other, Names.isOwnChat(other))
     }
 
     private val plain: (String) -> String = { it }
@@ -200,10 +216,47 @@ class SpeechDetectorTest {
         assertTrue(d.spoke)
     }
 
+    @Test fun `noise behind the user does not keep it listening`() {
+        val tv = SpeechDetector(40)
+        feed(tv, 600, 80f)
+        repeat(6) { feed(tv, 240, 5000f); feed(tv, 80, 300f) }
+        assertTrue("people talking far away", (1..12).any { feed(tv, 160, 600f) || feed(tv, 80, 100f) })
+        assertTrue(tv.spoke)
+
+        val fan = SpeechDetector(40)
+        feed(fan, 400, 80f)
+        repeat(5) { feed(fan, 240, 5000f); feed(fan, 80, 300f) }
+        assertTrue("a fan that was turned on while they spoke", feed(fan, 4000, 1500f))
+    }
+
+    @Test fun `someone who starts softly is still heard to the end`() {
+        val d = SpeechDetector(40)
+        feed(d, 600, 80f)
+        assertFalse((1..8).any { feed(d, 240, 900f) || feed(d, 80, 200f) || feed(d, 200, 2500f) || feed(d, 120, 150f) })
+    }
+
     @Test fun `gives up when nobody speaks`() {
         val d = SpeechDetector(40)
         assertTrue(feed(d, 7000, 80f))
         assertFalse(d.spoke)
+    }
+
+    @Test fun `with the mic on by itself it waits longer, and a short bang is nothing`() {
+        fun quiet() = SpeechDetector(40, patienceMs = 30_000, endMs = 900, leastMs = 320)
+        val nobody = quiet()
+        assertFalse(feed(nobody, 29_000, 80f))
+        assertTrue(feed(nobody, 1_000, 80f))
+        assertFalse(nobody.spoke)
+        val door = quiet()
+        feed(door, 2_000, 80f)
+        feed(door, 240, 6000f)
+        feed(door, 2_000, 80f)
+        assertFalse(door.spoke)
+        val late = quiet()
+        feed(late, 20_000, 80f)
+        assertFalse("still speaking", feed(late, 1_000, 3000f))
+        assertTrue(late.spoke)
+        assertTrue(feed(late, 1_000, 80f))
     }
 
     @Test fun `steady noise and a single click are not speech`() {
@@ -369,5 +422,55 @@ class DisplayBoundsTest {
         assertFalse(app.karyaai.screen.overlapsDisplay(100, 10, 120, 30, 0, 0, 100, 100))
         assertFalse(app.karyaai.screen.overlapsDisplay(20, 20, 20, 30, 0, 0, 100, 100))
         assertTrue(app.karyaai.screen.overlapsDisplay(90, 10, 120, 30, 0, 0, 100, 100))
+    }
+}
+
+class LaptopLinkTest {
+    private val token = "0123456789abcdef0123456789abcdef"
+
+    @Test fun `the code on the laptop is read`() =
+        assertEquals(app.karyaai.net.LaptopLink("https://a-b-c.trycloudflare.com", token), app.karyaai.net.laptopLink("karyaai\nhttps://a-b-c.trycloudflare.com\n$token"))
+
+    @Test fun `other codes are not`() {
+        for (code in listOf("", "upi://pay?pa=x@upi", "https://a-b-c.trycloudflare.com", "karyaai\nhttp://a.example.com\n$token", "karyaai\nhttps://a.example.com@evil.top\n$token", "karyaai\nhttps://a.example.com\nshort"))
+            assertNull(code, app.karyaai.net.laptopLink(code))
+    }
+}
+
+/** A page that is opening leaves nothing to read for a moment. That once counted as "nothing happened". */
+class AwaitChangeTest {
+    private fun look(vararg seen: String?, timeout: Long = 200) = kotlinx.coroutines.runBlocking {
+        val screens = ArrayDeque(seen.toList())
+        app.karyaai.screen.awaitChange({ if (screens.size > 1) screens.removeFirst() else screens.first() }, { it != "before" }, timeout, grace = 1000, everyMs = 1)
+    }
+
+    @Test fun `an empty moment is not an answer`() = assertEquals("after", look("before", null, null, "after"))
+    @Test fun `a page that opens slowly is waited for`() = assertEquals("after", look(null, null, null, "after", timeout = 1))
+    @Test fun `no change is still no change`() = assertEquals("before", look("before", timeout = 20))
+    @Test fun `nothing to read at all is told apart`() = assertEquals(null, look(null, timeout = 20))
+
+    @Test fun `a picture and its frame are one thing`() {
+        val frame = intArrayOf(0, 100, 200, 300)
+        assertTrue(app.karyaai.screen.sameSpot(frame, intArrayOf(10, 110, 190, 290)))
+        assertFalse(app.karyaai.screen.sameSpot(frame, intArrayOf(0, 300, 200, 500)))
+        assertFalse(app.karyaai.screen.sameSpot(frame, intArrayOf(0, 0, 0, 0)))
+    }
+}
+
+class SettingsPagesTest {
+    private fun page(start: String) = app.karyaai.phone.SettingsPages.pageOf(start)
+
+    @Test fun `a page of settings is told from settings as a whole and from other apps`() {
+        assertEquals("storage", page("Settings: Storage"))
+        assertEquals("", page("settings"))
+        assertEquals(null, page("WhatsApp"))
+        assertEquals(null, page("Camera settings"))
+    }
+
+    @Test fun `every page that the server names is known here`() {
+        val list = java.io.File("../../server/karya/tools.py").readText().substringAfter("SETTINGS_PAGES = (").substringBefore(")")
+        val names = Regex("\"([^\"]+)\"").findAll(list).map { it.groupValues[1] }.toList()
+        assertTrue(names.size > 15)
+        assertEquals(emptyList<String>(), names.filterNot(app.karyaai.phone.SettingsPages::knows))
     }
 }

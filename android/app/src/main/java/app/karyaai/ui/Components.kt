@@ -34,11 +34,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -67,8 +70,9 @@ fun VoiceLine(phase: Phase, level: Float, modifier: Modifier = Modifier, color: 
     val moving = rememberInfiniteTransition(label = "voice")
     val t by moving.animateFloat(0f, 1f, infiniteRepeatable(tween(1800, easing = LinearEasing)), label = "time")
     val loud by animateFloatAsState(if (phase == Phase.Listening) 0.12f + level * 0.88f else 0f, tween(90), label = "level")
-    val talk by animateFloatAsState(if (phase == Phase.Speaking || phase == Phase.Guiding) 0.34f else 0f, tween(300), label = "talk")
+    val talk by animateFloatAsState(if (phase == Phase.Speaking) 0.34f else 0f, tween(300), label = "talk")
     val busy by animateFloatAsState(if (phase == Phase.Thinking || phase == Phase.Acting) 1f else 0f, tween(300), label = "busy")
+    val accent = palette.marker
     Canvas(modifier) {
         val mid = size.height / 2
         val pen = (size.height / 10).coerceIn(2.dp.toPx(), 4.dp.toPx())
@@ -87,7 +91,8 @@ fun VoiceLine(phase: Phase, level: Float, modifier: Modifier = Modifier, color: 
             val x = u * size.width
             if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
         }
-        drawPath(path, color, style = Stroke(pen, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        val brush = Brush.horizontalGradient(listOf(color, accent, color))
+        drawPath(path, brush, style = Stroke(pen, cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
 }
 
@@ -98,12 +103,11 @@ fun Phase.label(): Int = when (this) {
     Phase.Thinking -> R.string.mic_thinking
     Phase.Acting -> R.string.mic_acting
     Phase.Speaking -> R.string.mic_speaking
-    Phase.Guiding -> R.string.mic_guiding
     Phase.Waiting -> R.string.mic_waiting
 }
 
 /** KaryaAI is working, and the button stops it. */
-val Phase.working get() = this == Phase.Thinking || this == Phase.Acting || this == Phase.Guiding || this == Phase.Waiting
+val Phase.working get() = this == Phase.Thinking || this == Phase.Acting || this == Phase.Waiting
 
 @StringRes
 fun Notice.text(): Int = when (this) {
@@ -135,13 +139,14 @@ fun BigButton(
     enabled: Boolean = true,
 ) {
     val p = palette
+    val haptic = LocalHapticFeedback.current
     val content = when {
         !enabled -> p.soft
         filled -> Color.White
         else -> p.ink
     }
     Surface(
-        onClick = onClick,
+        onClick = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onClick() },
         enabled = enabled,
         modifier = modifier.semantics { role = Role.Button },
         shape = Round,
@@ -174,8 +179,12 @@ fun IconTap(@DrawableRes icon: Int, @StringRes name: Int, onClick: () -> Unit, m
 /** The one main button beside a text box: mic, send or stop. */
 @Composable
 fun RoundTap(@DrawableRes icon: Int, @StringRes name: Int, onClick: () -> Unit, modifier: Modifier = Modifier, color: Color = palette.blue) {
+    val haptic = LocalHapticFeedback.current
     Box(
-        modifier.size(48.dp).clip(CircleShape).background(color).clickable(role = Role.Button, onClick = onClick),
+        modifier.size(48.dp).clip(CircleShape).background(color).clickable(role = Role.Button) {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onClick()
+        },
         contentAlignment = Alignment.Center,
     ) {
         Icon(painterResource(icon), stringResource(name), Modifier.size(24.dp), tint = palette.onBlue)
@@ -185,10 +194,23 @@ fun RoundTap(@DrawableRes icon: Int, @StringRes name: Int, onClick: () -> Unit, 
 /** A small button with words, for the less important things. */
 @Composable
 fun SmallButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Surface(onClick = onClick, modifier = modifier.semantics { role = Role.Button }, shape = Pill, color = palette.blueText.copy(alpha = 0.12f), contentColor = palette.blueText) {
+    val haptic = LocalHapticFeedback.current
+    Surface(
+        onClick = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onClick() },
+        modifier = modifier.semantics { role = Role.Button },
+        shape = Pill, color = palette.blueText.copy(alpha = 0.12f), contentColor = palette.blueText,
+    ) {
         Box(Modifier.heightIn(min = 48.dp).padding(horizontal = 18.dp), contentAlignment = Alignment.Center) { Text(text, style = Type.strong) }
     }
 }
+
+/** A task the user interrupted waits for one of these, or for new words. */
+@Composable
+fun StopOrGoOn(onStop: () -> Unit, onGoOn: () -> Unit, modifier: Modifier = Modifier) =
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        SmallButton(stringResource(R.string.stop), onStop, Modifier.weight(1f))
+        SmallButton(stringResource(R.string.go_on), onGoOn, Modifier.weight(1f))
+    }
 
 /** The app's mark: the pen stroke from the launcher icon. */
 @Composable

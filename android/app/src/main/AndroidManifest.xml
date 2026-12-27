@@ -22,11 +22,15 @@
         android:name="android.permission.PACKAGE_USAGE_STATS"
         tools:ignore="ProtectedPermissions" />
     <!-- Android forgets alarms when the phone restarts. -->
+    <!-- To open the "Downloaded apps" page on OnePlus, Oppo and Realme phones. Any app may ask for it. See Access.kt. -->
+    <uses-permission android:name="oplus.permission.settings.LAUNCH_FOR_EXPORT" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Only while a focus session runs. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
-    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- The end of a focus session has to come on time, also with the screen off. -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
 
     <queries>
         <intent>
@@ -48,6 +52,13 @@
         </intent>
         <package android:name="com.whatsapp" />
         <package android:name="com.whatsapp.w4b" />
+        <!-- Pages of some makers that save a step, see Access.kt -->
+        <intent>
+            <action android:name="oplus.intent.action.settings.ACCESSIBILITY_DOWNLOAD" />
+        </intent>
+        <intent>
+            <action android:name="com.samsung.accessibility.installed_service" />
+        </intent>
     </queries>
 
     <application

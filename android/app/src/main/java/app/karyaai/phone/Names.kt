@@ -22,6 +22,13 @@ object Names {
         }
     }
 
+    /** What WhatsApp adds to the name of the user's own chat, in each of its languages: "Asha (You)". */
+    val YOU = listOf("You", "आप", "तुम्ही", "आपण", "আপনি", "તમે", "ನೀವು", "നിങ്ങൾ", "ଆପଣ", "ਤੁਸੀਂ", "நீங்கள்", "మీరు")
+    private val own = Regex(".*\\((?:${YOU.joinToString("|")})\\)", RegexOption.IGNORE_CASE)
+
+    /** Whether this is the user's chat with themselves. */
+    fun isOwnChat(shown: String): Boolean = own.matches(shown.filterNot { it in "\u200e\u200f\u2068\u2069" }.trim())
+
     /** Which of the [names] on the buttons the user said. Null if none, or if it could be more than one. */
     fun choose(said: String, names: List<String>, latin: (String) -> String = ::latin): String? {
         names.firstOrNull { it == said }?.let { return it }

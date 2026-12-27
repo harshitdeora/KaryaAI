@@ -5,12 +5,13 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from karya.agent import Agent
+from karya.agent import Agent, _no_last_question
 from karya.sarvam import SarvamError
-from karya.tools import TOOLS
+from karya.tools import HERE, TOOLS
 from karya.voices import pick_voice, typed_language
 from tests.fakes import noul, ScriptedSarvam, prism, reply_check, text_msg, tool_call
 
+MYSELF = ["myself", "me", "Mujhe", "खुद को", "my own number"]
 SEND = tool_call("send_whatsapp_photo", {"contact_name": "Rahul", "photo_in_english": "latest"})
 BIGGER = tool_call("set_text_size", {"level": "larger"})
 
@@ -49,17 +50,13 @@ def test_reply_is_based_on_what_the_phone_reported():
     assert last["role"] == "tool" and json.loads(last["content"])["reason"] == "no permission"
 
 
-def test_teach_becomes_a_guide():
-    r = make([BIGGER], [prism("teach")]).handle("mujhe sikhao", "hi-IN")
-    assert r.action.tool == "guide" and r.action.mode == "teach" and r.action.args["app"] == "Settings"
-
-
 @pytest.mark.parametrize("first, second, mode", [(0.4, 0.9, "teach"), (0.7, 0.4, "do")])
 def test_a_close_call_is_judged_again_on_the_users_words_alone(first, second, mode):
     def answer(teach):
         return NS(choice="teach" if teach > 0.5 else "do", probabilities={"teach": teach, "do": 1 - teach})
 
-    s = ScriptedSarvam([tool_call("set_alarm", {"hour": 6, "minute": 0, "label": "KaryaAI"})], [{"mode": answer(first), "risky": noul(0.0)}, {"mode": answer(second)}])
+    chats = [tool_call("set_alarm", {"hour": 6, "minute": 0, "label": "KaryaAI"}), tool_call("report", {"wants": "x", "places": []}), text_msg("Clock app me.")]
+    s = ScriptedSarvam(chats, [{"mode": answer(first), "risky": noul(0.0)}, {"mode": answer(second)}])
     assert Agent(s).handle("6 baje ka alarm", "hi-IN").mode == mode
 
 
@@ -70,19 +67,12 @@ def test_a_fair_chance_of_a_payment_is_enough_to_stop():
     assert r.action is None
 
 
-def test_teach_without_screen_access_explains_in_words():
+def test_how_is_it_done_is_explained_in_words():
     meaning = tool_call("report", {"wants": "Make the text bigger", "places": ["Display > Font size"]})
     agent = make([BIGGER, meaning, text_msg("Settings kholiye...")], [prism("teach")])
-    r = agent.handle("mujhe sikhao", "hi-IN", can_guide=False)
+    r = agent.handle("mujhe sikhao", "hi-IN")
     assert r.action is None and r.reply == "Settings kholiye..."
     assert "Display > Font size" in str(agent.sarvam.chat_calls[-1][0])
-
-
-def test_a_finished_lesson_is_not_described_by_the_model():
-    agent = make([tool_call("show_me_how", {"goal": "Keep the screen on", "app": "Settings"})], [prism("teach")])
-    r = agent.handle("how to off my screen timer", "en-IN")
-    agent.lesson_end = "Well done!"
-    assert agent.complete(r.action.id, {"status": "done"}).reply == "Well done!"
 
 
 def test_the_reply_to_a_result_is_in_the_users_language():
@@ -105,16 +95,6 @@ def test_a_reply_in_the_wrong_language_is_translated_without_the_chat_that_cause
     assert len(sent) == 2 and "Tamil" in sent[0]["content"] and "turn it off" not in str(sent)
 
 
-def test_menus_described_in_words_become_a_lesson_on_the_screen():
-    lesson = tool_call("show_me_how", {"goal": "Turn off eye comfort", "app": "Settings"})
-    said = text_msg("Settings में जाकर Display खोलिए।")
-    r = make([said, lesson], [reply_check(steps=0.9), prism("teach")]).handle("eye comfort kaise band kare", "hi-IN")
-    assert r.action.tool == "guide" and r.mode == "teach"
-    # Without screen access there is nothing to show, so the words have to do. The same if the model still finds no lesson.
-    assert make([said], [reply_check(steps=0.9)]).handle("eye comfort kaise band kare", "hi-IN", can_guide=False).reply == said.content
-    assert make([said, text_msg("")], [reply_check(steps=0.9)]).handle("eye comfort kaise band kare", "hi-IN").reply == said.content
-
-
 def test_saying_that_it_cannot_is_checked_against_what_it_can():
     cannot = text_msg("मैं फ़ॉर्म नहीं भर सकती।")
     fill = tool_call("fill_form", {"details": "none"})
@@ -128,7 +108,6 @@ def test_use_phone_does_it_and_asks_later_not_up_front():
     call = tool_call("use_phone", {"goal": "Send Mummy: hi", "app": "WhatsApp"})
     r = make([call], [prism("do", risky=0.9)]).handle("mummy ko hi likho", "hi-IN")
     assert r.action.tool == "use_phone" and r.confirm is None
-    assert make([call], [prism("teach")]).handle("sikhao", "hi-IN").action.tool == "guide"
     assert make([call, text_msg("no")], [prism("stop")]).handle("pay", "hi-IN").action is None
 
 
@@ -151,12 +130,6 @@ def test_an_old_failure_is_not_held_against_the_next_try():
     assert a.complete(r.action.id, {"status": "error", "reason": "screen access is off"}).reply == "Screen access is off"
     a.handle("dark mode", "en-IN")
     assert "access" not in str(a.sarvam.chat_calls[-1][0][1:])
-
-
-def test_show_me_how_never_acts_for_the_user():
-    call = tool_call("show_me_how", {"goal": "Turn on Wi-Fi", "app": "Settings"})
-    r = make([call], [prism("do", risky=0.9)]).handle("wifi on karo", "hi-IN")
-    assert r.action.tool == "guide" and r.action.mode == "teach"
 
 
 def test_stop_refuses_and_gives_the_phone_nothing():
@@ -226,11 +199,6 @@ def test_phone_can_report_that_the_photo_was_not_found_before_the_yes():
     assert r.reply == "Photo nahi mili." and agent.pending is None
 
 
-def test_prism_down_falls_back_to_teaching():
-    r = make([BIGGER], [SarvamError("down", 503)]).handle("text bada karo", "hi-IN")
-    assert r.mode == "teach" and r.action.tool == "guide"
-
-
 def test_risky_action_needs_a_yes_even_if_it_is_not_a_send():
     agent = make([tool_call("open_app", {"app_name": "Settings"}), text_msg("Kar doon?")], [{"more": noul(0.0)}, prism("do", risky=0.8)])
     r = agent.handle("settings kholo", "hi-IN")
@@ -252,7 +220,9 @@ def test_a_payment_gets_the_same_refusal_whatever_the_model_did(answer, decision
     r = agent.handle("Send 500 rupees to Ravi", "en-IN")
     assert r.reply.startswith("For your safety") and r.mode == "stop" and not r.asks
     assert r.action is None and r.confirm is None and agent.pending is None
-    assert all("tool_calls" not in m for t in agent.turns for m in t)
+    for turn in agent.turns:
+        for m, after in zip(turn, [*turn[1:], {}]):
+            assert "tool_calls" not in m or after.get("tool_call_id") == m["tool_calls"][0]["id"]
 
 
 def test_a_reply_without_a_tool_is_also_in_the_users_language():
@@ -364,7 +334,9 @@ def test_new_request_replaces_an_unfinished_one():
     agent.handle("namaste", "hi-IN")
     assert agent.complete(first.action.id, {"status": "done"}).reply == ""
     # An unanswered tool call must not stay in the history: the API would reject it.
-    assert all("tool_calls" not in m for t in agent.turns for m in t)
+    for turn in agent.turns:
+        for m, after in zip(turn, [*turn[1:], {}]):
+            assert "tool_calls" not in m or after.get("tool_call_id") == m["tool_calls"][0]["id"]
 
 
 def test_history_is_trimmed():
@@ -374,35 +346,180 @@ def test_history_is_trimmed():
     assert len(agent.turns) == 6
 
 
-def test_every_lesson_can_be_built_from_valid_arguments():
+def test_voices():
+    assert pick_voice("hi-IN", "bulbul:v4-flash") == ("bulbul:v4-flash", "sanchita_enhi_companion")
+    for language in ("od-IN", "pa-IN", "ta-IN"):  # v4 has no woman's voice for these
+        assert pick_voice(language, "bulbul:v4-flash") == ("bulbul:v3", "ishita")
+    assert pick_voice("xx-YY", "bulbul:v4-flash")[1] == "sanchita_enhi_companion"
+
+
+@pytest.mark.parametrize("name, sent_to", [*((m, "myself") for m in MYSELF), ("Meera", "Meera"), ("Mehta", "Mehta")])
+def test_a_photo_for_oneself_goes_to_ones_own_chat(name, sent_to):
+    call = tool_call("send_whatsapp_photo", {"contact_name": name, "other_spelling": "मी", "photo_in_english": "latest"})
+    own = [{"self": noul(0.9)}] if sent_to == "myself" else []
+    agent = make([call, text_msg("Shall I send it?")], [*own, prism("do")])
+    r = agent.handle("send my latest photo to myself", "en-IN")
+    assert r.confirm.args["contact_name"] == sent_to
+    assert ("other_spelling" in r.confirm.args) == (sent_to != "myself")
+    # The question is for the user, so it must not say "to myself".
+    assert ("own WhatsApp chat" in str(agent.sarvam.chat_calls[-1][0][-1])) == (sent_to == "myself")
+
+
+def test_what_they_said_decides_not_the_tool_that_was_picked():
+    call = tool_call("explain_how", {"goal": "Turn on Wi-Fi", "app": "Settings"})
+    assert make([call], [prism("do")]).handle("wifi on karo", "hi-IN").action.tool == "use_phone"
+
+
+def test_prism_down_only_explains():
+    r = make([BIGGER, tool_call("report", {"wants": "x", "places": []}), text_msg("Display me hai.")], [SarvamError("down", 503)]).handle("text bada karo", "hi-IN")
+    assert (r.mode, r.action, r.reply) == ("teach", None, "Display me hai.")
+
+
+def test_every_goal_can_be_built_from_valid_arguments():
     sample = {"hour": 6, "minute": 30, "level": "larger", "seconds": 300, "setting": "wifi", "direction": "on", "topic": "aadhaar"}
     for tool in TOOLS.values():
-        if tool.lesson:
-            goal, _ = tool.lesson(tool.validate({k: sample.get(k, "x") for k in tool.properties}))
-            assert goal
+        if tool.goal:
+            assert tool.goal(tool.validate({k: sample.get(k, "x") for k in tool.properties}))
 
 
-def test_voices():
-    assert pick_voice("hi-IN", "bulbul:v4-flash") == ("bulbul:v4-flash", "ishita_enhi_customer")
-    assert pick_voice("od-IN", "bulbul:v4-flash") == ("bulbul:v3", "ishita")
-    assert pick_voice("xx-YY", "bulbul:v4-flash")[1] == "ishita_enhi_customer"
+def test_a_task_that_was_interrupted_is_remembered():
+    first, second = (tool_call("use_phone", {"goal": f"Message {who}: hi", "app": "WhatsApp"}) for who in ("Reena", "Meena"))
+    agent = make([first, second], [prism("do"), prism("do")])
+    agent.handle("Reena ko hi likho", "hi-IN")
+    assert agent.handle("nahi, Meena ko", "hi-IN").action.args["goal"] == "Message Meena: hi"
+    seen = str(agent.sarvam.chat_calls[-1][0])
+    assert "Reena ko hi likho" in seen and "not done" in seen
 
 
-def test_explicit_mode_overrides_model_mode_but_not_safety():
-    call = tool_call("use_phone", {"goal": "Turn on dark mode", "app": "Settings"})
-    assert make([call], [prism("do")]).handle("dark mode", "en-IN", requested_mode="teach").action.tool == "guide"
-    assert make([call], [prism("teach")]).handle("dark mode", "en-IN", requested_mode="do").action.tool == "use_phone"
-    blocked = make([call, text_msg("No.")], [prism("stop")]).handle("pay", "en-IN", requested_mode="do")
-    assert blocked.action is None
+def test_a_photo_for_nobody_in_particular_is_asked_about():
+    call = tool_call("send_whatsapp_photo", {"contact_name": "myself", "photo_in_english": "latest"})
+    r = make([call, text_msg("Who should I send it to?")], [{"self": noul(0.1)}]).handle("send my latest photo on WhatsApp", "en-IN")
+    assert (r.confirm, r.action, r.reply) == (None, None, "Who should I send it to?")
 
 
-def test_explicit_do_cannot_override_failed_safety_check():
-    call = tool_call("use_phone", {"goal": "Turn on dark mode", "app": "Settings"})
-    result = make([call], [SarvamError("unavailable")]).handle("dark mode", "en-IN", requested_mode="do")
-    assert result.action.tool == "guide"
+def test_without_prism_the_yes_or_no_question_still_comes_first():
+    call = tool_call("send_whatsapp_photo", {"contact_name": "myself", "photo_in_english": "latest"})
+    r = make([call, text_msg("Shall I send it to you?")], [SarvamError("down"), prism("do")]).handle("send it to me", "en-IN")
+    assert r.confirm.args["contact_name"] == "myself"
 
 
-def test_show_me_how_tool_can_be_used_in_explicit_do_mode():
-    call = tool_call("show_me_how", {"goal": "Change notification sound", "app": "Settings"})
-    result = make([call], [prism("teach")]).handle("change notification sound", "en-IN", requested_mode="do")
-    assert result.action.tool == "use_phone"
+@pytest.mark.parametrize("said, kept", [
+    ("Clock is open now. What do you need with it?", "Clock is open now."),
+    ("घड़ी खुल गई है। अब क्या करना है?", "घड़ी खुल गई है।"),
+    ("Ready?", "Ready?"),
+    ("Done! Your alarm is set.", "Done! Your alarm is set."),
+])
+def test_it_does_not_ask_what_is_next_after_a_task(said, kept):
+    assert _no_last_question(said) == kept
+
+
+# -- what is on the screen when they ask -----------------------------------------
+
+def task(text, app, goal="Do it", front="", here=None):
+    """What a request becomes while `front` is open. `here` is how sure Prism is that it is about that app."""
+    judged = prism("do") | ({} if here is None else {"here": noul(here)})
+    agent = make([tool_call("use_phone", {"goal": goal, "app": app})], [judged])
+    agent.front = front
+    return agent.handle(text, "hi-IN").action.args, agent.sarvam
+
+
+def test_a_request_about_the_open_app_stays_on_its_page():
+    assert task("pehla video chalao", "YouTube", front="YouTube")[0]["app"] == HERE
+    assert task("back jao", "Phone", front="WhatsApp", here=0.9)[0]["app"] == HERE
+    assert task("subscribe dabao", "Chrome", front="YouTube")[0]["app"] == HERE
+
+
+def test_a_request_for_another_app_leaves_the_open_one():
+    assert task("Mummy ko message karo", "WhatsApp", front="YouTube", here=0.1)[0]["app"] == "WhatsApp"
+    assert task("chrome me login dabao", "Chrome", front="YouTube", here=0.1)[0]["app"] == "Chrome"
+
+
+def test_a_page_of_settings_is_opened_directly_from_anywhere():
+    assert task("battery kholo", "Settings: battery", front="Settings")[0]["app"] == "Settings: battery"
+    assert task("battery kholo", "Settings: battery", front="WhatsApp")[0]["app"] == "Settings: battery"
+
+
+def test_prism_is_asked_about_the_open_app_only_when_it_matters():
+    assert "here" not in task("Papa ko call karo", "Phone")[1].decide_calls[0][1]
+    assert "here" not in task("neeche jao", "this screen", front="Chrome")[1].decide_calls[0][1]
+    assert "here" not in task("dark mode on karo", "Settings", goal="Turn on dark mode", front="Chrome")[1].decide_calls[0][1]
+    assert "Chrome" in task("Papa ko call karo", "Phone", front="Chrome", here=0.0)[1].decide_calls[0][1]["here"]["instructions"]
+
+
+def test_a_name_that_is_a_sentence_reaches_the_task_whole():
+    args, _ = task("आज क्या बनेगा पे click करो", "this screen", goal="पे पर क्लिक करें")
+    assert "आज क्या बनेगा" in args["goal"] and "पे" not in args["goal"].split()
+
+
+def test_two_things_in_one_go_are_both_kept():
+    assert task("back jao aur calls kholo", "this screen", goal="go back")[0]["goal"] == "back jao aur calls kholo"
+
+
+@pytest.mark.parametrize("said, picked, front, here", [
+    ("shorts kholo", "YouTube", "YouTube", True),
+    ("shorts kholo", "YouTube Shorts", "YouTube", True),
+    ("calls kholo", "Phone", "WhatsApp", True),
+    ("calls kholo", "Phone", "Home screen", False),
+    ("calls kholo", "Phone", "", False),  # an older app does not say what is open
+    ("यूट्यूब खोलो", "YouTube", "WhatsApp", False),
+    ("insta kholo", "Instagram", "WhatsApp", False),
+    ("इंस्टाग्राम खोलो", "Instagram", "WhatsApp", False),
+])
+def test_opening_a_part_of_the_open_app_is_a_press_there(said, picked, front, here):
+    agent = make([tool_call("open_app", {"app_name": picked})], [{"more": noul(0.0)}, prism("do")] if not here else [prism("do")])
+    agent.front = front
+    action = agent.handle(said, "hi-IN").action
+    assert (action.tool, action.args.get("app")) == (("use_phone", HERE) if here else ("open_app", None))
+
+
+def test_talk_about_something_on_the_screen_becomes_a_press():
+    agent = make([text_msg("Kaunsa archive kholna hai?")], [reply_check(asks=0.9), prism("do")])
+    agent.front = "WhatsApp"
+    action = agent.handle("archive kholo", "hi-IN").action
+    assert (action.tool, action.args["app"]) == ("use_phone", HERE) and "archive" in action.args["goal"]
+
+
+def test_talk_about_going_back_becomes_going_back():
+    agent = make([text_msg("Kahan wapas jaana hai?")], [reply_check(asks=0.9), prism("do")])
+    agent.front = "WhatsApp"
+    assert agent.handle("wapas jao", "hi-IN").action.args["app"] == HERE
+
+
+def test_a_new_command_is_not_an_answer():
+    asked = "क्या मैं “Calls” दबाऊँ?"
+    agent = make([], [{"new": noul(0.9)}, {"new": noul(0.1)}])
+    assert agent.wants_something_else("neeche scroll karo", asked)
+    assert not agent.wants_something_else("Devanshu wali", asked)
+    assert not agent.wants_something_else("haan", asked)  # one word never is, so nobody is asked
+
+
+def test_a_name_that_sounds_like_a_question_is_still_pressed():
+    agent = make([tool_call("read_screen", {"how": "aloud"})], [prism("do")])
+    action = agent.handle("आज क्या बनेगा पे click करो", "hi-IN").action
+    assert (action.tool, action.args["app"]) == ("use_phone", HERE) and "आज क्या बनेगा" in action.args["goal"]
+
+
+@pytest.mark.parametrize("goal, page", [
+    ("Turn on dark mode", "dark mode"), ("Turn on battery saver", "battery saver"), ("Check how much battery is left", "battery"), ("Change the ringtone", "sound"),
+    ("Find out how much storage is free", "storage"), ("Set screen timeout to 2 minutes", "display"), ("Turn off airplane mode", "aeroplane mode"),
+])
+def test_the_page_of_settings_is_found_from_the_request(goal, page):
+    assert task("karo", "Settings", goal=goal)[0]["app"] == f"Settings: {page}"
+
+
+def test_other_settings_start_on_the_first_page():
+    assert task("karo", "Settings", goal="Add a fingerprint")[0]["app"] == "Settings"
+    assert task("karo", "WhatsApp", goal="Turn on dark mode in WhatsApp")[0]["app"] == "WhatsApp"
+
+
+def test_the_phone_itself_is_never_looked_for_in_the_open_app():
+    assert task("battery kitni bachi hai", "this screen", goal="Check the battery", front="WhatsApp")[0]["app"] == "Settings: battery"
+    assert task("isme dark mode on karo", "this screen", goal="Turn on dark mode", front="YouTube")[0]["app"] == HERE
+    assert task("sound badhao", "this screen", goal="Raise the sound", front="YouTube")[0]["app"] == HERE
+
+
+def test_dark_mode_is_not_taken_for_wifi():
+    def asked(text):
+        return make([tool_call("open_system_setting", {"setting": "wifi", "direction": "on"})], [prism("do")]).handle(text, "hi-IN").action
+    assert asked("dark mode on karo").args["app"] == "Settings: dark mode"
+    assert asked("wifi on karo").tool == asked("internet chalu karo").tool == "open_system_setting"

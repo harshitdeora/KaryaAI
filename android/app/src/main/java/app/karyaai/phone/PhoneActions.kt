@@ -161,9 +161,26 @@ class PhoneActions(private val context: Context, private val prefs: Prefs) {
 
     fun appNamed(name: String): InstalledApp? = findApp(name)?.let { InstalledApp(it.packageName, it.label) }
 
+    /** What people call this app. Empty for KaryaAI itself, or if it is not known. */
+    fun nameOf(packageName: String?): String {
+        if (packageName == null || packageName == context.packageName) return ""
+        val home = context.packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_DEFAULT_ONLY)
+        if (packageName == home?.activityInfo?.packageName) return "Home screen"
+        return try {
+            context.packageManager.getApplicationInfo(packageName, 0).loadLabel(context.packageManager).toString()
+        } catch (e: PackageManager.NameNotFoundException) {
+            ""
+        }
+    }
+
     /** Whether an app named by the planner is already the foreground app. */
     fun isAppOpen(name: String, packageName: String): Boolean =
         name.isNotBlank() && findApp(name)?.packageName == packageName
+
+    /** Whether an app has exactly this name. */
+    fun hasApp(name: String): Boolean =
+        context.packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+            .any { it.loadLabel(context.packageManager).toString().trim().equals(name.trim(), ignoreCase = true) }
 
     private fun findApp(name: String): App? {
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)

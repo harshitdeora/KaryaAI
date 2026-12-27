@@ -162,6 +162,7 @@ class CareReceiver : BroadcastReceiver() {
                     LOOK, WATER -> app.care.check()
                     DRANK -> app.care.drank()
                     END_FOCUS -> FocusService.stop(app)
+                    FOCUS_DONE -> FocusService.finish(app, intent.getIntExtra("minutes", 0))
                     Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> app.care.schedule()
                 }
             } finally {
@@ -175,6 +176,7 @@ class CareReceiver : BroadcastReceiver() {
         const val WATER = "app.karyaai.WATER"
         const val DRANK = "app.karyaai.DRANK"
         const val END_FOCUS = "app.karyaai.END_FOCUS"
+        const val FOCUS_DONE = "app.karyaai.FOCUS_DONE"
     }
 }
 

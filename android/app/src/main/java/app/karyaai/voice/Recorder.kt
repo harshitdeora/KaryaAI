@@ -4,6 +4,8 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
+import android.media.AudioManager
+import android.os.PowerManager
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
@@ -12,6 +14,8 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
@@ -23,6 +27,20 @@ class Recorder(private val context: Context) {
 
     /** Loudness right now, 0 to 1, for the voice line on screen. */
     val level: StateFlow<Float> = _level
+
+    private val _quiet = MutableStateFlow(false)
+
+    /** The mic is on by itself, in case the user says something: see [overhear]. */
+    val quiet: StateFlow<Boolean> = _quiet
+
+    /** Set only by the debug build, whose tests speak into what the mic picks up. */
+    @Volatile var overdub: ((ShortArray, Int) -> Unit)? = null
+
+    /** There is one mic. What the user started themselves comes before [overhear]. */
+    private val mic = Mutex()
+    @Volatile private var giveWay = false
+    private val sound = context.getSystemService(AudioManager::class.java)
+    private val power = context.getSystemService(PowerManager::class.java)
 
     @Volatile private var finishRequested = false
 
@@ -46,53 +64,110 @@ class Recorder(private val context: Context) {
 
     /** Returns a WAV file, or null if nobody spoke. Throws IllegalStateException if the mic is not available. */
     suspend fun record(): ByteArray? {
-        finishRequested = false
-        dropped = false
-        return withContext(Dispatchers.IO) { capture() }
+        giveWay = true
+        return mic.withLock {
+            giveWay = false
+            finishRequested = false
+            dropped = false
+            withContext(Dispatchers.IO) { capture() }
+        }
     }
 
+    /**
+     * Listen without being asked to, for up to [patienceMs], and return what was said. It gives the mic up at once, with null, when
+     * the user starts to talk to us another way, when [enough] says so, and whenever the phone itself makes or takes sound:
+     * music, a video, a call, or another app that records. [onSpeech] is called as soon as somebody speaks.
+     */
+    suspend fun overhear(patienceMs: Int, endMs: Int, enough: () -> Boolean, onSpeech: () -> Unit): ByteArray? = mic.withLock {
+        if (giveWay || enough() || !undisturbed(null)) return@withLock null
+        try {
+            withContext(Dispatchers.IO) { capture(Quiet(patienceMs, endMs, enough, onSpeech)) }
+        } finally {
+            _quiet.value = false
+        }
+    }
+
+    private class Quiet(val patienceMs: Int, val endMs: Int, val enough: () -> Boolean, val onSpeech: () -> Unit)
+
+    private fun undisturbed(session: Int?): Boolean =
+        power.isInteractive && sound.mode == AudioManager.MODE_NORMAL && !sound.isMusicActive &&
+            sound.activeRecordingConfigurations.none { it.clientAudioSessionId != session }
+
     @SuppressLint("MissingPermission") // Callers check `allowed` first.
-    private suspend fun capture(): ByteArray? {
+    private suspend fun capture(quiet: Quiet? = null): ByteArray? {
         val minBuffer = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         val mic = AudioRecord(
             MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE, AudioFormat.CHANNEL_IN_MONO,
             AudioFormat.ENCODING_PCM_16BIT, maxOf(minBuffer, FRAME * 8),
         )
-        check(mic.state == AudioRecord.STATE_INITIALIZED) { "microphone is not available" }
+        if (mic.state != AudioRecord.STATE_INITIALIZED) {
+            mic.release()
+            error("microphone is not available")
+        }
         val pcm = ByteArrayOutputStream()
-        val ear = SpeechDetector(FRAME * 1000 / RATE)
+        val frameMs = FRAME * 1000 / RATE
+        // A door or a cough is not worth sending when nobody asked us to listen.
+        val ear = if (quiet == null) SpeechDetector(frameMs) else SpeechDetector(frameMs, quiet.patienceMs, quiet.endMs, leastMs = 320)
+        val before = ArrayDeque<ByteArray>() // the last moments before somebody spoke
+        var frames = 0
         try {
             mic.startRecording()
             val frame = ShortArray(FRAME)
-            while (currentCoroutineContext().isActive && !finishRequested) {
+            _quiet.value = quiet != null
+            while (currentCoroutineContext().isActive && (quiet != null || !finishRequested)) {
+                if (quiet != null && (giveWay || quiet.enough() || (frames++ % 8 == 0 && !undisturbed(mic.audioSessionId)))) return null
                 val n = mic.read(frame, 0, FRAME)
                 check(n >= 0) { "microphone stopped" }
+                overdub?.invoke(frame, n)
                 val bytes = ByteBuffer.allocate(n * 2).order(ByteOrder.LITTLE_ENDIAN)
                 for (i in 0 until n) bytes.putShort(frame[i])
-                pcm.write(bytes.array())
                 val loudness = rms(frame, n)
-                _level.value = (loudness / 6000f).coerceIn(0f, 1f)
-                if (ear.hear(loudness) || pcm.size() >= RATE * 2 * MAX_SECONDS) break
+                val spokeBefore = ear.spoke
+                val over = ear.hear(loudness)
+                if (quiet == null) {
+                    pcm.write(bytes.array())
+                    _level.value = (loudness / 6000f).coerceIn(0f, 1f)
+                } else if (ear.spoke) {
+                    if (!spokeBefore) {
+                        quiet.onSpeech()
+                        before.forEach { pcm.write(it) }
+                    }
+                    pcm.write(bytes.array())
+                } else {
+                    before.addLast(bytes.array())
+                    if (before.size > 1000 / frameMs) before.removeFirst()
+                }
+                if (over || pcm.size() >= RATE * 2 * (if (quiet == null) MAX_SECONDS else QUIET_SECONDS)) break
             }
         } finally {
             _level.value = 0f
             mic.release()
         }
-        return if (ear.spoke && !dropped) wav(pcm.toByteArray()) else null
+        return if (ear.spoke && (quiet != null || !dropped)) wav(pcm.toByteArray()) else null
     }
 
     private companion object {
         const val RATE = 16_000
         const val FRAME = 640 // 40 ms
         const val MAX_SECONDS = 28 // Saaras takes up to 30 s per request
+        const val QUIET_SECONDS = 15 // longer than that is a television, not a request
     }
 }
 
 /** Decides when someone has started and finished speaking, from loudness alone. */
-class SpeechDetector(private val frameMs: Int) {
+class SpeechDetector(
+    private val frameMs: Int,
+    /** How long to wait for somebody to speak. */
+    private val patienceMs: Int = 7000,
+    /** How long they are quiet when they have finished. */
+    private val endMs: Int = 1300,
+    /** What is shorter than this is not speech. */
+    private val leastMs: Int = 160,
+) {
     var spoke = false
         private set
-    private var floor = Float.MAX_VALUE
+    private val recent = ArrayDeque<Float>()
+    private var voice = 0f
     private var elapsed = 0
     private var loudMs = 0
     private var quietMs = 0
@@ -100,17 +175,20 @@ class SpeechDetector(private val frameMs: Int) {
     /** Feed one frame's loudness. Returns true when it is time to stop. */
     fun hear(loudness: Float): Boolean {
         elapsed += frameMs
-        // The quietest sound so far, drifting up slowly so that a noisy shop does not count as speech.
-        floor = minOf(floor * 1.005f, maxOf(loudness, 40f))
-        if (loudness > maxOf(floor * 3f, 350f)) {
+        // Speech has a gap every second or so, however short. What never gets quieter is a fan, traffic or a pressure cooker.
+        recent.addLast(maxOf(loudness, 40f))
+        if (recent.size > 2000 / frameMs) recent.removeFirst()
+        // The user holds the phone, so a television or people behind them are much quieter than their own voice was.
+        if (loudness > maxOf(recent.min() * 3f, 350f, voice * 0.18f)) {
             loudMs += frameMs
+            if (loudMs >= 160) voice = maxOf(voice, minOf(loudness, voice * 1.5f + 350f))
             quietMs = 0
-            if (loudMs >= 160) spoke = true
+            if (loudMs >= leastMs) spoke = true
         } else {
             quietMs += frameMs
             if (!spoke && quietMs > 200) loudMs = 0
         }
-        return if (spoke) quietMs >= 1300 else elapsed >= 7000
+        return if (spoke) quietMs >= endMs else elapsed >= patienceMs
     }
 }
 

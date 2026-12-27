@@ -38,7 +38,7 @@ class ChatFileTest {
     @get:Rule val folder = TemporaryFolder()
     private val all = listOf(
         Entry.Said(1, "अलार्म लगाओ"), Entry.Reply(2, "लगा दिया", "hi-IN"), Entry.Reply(3, "No internet", "en-IN", problem = true, retry = "x"),
-        Entry.Task(4, false, listOf("“Clock”"), Entry.Status.Done), Entry.Task(5, true, listOf("a", "b"), Entry.Status.Running),
+        Entry.Task(4, listOf("“Clock”"), Entry.Status.Done), Entry.Task(5, listOf("a", "b"), Entry.Status.Running),
     )
 
     @Test fun `the chat comes back as it was, without anything still running`() {

@@ -7,6 +7,7 @@ the model says.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Any, Callable
 
@@ -14,6 +15,42 @@ from .official import SITES, TOPICS
 
 # The task starts on the screen the user is already looking at, so no app is opened first.
 HERE = "@here"
+# Android opens these by itself, on every phone. The phone's own list is in SettingsPages.kt.
+SETTINGS_PAGES = (
+    "storage", "battery", "battery saver", "data usage", "hotspot", "wifi", "bluetooth", "aeroplane mode", "display", "dark mode", "sound", "notifications",
+    "do not disturb", "apps", "default apps", "language", "keyboard", "date and time", "location", "security", "accessibility", "about phone",
+)
+# Words in a request that say which page it is about. The first that fits counts, so the narrow ones come first.
+_PAGE_WORDS = {
+    "battery saver": r"battery sav(?:er|ing)|power sav(?:er|ing)|बैटरी सेवर",
+    "battery": r"battery|बैटरी|চার্জ|ব্যাটারি|பேட்டரி|బ్యాటరీ|ಬ್ಯಾಟರಿ|ബാറ്ററി|બેટરી|ਬੈਟਰੀ|ବ୍ୟାଟେରୀ",
+    "storage": r"storage|स्टोरेज|স্টোরেজ|ஸ்டோரேஜ்|స్టోరేజ్|ಸ್ಟೋರೇಜ್|സ്റ്റോറേജ്|સ્ટોરેજ|ਸਟੋਰੇਜ",
+    "hotspot": r"hot ?spot|tethering|हॉटस्पॉट",
+    "dark mode": r"dark (?:mode|theme)|night mode|डार्क (?:मोड|थीम)",
+    "do not disturb": r"do not disturb|\bdnd\b",
+    "aeroplane mode": r"(?:aero|air)plane mode|flight mode|एयरप्लेन मोड|फ़्लाइट मोड|फ्लाइट मोड",
+    "data usage": r"data (?:used|usage)|used .{0,20}\bdata|डेटा (?:खर्च|यूज़|यूज)",
+    "date and time": r"time ?zone|date and time|clock format",
+    "default apps": r"default (?:apps?|browser)",
+    "keyboard": r"keyboard|कीबोर्ड",
+    "language": r"(?:phone|system|display)(?:'s)? language",
+    "bluetooth": r"bluetooth|ब्लूटूथ",
+    "wifi": r"wi-?fi|वाई-?फ़?ाई|वाईफाई",
+    "display": r"display|brightness|screen time ?out|auto[- ]?rotat|डिस्प्ले|ब्राइटनेस",
+    "sound": r"ringtone|vibrat|\bsound|रिंगटोन|साउंड",
+    "about phone": r"android version|phone(?:'s)? model|about (?:the |this )?(?:phone|device)|\bimei\b",
+    "location": r"\blocation\b|\bgps\b|लोकेशन",
+}
+
+
+# These are about the phone, whatever app is open.
+OF_THE_PHONE = {"battery", "battery saver", "storage", "hotspot", "dark mode", "do not disturb", "aeroplane mode", "data usage"}
+
+
+def settings_page(words: str) -> str:
+    """The page of the phone's settings that this is about, or an empty string."""
+    return next((page for page, pattern in _PAGE_WORDS.items() if re.search(pattern, words, re.IGNORECASE)), "")
+
 
 
 @dataclass(frozen=True)
@@ -21,8 +58,8 @@ class Tool:
     name: str
     description: str
     properties: dict[str, dict[str, Any]]
-    # What to teach when the user wants to learn this instead: (goal, app to open first).
-    lesson: Callable[[dict[str, Any]], tuple[str, str]] | None = None
+    # What to explain when the user only asks how it is done.
+    goal: Callable[[dict[str, Any]], str] | None = None
     # Details we ask the model for, but can do without. If one is missing, the task goes on.
     optional: frozenset[str] = frozenset()
     # Sends, shares or deletes something: needs a clear yes before doing it.
@@ -95,7 +132,7 @@ TOOLS: dict[str, Tool] = {
             name="set_text_size",
             description="Make the text on the whole phone bigger or smaller, or put it back to how it was (default).",
             properties={"level": _text("Target text size.", enum=["smaller", "default", "larger", "largest"])},
-            lesson=lambda a: ("Change the phone's font size in display settings", "Settings"),
+            goal=lambda a: "Change the phone's font size in display settings",
         ),
         Tool(
             name="set_alarm",
@@ -110,13 +147,13 @@ TOOLS: dict[str, Tool] = {
                 "minute": {"type": "integer", "minimum": 0, "maximum": 59, "description": "Minute."},
                 "label": _text("What it is for, in the user's language. Use 'KaryaAI' if they did not say."),
             },
-            lesson=lambda a: (f"Set an alarm for {a['hour']:02d}:{a['minute']:02d}", "Clock"),
+            goal=lambda a: f"Set an alarm for {a['hour']:02d}:{a['minute']:02d}",
         ),
         Tool(
             name="set_timer",
             description="Start a countdown timer, for cooking or exercise. 'Remind me' or 'wake me' at or after some time is set_alarm. If they gave no length of time, ask instead of calling this.",
             properties={"seconds": {"type": "integer", "minimum": 1, "maximum": 86400, "description": "How long, in seconds: 5 minutes is 300, an hour and a half is 5400."}},
-            lesson=lambda a: ("Start a timer", "Clock"),
+            goal=lambda a: "Start a timer",
         ),
         Tool(
             name="open_system_setting",
@@ -125,19 +162,22 @@ TOOLS: dict[str, Tool] = {
                 "setting": _text("Which one.", enum=["wifi", "bluetooth"]),
                 "direction": _text("What they want it to be.", enum=["on", "off"]),
             },
-            lesson=lambda a: (f"Turn {'Wi-Fi' if a['setting'] == 'wifi' else 'Bluetooth'} {a['direction']}", "Settings"),
+            goal=lambda a: f"Turn {'Wi-Fi' if a['setting'] == 'wifi' else 'Bluetooth'} {a['direction']}",
         ),
         Tool(
             name="open_app",
             description="Open an app on the phone. Only when opening it is all they want. To do something inside the app, call use_phone instead.",
             properties={"app_name": _text("The app's usual English name, e.g. WhatsApp, Camera, YouTube.")},
-            lesson=lambda a: (f"Open {a['app_name']} from the home screen", ""),
+            goal=lambda a: f"Open {a['app_name']} from the home screen",
         ),
         Tool(
             name="send_whatsapp_photo",
-            description="Send one photo from this phone to a WhatsApp contact. It finds the photo itself, from a description or a date. Use it whenever they name someone to send a photo to.",
+            description="Send one photo from this phone to a WhatsApp contact. It finds the photo itself, from a description or a date. Use it whenever they name someone to send a photo to, or want it sent to themselves.",
             properties={
-                "contact_name": _text("Who to send it to, exactly as the user said it."),
+                "contact_name": _text(
+                    "Who to send it to, exactly as the user said it. 'myself' when it is for the user: to me, to myself, my own number, mujhe, khud ko, apne aap ko. "
+                    "WhatsApp has a chat with oneself, so never ask what name they are saved under. If they named nobody at all, do not call this: ask who it is for."
+                ),
                 "other_spelling": _text(
                     "contact_name again, the same person, written in the other script, because the contact may be saved that way. Never the same as contact_name. "
                     "If contact_name is in an Indian script, write how it sounds in English letters. "
@@ -151,7 +191,7 @@ TOOLS: dict[str, Tool] = {
                 ),
                 **_TAKEN,
             },
-            lesson=lambda a: (f"Send a photo to {a['contact_name']} on WhatsApp", "WhatsApp"),
+            goal=lambda a: f"Send a photo to {a['contact_name']} on WhatsApp",
             optional=frozenset({"other_spelling", *_TAKEN}),
             needs_yes=True,
         ),
@@ -162,28 +202,28 @@ TOOLS: dict[str, Tool] = {
                 "photo_in_english": _text("What can be seen in the photo, in a few ENGLISH words. The search knows only English, so translate Hindi words even when they are typed in English letters: mandir is temple, khana is food, आधार कार्ड is Aadhaar card. No date here. 'any' if they only said when it was taken."),
                 **_TAKEN,
             },
-            lesson=lambda a: ("Find a photo using search" if a["photo_in_english"] == "any" else f"Find a photo of {a['photo_in_english']} using search", "Photos"),
+            goal=lambda a: "Find a photo using search" if a["photo_in_english"] == "any" else f"Find a photo of {a['photo_in_english']} using search",
             optional=frozenset(_TAKEN),
         ),
         Tool(
             name="use_phone",
             description=(
                 "Do any other task on the phone by reading the screen and tapping through apps, step by step: change a "
-                "setting, look something up on the phone, send a text message, make a call, block a number, or change, pin, turn off "
+                "setting, look something up on the phone, such as free storage or data used, press something on the open screen, send a text message, make a call, block a number, or change, pin, turn off "
                 "or delete something that is already there, such as an alarm, a contact, a note or an app. It can also swipe to another page and move icons. It asks the user before anything is sent, called or deleted. Never to find or show photos: find_photo does that. Never for payments, banking, PINs, passwords or OTPs."
             ),
             properties={
                 "goal": _text(
                     "The whole task as an instruction in English, not the user's sentence, with every detail they gave: names, "
-                    "numbers, times. Put the words of a message in quotes, unchanged, in the user's own language, e.g. "
+                    "numbers, times. Copy names letter by letter, however odd: a name can be a whole phrase. Put the words of a message in quotes, unchanged, in the user's own language, e.g. "
                     "Send Ravi an SMS saying: 'kal chhutti hai'."
                 ),
                 "app": _text(
-                    "The app where the task starts, by its English name, e.g. Settings, WhatsApp, Phone. Write 'this screen' when they mean something on "
+                    "The app where the task starts, by its English name, e.g. Settings, WhatsApp, Phone. For a phone setting or fact, name its page: Settings: storage. The pages are " + ", ".join(SETTINGS_PAGES) + "; for anything else only Settings. Write 'this screen' when they mean something on "
                     "the screen, form or page that is open now, with words such as here, this, yahan, isme or is screen par, and name no app."
                 ),
             },
-            lesson=lambda a: (a["goal"], a["app"]),
+            goal=lambda a: a["goal"],
         ),
         Tool(
             name="read_screen",
@@ -200,7 +240,7 @@ TOOLS: dict[str, Tool] = {
             name="fill_form",
             description="Fill in the form that is open on the screen now, asking the user for each detail. Call it at once: it sees the form by itself, so never ask which form or app it is. Never for payments, passwords or OTPs.",
             properties={"details": _text("Every detail for the form that the user has already said, word for word, e.g. name: Asha Devi, village: Rampur. 'none' if they gave none.")},
-            lesson=lambda a: ("Fill in the form that is open on the screen", HERE),
+            goal=lambda a: "Fill in the form that is open on the screen",
         ),
         Tool(
             name="official_site",
@@ -209,7 +249,7 @@ TOOLS: dict[str, Tool] = {
                 "topic": _text(f"What it is about. {TOPICS}", enum=list(SITES)),
                 "goal": _text("What they want to get done there, in one plain English sentence, e.g. Download the Aadhaar card."),
             },
-            lesson=lambda a: (a["goal"], SITES[a["topic"]][0]),
+            goal=lambda a: a["goal"],
         ),
         Tool(
             name="check_fact",
@@ -269,7 +309,7 @@ TOOLS: dict[str, Tool] = {
             name="my_day",
             description=(
                 "The user's own day with the phone. Use when they ask how long they have used the phone or an app today or how much water they have had, "
-                "or when they say that they just drank water."
+                "or when they say that they just drank water. Only for time and water: free storage, battery or mobile data used is for use_phone."
             ),
             properties={
                 "what": _text("'phone_time' for time on the phone, 'water' for how many glasses so far, 'drank_water' to count one more glass.", enum=["phone_time", "water", "drank_water"]),
@@ -277,16 +317,16 @@ TOOLS: dict[str, Tool] = {
             own_screen=True,
         ),
         Tool(
-            name="show_me_how",
+            name="explain_how",
             description=(
-                "Teach the user a phone task on their own screen: they do the tapping. Only when they ask to learn or "
-                "to be shown, and no other tool matches. Never for payments, banking, PINs, passwords or OTPs."
+                "Tell the user in words how a phone task is done. Only when they ask how, or to be taught or shown, "
+                "and no other tool matches. Never for payments, banking, PINs, passwords or OTPs."
             ),
             properties={
                 "goal": _text("What they want to change or do, in one plain English sentence, whatever language they spoke. Do not name menus."),
                 "app": _text("The app where the task starts, by its English name, e.g. Settings."),
             },
-            lesson=lambda a: (a["goal"], a["app"]),
+            goal=lambda a: a["goal"],
         ),
         Tool(
             name="practice_upi",

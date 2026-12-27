@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What changes when the user chose a man's voice for KaryaAI: only the texts where its own verbs show it. -->
+<resources>
+    <string name="mic_listening">સાંભળી રહ્યો છું</string>
+    <string name="mic_thinking">વિચારી રહ્યો છું</string>
+    <string name="mic_acting">કરી રહ્યો છું</string>
+    <string name="settings_listen">કામ દરમિયાન અને પછી સાંભળતો રહે</string>
+    <string name="settings_listen_hint">ફરી માઈક દબાવ્યા વગર આગળનું કામ કહો. અવાજ અને બીજાની વાતો પર ધ્યાન આપતો નથી</string>
+    <string name="access_off_hint">તેના વગર હું બીજી એપમાં તમારી સાથે રહી શકતો નથી કે ત્યાં તમારું આગળનું કામ સાંભળી શકતો નથી.</string>
+    <string name="photos_looking">તમારા ફોટા જોઈ રહ્યો છું: %2$d માંથી %1$d</string>
+    <string name="check_working">ચેક કરી રહ્યો છું</string>
+    <string name="step_type">ટાઈપ કરી રહ્યો છું: %1$s</string>
+    <string name="step_scroll">પેજ જોઈ રહ્યો છું</string>
+    <string name="step_back">પાછળ જઈ રહ્યો છું</string>
+    <string name="step_open">%1$s ખોલી રહ્યો છું</string>
+    <string name="page_looking">ફોટો વાંચી રહ્યો છું</string>
+    <string name="page_reading">મોટેથી વાંચી રહ્યો છું</string>
+</resources>

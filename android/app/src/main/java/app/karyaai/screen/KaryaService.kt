@@ -11,20 +11,16 @@ import android.view.accessibility.AccessibilityWindowInfo
 import app.karyaai.KaryaApp
 import app.karyaai.PausedFor
 import app.karyaai.phone.PausedNotice
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** Reads the screen, and shows the floating mic and the pen mark over other apps. */
 class KaryaService : AccessibilityService() {
     private var overlay: Overlay? = null
-
-    /** Label of the last thing the user tapped, so the guide knows which steps are finished. */
-    @Volatile var lastTapped: String? = null
-
-    /** Whether anything has scrolled since the guide last reset this. */
-    @Volatile var didScroll = false
 
     @Volatile private var lastChange = 0L
 
@@ -47,9 +43,6 @@ class KaryaService : AccessibilityService() {
         }
         lastChange = System.currentTimeMillis()
         when (event.eventType) {
-            AccessibilityEvent.TYPE_VIEW_CLICKED ->
-                lastTapped = event.text.firstOrNull { !it.isNullOrBlank() }?.toString() ?: event.contentDescription?.toString()
-            AccessibilityEvent.TYPE_VIEW_SCROLLED -> didScroll = true
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, AccessibilityEvent.TYPE_WINDOWS_CHANGED -> refreshFront()
         }
     }
@@ -126,7 +119,7 @@ class KaryaService : AccessibilityService() {
     suspend fun awaitOtherApp() {
         lastChange = System.currentTimeMillis()
         withTimeoutOrNull(4000) {
-            while (appRoot()?.packageName.let { it == null || it == packageName }) delay(80)
+            withContext(Dispatchers.Default) { while (appRoot()?.packageName.let { it == null || it == packageName }) delay(80) }
         }
     }
 
@@ -143,11 +136,12 @@ class KaryaService : AccessibilityService() {
         return awaitStableTree(initial, { screen() }, { it.settleSignature }, { delay(quietMs) })
     }
 
-    fun screen(): Screen? {
-        val window = appWindow() ?: return null
+    /** Not on the main thread: a busy app answers late, and until then the user could not even stop us. */
+    suspend fun screen(): Screen? = withContext(Dispatchers.Default) {
+        val window = appWindow() ?: return@withContext null
         val metrics = resources.displayMetrics
         val display = Rect(0, 0, metrics.widthPixels, metrics.heightPixels)
-        return window.root?.let { ScreenReader.read(it, window.title?.toString().orEmpty().take(100), display) }
+        window.root?.let { ScreenReader.read(it, window.title?.toString().orEmpty().take(100), display) }
     }
 
     val overlayState: OverlayState? get() = overlay?.state
@@ -168,7 +162,7 @@ class KaryaService : AccessibilityService() {
 
 /** Compare fresh captures, bounded so screens that keep animating cannot block a task forever. */
 internal suspend fun <T, K> awaitStableTree(
-    initial: T, capture: () -> T?, signature: (T) -> K, pause: suspend () -> Unit, cycles: Int = 3,
+    initial: T, capture: suspend () -> T?, signature: (T) -> K, pause: suspend () -> Unit, cycles: Int = 3,
 ): T {
     var last = initial
     var previousWasCaptured = true

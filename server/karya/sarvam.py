@@ -12,6 +12,7 @@ import hashlib
 import logging
 import os
 import tempfile
+import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -22,7 +23,7 @@ from sarvamai import SarvamAI
 from sarvamai.core.api_error import ApiError
 
 from .config import Settings
-from .voices import normalize_language, pick_voice
+from .voices import LIVELINESS, as_man, normalize_language, pick_voice
 
 log = logging.getLogger(__name__)
 T = TypeVar("T")
@@ -54,13 +55,21 @@ class Timings:
     """Milliseconds spent in each Sarvam call during one turn."""
 
     stages: dict[str, int] = field(default_factory=dict)
+    _lock: threading.Lock = field(default_factory=threading.Lock, repr=False, compare=False)
 
     def add(self, name: str, ms: int) -> None:
-        self.stages[name] = self.stages.get(name, 0) + ms
+        with self._lock:
+            self.stages[name] = self.stages.get(name, 0) + ms
+
+    def clear(self) -> None:
+        with self._lock:
+            self.stages.clear()
 
     def __str__(self) -> str:
-        total = sum(self.stages.values())
-        parts = ", ".join(f"{k} {v} ms" for k, v in self.stages.items())
+        with self._lock:
+            snap = dict(self.stages)
+        total = sum(snap.values())
+        parts = ", ".join(f"{k} {v} ms" for k, v in snap.items())
         return f"{parts} (total {total} ms)"
 
 
@@ -204,11 +213,11 @@ class Sarvam:
 
     # -- Bulbul: text to speech -------------------------------------------
 
-    def speak(self, text: str, language: str, codec: str = "mp3") -> bytes:
-        """Return audio bytes. Identical replies are served from a disk cache."""
-        model, speaker = pick_voice(language, self.settings.tts_model)
+    def speak(self, text: str, language: str, codec: str = "mp3", man: bool | None = None) -> bytes:
+        """Return audio bytes. Identical replies are served from a disk cache. `man`: for a thread that does not know the request."""
+        model, speaker = pick_voice(language, self.settings.tts_model, as_man.get() if man is None else man)
         language = normalize_language(language)
-        key = hashlib.sha256(f"{model}|{speaker}|{language}|{codec}|{text}".encode()).hexdigest()[:32]
+        key = hashlib.sha256(f"{model}|{speaker}|{LIVELINESS}|{language}|{codec}|{text}".encode()).hexdigest()[:32]
         path = self.settings.cache_dir / "tts" / f"{key}.{codec}"
         if path.exists():
             return path.read_bytes()
@@ -220,6 +229,7 @@ class Sarvam:
                 model=model,
                 speaker=speaker,
                 output_audio_codec=codec,
+                temperature=LIVELINESS,
             )
 
         r = self._call("tts", run)

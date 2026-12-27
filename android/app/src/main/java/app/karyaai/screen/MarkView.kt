@@ -26,13 +26,21 @@ class MarkView(context: Context) : View(context) {
     private val density = resources.displayMetrics.density
     private val ink = pen(Color.rgb(0x14, 0x18, 0x3A), 10f)
     private val marker = pen(Color.rgb(0xFF, 0xC2, 0x1A), 6f)
+    private val glow = pen(Color.argb(0x55, 0xFF, 0xC2, 0x1A), 15f)
+    private val wash = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(0x22, 0xFF, 0xC2, 0x1A)
+        style = Paint.Style.FILL
+    }
     private val stroke = Path()
     private val drawn = Path()
+    private val boxRect = RectF()
     private val measure = PathMeasure()
     private val origin = IntArray(2)
     private var mark: OverlayState.Mark? = null
     private var progress = 0f
+    private var pulse = 0f
     private var animator: ValueAnimator? = null
+    private var pulseAnimator: ValueAnimator? = null
 
     init {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -50,7 +58,13 @@ class MarkView(context: Context) : View(context) {
         val last = mark
         if (next == last) return
         mark = next
-        val moved = last != null && next != null && near(last.bounds, next.bounds)
+        if (next == null) {
+            animator?.cancel()
+            pulseAnimator?.cancel()
+            invalidate()
+            return
+        }
+        val moved = last != null && near(last.bounds, next.bounds)
         if (!moved) animateIn()
         invalidate()
     }
@@ -59,8 +73,15 @@ class MarkView(context: Context) : View(context) {
 
     private fun animateIn() {
         animator?.cancel()
+        pulseAnimator?.cancel()
         progress = 0f
+        pulse = 0f
         if (mark == null) return
+        if (!ValueAnimator.areAnimatorsEnabled()) {
+            progress = 1f
+            pulse = 0.5f
+            return
+        }
         animator = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = 520
             interpolator = DecelerateInterpolator()
@@ -70,8 +91,17 @@ class MarkView(context: Context) : View(context) {
             }
             start()
         }
-        // With animations switched off in the phone's settings, draw the finished mark at once.
-        if (!ValueAnimator.areAnimatorsEnabled()) progress = 1f
+        pulseAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            startDelay = 520
+            duration = 1400
+            repeatMode = ValueAnimator.REVERSE
+            repeatCount = ValueAnimator.INFINITE
+            addUpdateListener {
+                pulse = it.animatedValue as Float
+                invalidate()
+            }
+            start()
+        }
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -80,6 +110,11 @@ class MarkView(context: Context) : View(context) {
         measure.setPath(stroke, false)
         drawn.reset()
         measure.getSegment(0f, measure.length * progress, drawn, true)
+        wash.alpha = (progress * (20 + pulse * 24)).toInt()
+        canvas.drawRoundRect(boxRect, 14 * density, 14 * density, wash)
+        glow.alpha = (progress * (45 + pulse * 65)).toInt()
+        glow.strokeWidth = (13f + pulse * 4f) * density
+        canvas.drawPath(drawn, glow)
         canvas.drawPath(drawn, ink)
         canvas.drawPath(drawn, marker)
     }
@@ -88,22 +123,21 @@ class MarkView(context: Context) : View(context) {
     private fun loop(target: Rect) {
         val gap = 7 * density
         val edge = 6 * density
-        val box = RectF(target).apply {
-            offset(-origin[0].toFloat(), -origin[1].toFloat())
-            inset(-gap, -gap)
-            left = left.coerceAtLeast(edge)
-            top = top.coerceAtLeast(edge)
-            right = right.coerceAtMost(this@MarkView.width - edge)
-            bottom = bottom.coerceAtMost(this@MarkView.height - edge)
-        }
+        boxRect.set(target)
+        boxRect.offset(-origin[0].toFloat(), -origin[1].toFloat())
+        boxRect.inset(-gap, -gap)
+        boxRect.left = boxRect.left.coerceAtLeast(edge)
+        boxRect.top = boxRect.top.coerceAtLeast(edge)
+        boxRect.right = boxRect.right.coerceAtMost(this@MarkView.width - edge)
+        boxRect.bottom = boxRect.bottom.coerceAtMost(this@MarkView.height - edge)
         stroke.reset()
         val points = 90
         for (i in 0..points) {
             val t = i / points.toFloat()
             val angle = -0.62f * PI.toFloat() + t * 2.1f * PI.toFloat()
             val drift = (t - 0.5f) * 11 * density
-            val x = box.centerX() + (box.width() / 2 + drift * 0.4f) * squircle(cos(angle))
-            val y = box.centerY() + (box.height() / 2 + drift) * squircle(sin(angle))
+            val x = boxRect.centerX() + (boxRect.width() / 2 + drift * 0.4f) * squircle(cos(angle))
+            val y = boxRect.centerY() + (boxRect.height() / 2 + drift) * squircle(sin(angle))
             if (i == 0) stroke.moveTo(x, y) else stroke.lineTo(x, y)
         }
     }
@@ -112,6 +146,7 @@ class MarkView(context: Context) : View(context) {
 
     override fun onDetachedFromWindow() {
         animator?.cancel()
+        pulseAnimator?.cancel()
         super.onDetachedFromWindow()
     }
 }

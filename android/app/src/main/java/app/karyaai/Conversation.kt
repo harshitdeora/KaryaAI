@@ -31,7 +31,7 @@ sealed interface Entry {
     ) : Entry
 
     /** A task in other apps, with the steps so far. */
-    data class Task(override val id: Long, val teaching: Boolean, val steps: List<String> = emptyList(), val status: Status = Status.Running) : Entry
+    data class Task(override val id: Long, val steps: List<String> = emptyList(), val status: Status = Status.Running) : Entry
 
     enum class Status { Running, Done, Stopped, Unfinished }
 }
@@ -49,7 +49,7 @@ class Conversation(saved: List<Entry> = emptyList()) {
 
     fun problem(text: String, language: String, retry: String? = null) = add(Entry.Reply(++last, text, language, problem = true, retry = retry))
 
-    fun startTask(teaching: Boolean) = add(Entry.Task(++last, teaching))
+    fun startTask() = add(Entry.Task(++last))
 
     fun step(text: String) = onTask { if (text.isBlank() || it.steps.lastOrNull() == text) it else it.copy(steps = it.steps + text) }
 
@@ -105,7 +105,7 @@ class ChatFile(private val file: File) {
                 else -> {
                     val status = Entry.Status.valueOf(row.status)
                     // Whatever was running when the app closed is not running any more.
-                    Entry.Task(row.id, row.kind == "lesson", row.steps, if (status == Entry.Status.Running) Entry.Status.Stopped else status)
+                    Entry.Task(row.id, row.steps, if (status == Entry.Status.Running) Entry.Status.Stopped else status)
                 }
             }
         }
@@ -124,7 +124,7 @@ class ChatFile(private val file: File) {
             when (it) {
                 is Entry.Said -> Row(it.id, "said", it.text)
                 is Entry.Reply -> Row(it.id, "reply", it.text, it.language, it.photo?.toString(), it.problem, failed = it.failed, kept = it.kept)
-                is Entry.Task -> Row(it.id, if (it.teaching) "lesson" else "task", steps = it.steps, status = it.status.name)
+                is Entry.Task -> Row(it.id, "task", steps = it.steps, status = it.status.name)
             }
         }
         val whole = File(file.path + ".new")

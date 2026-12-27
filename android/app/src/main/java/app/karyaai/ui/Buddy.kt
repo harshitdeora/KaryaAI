@@ -1,5 +1,6 @@
 package app.karyaai.ui
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Bitmap
 import androidx.compose.animation.core.Animatable
@@ -10,6 +11,10 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -37,6 +42,7 @@ import app.karyaai.AssistantState
 import app.karyaai.Phase
 import kotlinx.coroutines.delay
 import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.random.Random
 
@@ -47,39 +53,53 @@ fun AssistantState.mood(): Mood = when {
     notice != null -> Mood.Worried
     phase == Phase.Listening -> Mood.Listening
     phase == Phase.Thinking || phase == Phase.Acting -> Mood.Thinking
-    phase == Phase.Speaking || phase == Phase.Guiding -> Mood.Talking
+    phase == Phase.Speaking -> Mood.Talking
     else -> Mood.Calm
 }
 
-/** [outlined]: with a white edge, so that it can be seen on top of any app. */
+/** [outlined]: with a white edge, so that it can be seen on top of any app. [interactive]: tap for a happy hop. */
 @Composable
-fun Buddy(mood: Mood, modifier: Modifier = Modifier, level: Float = 0f, outlined: Boolean = false) {
+fun Buddy(mood: Mood, modifier: Modifier = Modifier, level: Float = 0f, outlined: Boolean = false, interactive: Boolean = false) {
+    val animEnabled = remember { ValueAnimator.areAnimatorsEnabled() }
+    val haptic = LocalHapticFeedback.current
     // It does something for a moment, then rests. A face that never keeps still is tiring, and drawing it costs battery.
     var shown by remember { mutableStateOf(mood) }
     var before by remember { mutableStateOf(mood) }
-    LaunchedEffect(mood) {
+    var poked by remember { mutableStateOf(0) }
+    LaunchedEffect(mood, poked) {
         val worked = before == Mood.Thinking && (mood == Mood.Calm || mood == Mood.Talking)
         before = mood
-        if (worked) {
+        if (worked || poked > 0) {
             shown = Mood.Happy
-            delay(1400)
+            delay(1100)
+            poked = 0
         }
         shown = mood
     }
     val blink = remember { Animatable(0f) }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(animEnabled) {
+        if (!animEnabled) return@LaunchedEffect
         while (true) {
             delay(Random.nextLong(2600, 6000))
             blink.animateTo(1f, tween(80))
             blink.animateTo(0f, tween(130))
         }
     }
-    val time = if (shown == Mood.Talking || shown == Mood.Thinking || shown == Mood.Happy) {
+    val time = if (animEnabled && (shown == Mood.Talking || shown == Mood.Thinking || shown == Mood.Happy || shown == Mood.Listening)) {
         val moving = rememberInfiniteTransition(label = "buddy")
         moving.animateFloat(0f, 1f, infiniteRepeatable(tween(1600, easing = LinearEasing)), label = "time").value
     } else 0f
     val loud by animateFloatAsState(if (shown == Mood.Listening) level else 0f, tween(90), label = "loud")
-    Canvas(modifier) { buddy(shown, time, loud, blink.value, outlined) }
+    val tapMod = if (interactive) {
+        // Not a button to a screen reader: it does nothing that someone would need to know about.
+        modifier.pointerInput(Unit) {
+            detectTapGestures {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                poked++
+            }
+        }
+    } else modifier
+    Canvas(tapMod) { buddy(shown, time, loud, blink.value, outlined) }
 }
 
 /** The same face as a picture, for notifications. */
@@ -125,6 +145,11 @@ private fun DrawScope.buddy(mood: Mood, time: Float, loud: Float, blink: Float, 
         translate(0f, -hop)
         scale(2f - stretch, stretch, Offset(50f, 93f))
     }) {
+        if (mood == Mood.Listening) {
+            val pulse = 0.5f + 0.5f * sin(time * turn)
+            drawCircle(SkinLight.copy(alpha = 0.14f + loud * 0.16f), 44f + loud * 7f + pulse * 3f, Offset(50f, 58f))
+            drawCircle(Pen.copy(alpha = 0.18f + loud * 0.22f), 41f + loud * 5f, Offset(50f, 58f), style = line(2.5f))
+        }
         if (outlined) {
             drawPath(body, Color.White, style = line(7f))
             drawPath(curl, Color.White, style = line(11f))
@@ -135,6 +160,14 @@ private fun DrawScope.buddy(mood: Mood, time: Float, loud: Float, blink: Float, 
             else -> 0f
         }
         withTransform({ rotate(sway, Offset(50f, 24f)) }) { drawPath(curl, Pen, style = line(6f)) }
+        if (mood == Mood.Thinking) {
+            for (i in 0..2) {
+                val a = time * turn + i * (turn / 3f)
+                val sx = 54f + cos(a) * 16f
+                val sy = 14f + sin(a) * 6f
+                drawCircle(Pen.copy(alpha = 0.55f + 0.4f * sin(a)), 2.6f, Offset(sx, sy))
+            }
+        }
         drawPath(body, Brush.verticalGradient(listOf(SkinLight, Skin), 22f, 88f))
         for (x in listOf(20f, 80f)) drawCircle(Color.White.copy(alpha = 0.22f), 6f, Offset(x, 71f))
         for (x in listOf(36f, 64f)) eye(mood, x, time, blink)

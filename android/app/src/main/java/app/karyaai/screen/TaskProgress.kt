@@ -1,6 +1,9 @@
 package app.karyaai.screen
 
-/** Shared limit for screen-based tasks and lessons. */
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
+
+/** Shared limit for screen-based tasks. */
 internal const val TASK_STEP_BUDGET = 30
 
 internal class LoopDetector {
@@ -18,6 +21,38 @@ internal class LoopDetector {
         previous = null
         count = 0
     }
+}
+
+/**
+ * Wait until the screen is a different one. While a page opens there is nothing to read for a moment, on some phones for longer.
+ * That is not an answer yet, so it goes on looking, and gives such a page [grace] more. Returns the last thing seen.
+ */
+internal suspend fun <T : Any> awaitChange(
+    capture: suspend () -> T?, changed: (T) -> Boolean, timeoutMs: Long, grace: Long = 2500, everyMs: Long = 100,
+): T? {
+    var last: T? = null
+    withTimeoutOrNull(timeoutMs) {
+        while (true) {
+            last = capture()
+            if (last?.let(changed) == true) break
+            delay(everyMs)
+        }
+    }
+    if (last == null) withTimeoutOrNull(grace) {
+        while (last == null) {
+            delay(everyMs)
+            last = capture()
+        }
+    }
+    return last
+}
+
+/** Two controls of the same name and kind on the same spot, such as a picture and its frame, are one thing to a person. */
+internal fun sameSpot(a: IntArray, b: IntArray): Boolean {
+    fun area(r: IntArray) = (r[2] - r[0]).coerceAtLeast(0).toLong() * (r[3] - r[1]).coerceAtLeast(0)
+    val shared = area(intArrayOf(maxOf(a[0], b[0]), maxOf(a[1], b[1]), minOf(a[2], b[2]), minOf(a[3], b[3])))
+    val smaller = minOf(area(a), area(b))
+    return smaller > 0 && shared * 10 >= smaller * 9
 }
 
 /** Stable, comparable data needed to recognise a screen without retaining accessibility nodes. */

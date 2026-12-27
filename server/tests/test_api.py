@@ -1,11 +1,16 @@
 """The server, over HTTP, with a pretend Sarvam."""
 
+import re
 from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
 
 from karya.api import create_app
+from karya.config import REPO_ROOT
+from karya.phrases import phrase
+from karya.sarvam import SarvamError
+from karya.voices import SUPPORTED_LANGUAGES, as_man, pick_voice
 from tests.fakes import KeywordSarvam, ScriptedSarvam, silence
 
 SID = "test-session-1"
@@ -56,12 +61,6 @@ def test_noise_does_not_answer_a_waiting_question(api):
 def test_silence_is_not_a_request(api):
     r = say(api, "   ")
     assert r["reply"] == "" and r["action"] is None
-
-
-def test_guide(api):
-    body = {"session": SID, "goal": "Turn Wi-Fi on or off", "elements": [{"id": 3, "label": "Network & internet"}]}
-    r = api.post("/v1/guide", json=body).json()
-    assert r["status"] == "step" and r["element"] == 3 and r["speech"]
 
 
 def test_act_and_answer(api, monkeypatch):
@@ -140,21 +139,8 @@ def test_rate_limit(api):
     assert codes == {200, 429}
 
 
-def test_mode_and_lesson_question_keep_lesson_active(api, monkeypatch):
-    turn = say(api, "text bada karo", requested_mode="teach")
-    assert turn["action"]["tool"] == "guide"
-    assert api.post("/v1/guide/question", data={"session": SID, "goal": "x", "instruction": "tap", "text": "why?"}).status_code == 409
-    body = {"session": SID, "goal": "Turn Wi-Fi on or off", "elements": [{"id": 3, "label": "Network & internet"}]}
-    assert api.post("/v1/guide", json=body).status_code == 200
-    monkeypatch.setattr(KeywordSarvam, "chat", lambda self, messages, **kwargs: SimpleNamespace(content="This opens network settings."))
-    answer = api.post("/v1/guide/question", data={"session": SID, "goal": body["goal"], "instruction": "Tap Network", "text": "Why?"})
-    assert answer.json() == {"heard": "Why?", "reply": "This opens network settings."}
-    assert api.post("/v1/guide/question", data={"session": SID, "goal": body["goal"], "instruction": "Tap Network", "text": "What is this?"}).status_code == 200
-
-
-def test_screen_metadata_is_accepted_on_both_endpoints(api):
+def test_screen_metadata_is_accepted(api):
     element = {"id": 3, "label": "Display", "kind": "item", "view_id_resource_name": "app:id/row", "class_name": "android.view.View", "is_clickable": True, "bounds": {"left": 0, "top": 1, "right": 100, "bottom": 40}}
-    assert api.post("/v1/guide", json={"session": SID, "goal": "Change display", "elements": [element]}).status_code == 200
     assert api.post("/v1/act", json={"session": SID, "goal": "Change display", "lines": [element]}).status_code == 200
 
 
@@ -203,3 +189,85 @@ def test_act_records_local_diagnostics(api, monkeypatch, tmp_path):
     entry = json.loads(saved[0].read_text(encoding="utf-8"))
     assert entry["screen_sig"] == "123" and entry["parsed_action"]["status"] == response.json()["status"]
     assert all(k in entry for k in ("prompt", "raw_response", "outcome", "sig_before", "sig_after", "latency_ms"))
+
+
+@pytest.mark.parametrize("words, decided, wants", [("ruko", None, "stop"), ("no, to Meena", "new", "new"), ("the weather today", "go_on", "go_on")])
+def test_an_interruption_changes_something_only_if_it_was_meant(api, monkeypatch, words, decided, wants):
+    monkeypatch.setattr(KeywordSarvam, "decide", lambda self, state, questions: {"what": SimpleNamespace(choice=decided)})
+    out = api.post("/v1/interrupt", data={"session": SID, "task": "Send a photo to Rahul", "text": words})
+    assert out.json() == {"heard": words, "wants": wants}
+    assert api.post("/v1/interrupt", data={"session": SID, "text": " "}).json() == {"heard": "", "wants": "go_on"}
+
+
+@pytest.mark.parametrize("sure, wants", [(0.9, "new"), (0.4, "go_on")])
+def test_words_nobody_tapped_the_mic_for_change_a_task_only_if_clear(api, monkeypatch, sure, wants):
+    monkeypatch.setattr(KeywordSarvam, "decide", lambda self, state, questions: {"what": SimpleNamespace(choice="new", probabilities={"new": sure})})
+    data = {"session": SID, "task": "Send a photo to Rahul", "text": "to Meena"}
+    assert api.post("/v1/interrupt", data=data | {"by_itself": "true"}).json()["wants"] == wants
+    assert api.post("/v1/interrupt", data=data).json()["wants"] == "new"
+
+
+def test_without_prism_a_task_goes_on_unless_the_user_tapped(api, monkeypatch):
+    def down(self, state, questions):
+        raise SarvamError("down")
+    monkeypatch.setattr(KeywordSarvam, "decide", down)
+    data = {"session": SID, "task": "Send a photo to Rahul", "text": "to Meena"}
+    assert api.post("/v1/interrupt", data=data | {"by_itself": "true"}).json()["wants"] == "go_on"
+    assert api.post("/v1/interrupt", data=data).json()["wants"] == "new"
+
+
+@pytest.mark.parametrize("what, heard, ended, acts", [("more", "Rahul ko photo bhejo", False, True), ("done", "Rahul ko photo bhejo", True, False), ("other", "", False, False)])
+def test_the_mic_stays_on_after_a_task(api, monkeypatch, what, heard, ended, acts):
+    monkeypatch.setattr(KeywordSarvam, "transcribe", lambda self, wav, language=None: SimpleNamespace(text="Rahul ko photo bhejo", language="hi-IN"))
+    monkeypatch.setattr("karya.agent.follow_up", lambda sarvam, asked, done, text: what)
+    out = api.post("/v1/turn", data={"session": SID, "follow_up": "true"}, files={"audio": ("s.wav", silence(), "audio/wav")}).json()
+    assert (out["heard"], out["ended"], bool(out["confirm"])) == (heard, ended, acts)
+    assert acts or out["reply"] == ""
+
+
+def test_background_talk_does_not_answer_a_question(api, monkeypatch):
+    asked = say(api, "Rahul ko photo bhejo")
+    assert asked["confirm"]
+    monkeypatch.setattr(KeywordSarvam, "transcribe", lambda self, wav, language=None: SimpleNamespace(text="aur ab mausam ka haal", language="hi-IN"))
+    with monkeypatch.context() as m:
+        m.setattr("karya.agent.Agent.overheard", lambda self, text: True)
+        noise = api.post("/v1/turn", data={"session": SID, "by_itself": "true"}, files={"audio": ("s.wav", silence(), "audio/wav")}).json()
+        assert (noise["heard"], noise["reply"], noise["action"]) == ("", "", None)
+    # The question still stands, so a real yes still counts.
+    monkeypatch.setattr(KeywordSarvam, "transcribe", lambda self, wav, language=None: SimpleNamespace(text="हाँ", language="hi-IN"))
+    assert api.post("/v1/turn", data={"session": SID, "by_itself": "true"}, files={"audio": ("s.wav", silence(), "audio/wav")}).json()["action"]["tool"] == "send_whatsapp_photo"
+
+
+def test_the_user_chooses_whether_a_man_or_a_woman_speaks(api, monkeypatch):
+    heard = []
+    monkeypatch.setattr(KeywordSarvam, "speak", lambda self, text, language, codec="mp3", man=None: heard.append(man) or b"x")
+    seen = []
+    chat = KeywordSarvam.chat
+    monkeypatch.setattr(KeywordSarvam, "chat", lambda self, messages, **k: seen.append(messages[0]["content"]) or chat(self, messages, **k))
+    for voice in ("man", "woman"):
+        out = api.post("/v1/turn", data={"session": SID, "text": "Rahul ko photo bhejo", "language": "hi-IN"}, headers={"X-Voice": voice}).json()
+        api.get(f"/v1/speech/{out['speech']}")
+    assert heard == [True, False]
+    assert "You are a man" in seen[0] and "You are a woman" not in seen[0] and "You are a woman" in seen[-1]
+
+
+def test_a_man_says_the_fixed_sentences_as_a_man():
+    token = as_man.set(True)
+    try:
+        assert "नहीं करता" in phrase("refused", "hi-IN") and "सकता हूँ" in phrase("refused", "hi-IN")
+        assert "नहीं कर पाया" in phrase("fact_unchecked", "hi-IN")
+        for language in SUPPORTED_LANGUAGES:
+            assert pick_voice(language, "bulbul:v4-flash", True)[1] != pick_voice(language, "bulbul:v4-flash")[1]
+    finally:
+        as_man.reset(token)
+    assert "नहीं करती" in phrase("refused", "hi-IN")
+
+
+def test_every_kind_of_control_the_phone_names_is_accepted():
+    from typing import get_args
+    from karya.api import Line
+    app = REPO_ROOT / "android/app/src/main/java/app/karyaai/screen"
+    reader = (app / "ScreenReader.kt").read_text(encoding="utf-8")
+    kinds = set(re.findall(r'-> "([a-z ]+)"', reader[reader.index("private fun kind("):reader.index("/** What a person would call this")]))
+    kinds |= {"switch", "item", "option", "text"} | set(re.findall(r'const val HELD = "(\w+)"', reader))
+    assert kinds <= set(get_args(Line.model_fields["kind"].annotation))

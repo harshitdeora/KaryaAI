@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -26,11 +28,13 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
@@ -39,15 +43,21 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -61,7 +71,11 @@ import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import app.karyaai.screen.Access
+import app.karyaai.screen.KaryaService
 import app.karyaai.Assistant
 import app.karyaai.AssistantState
 import app.karyaai.Card
@@ -71,8 +85,8 @@ import app.karyaai.Phase
 import app.karyaai.Prefs
 import app.karyaai.R
 import app.karyaai.Route
-import app.karyaai.TaskMode
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 @Composable
@@ -88,7 +102,16 @@ fun Home(assistant: Assistant, prefs: Prefs, go: (Route) -> Unit) {
             IconTap(R.drawable.ic_settings, R.string.settings, { go(Route.Settings) })
         }
         val pausedFor by prefs.pausedFor.collectAsStateWithLifecycle()
-        pausedFor?.let { Paused(it) }
+        val service by KaryaService.running.collectAsStateWithLifecycle()
+        // It can only change on Android's own page, so look again each time we come back.
+        val context = LocalContext.current
+        var off by remember { mutableStateOf(false) }
+        LifecycleResumeEffect(service) {
+            off = service == null && !KaryaService.isEnabled(context)
+            onPauseOrDispose { }
+        }
+        // Someone new first gets to see what this is.
+        if (off && (pausedFor != null || entries.isNotEmpty())) AccessOff(pausedFor)
         AnimatedContent(
             entries.isEmpty() && !state.phase.working,
             Modifier.weight(1f),
@@ -97,39 +120,34 @@ fun Home(assistant: Assistant, prefs: Prefs, go: (Route) -> Unit) {
         ) { fresh ->
             if (fresh) Welcome(state, level, assistant::submit, go) else Chat(assistant, state, entries)
         }
-        ModeChoice(state.mode, !state.phase.working, assistant::selectMode)
+        if (state.held && state.phase == Phase.Idle) StopOrGoOn(assistant::stop, assistant::goOn, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
         Composer(assistant, state.phase, level, go)
-    }
-}
-
-@Composable
-fun ModeChoice(mode: TaskMode, enabled: Boolean, onSelect: (TaskMode) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf(TaskMode.Do, TaskMode.Teach).forEach { choice ->
-            val selected = mode == choice
-            Surface(
-                onClick = { if (enabled) onSelect(choice) },
-                modifier = Modifier.weight(1f).semantics { role = Role.Switch; toggleableState = ToggleableState(selected) },
-                shape = RoundedCornerShape(22.dp),
-                color = if (selected) palette.blue else palette.surface,
-                border = BorderStroke(1.dp, if (selected) palette.blue else palette.line),
-            ) {
-                Text(stringResource(if (choice == TaskMode.Do) R.string.mode_do else R.string.mode_teach),
-                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-                    color = if (selected) palette.onBlue else palette.ink, style = Type.small, textAlign = TextAlign.Center)
-            }
-        }
     }
 }
 
 /** Only the user can turn the access on again, so take them to the page for it. */
 @Composable
-private fun Paused(why: PausedFor) {
+private fun AccessOff(why: PausedFor?) {
     val context = LocalContext.current
+    val tried by Access.tried.collectAsStateWithLifecycle()
     Group(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
         Row(Modifier.padding(horizontal = 18.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Labels(stringResource(R.string.paused_title), stringResource(if (why == PausedFor.Payment) R.string.paused_hint else R.string.paused_unused_hint))
+            Labels(stringResource(R.string.paused_title), stringResource(
+                when (why) {
+                    PausedFor.Payment -> R.string.paused_hint
+                    PausedFor.NotInUse -> R.string.paused_unused_hint
+                    null -> R.string.access_off_hint
+                },
+            ))
             SmallButton(stringResource(R.string.turn_on), { openAccessSettings(context) })
+        }
+        // They tried and it is still off. Android 13 and later block this switch for apps installed outside a store.
+        if (tried && Build.VERSION.SDK_INT >= 33) {
+            Rule(Modifier.padding(horizontal = 18.dp))
+            Column(Modifier.padding(horizontal = 18.dp, vertical = 12.dp)) {
+                Text(stringResource(R.string.access_help), color = palette.ink, style = Type.small)
+                SmallButton(stringResource(R.string.access_help_button), { openAppInfo(context) }, Modifier.padding(top = 10.dp))
+            }
         }
     }
 }
@@ -138,22 +156,29 @@ private fun Paused(why: PausedFor) {
 
 @Composable
 private fun Welcome(state: AssistantState, level: Float, say: (String) -> Unit, go: (Route) -> Unit) = BoxWithConstraints(Modifier.fillMaxSize()) {
+    val p = palette
     Column(
-        Modifier.verticalScroll(rememberScrollState()).heightIn(min = maxHeight).fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+        Modifier.verticalScroll(rememberScrollState()).heightIn(min = maxHeight).fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.Center,
     ) {
-        Buddy(state.mood(), Modifier.size(104.dp), level)
-        Text(stringResource(R.string.home_title), Modifier.padding(top = 12.dp).semantics { heading() }, color = palette.ink, style = Type.title)
-        Text(stringResource(R.string.home_sub), color = palette.soft, style = Type.body)
-        Column(Modifier.padding(top = 26.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Buddy(state.mood(), Modifier.size(108.dp), level, interactive = true)
+        Text(stringResource(R.string.home_title), Modifier.padding(top = 12.dp).semantics { heading() }, color = p.ink, style = Type.title)
+        Text(stringResource(R.string.home_sub), Modifier.padding(top = 2.dp), color = p.soft, style = Type.body)
+        Column(Modifier.padding(top = 22.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             for ((icon, example) in EXAMPLES) {
                 val text = stringResource(example)
                 Suggestion(icon, text) { say(text) }
             }
-            Suggestion(R.drawable.ic_heart, stringResource(R.string.care_title)) { go(Route.Care) }
-            Suggestion(R.drawable.ic_page, stringResource(R.string.tool_page)) { go(Route.Page) }
-            Suggestion(R.drawable.ic_shield, stringResource(R.string.tool_check)) { go(Route.Check()) }
-            Suggestion(R.drawable.ic_rupee, stringResource(R.string.tool_practice)) { go(Route.Practice) }
+        }
+        Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ToolTile(R.drawable.ic_heart, stringResource(R.string.care_title), p.blueText, Modifier.weight(1f)) { go(Route.Care) }
+                ToolTile(R.drawable.ic_page, stringResource(R.string.tool_page), p.blueText, Modifier.weight(1f)) { go(Route.Page) }
+            }
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ToolTile(R.drawable.ic_shield, stringResource(R.string.tool_check), p.danger, Modifier.weight(1f)) { go(Route.Check()) }
+                ToolTile(R.drawable.ic_rupee, stringResource(R.string.tool_practice), p.go, Modifier.weight(1f)) { go(Route.Practice) }
+            }
         }
     }
 }
@@ -161,18 +186,44 @@ private fun Welcome(state: AssistantState, level: Float, say: (String) -> Unit, 
 private val EXAMPLES = listOf(
     R.drawable.ic_text_size to R.string.try_text,
     R.drawable.ic_alarm to R.string.try_alarm,
-    R.drawable.ic_pointer to R.string.try_teach,
 )
 
 @Composable
 private fun Suggestion(icon: Int, text: String, onClick: () -> Unit) {
-    Surface(onClick = onClick, modifier = Modifier.semantics { role = Role.Button }, shape = RoundedCornerShape(26.dp), color = palette.surface) {
+    val haptic = LocalHapticFeedback.current
+    Surface(
+        onClick = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onClick() },
+        modifier = Modifier.semantics { role = Role.Button },
+        shape = RoundedCornerShape(24.dp),
+        color = palette.blueTint,
+        border = BorderStroke(1.dp, palette.blue.copy(alpha = 0.16f)),
+    ) {
         Row(
-            Modifier.heightIn(min = 52.dp).padding(start = 16.dp, end = 20.dp, top = 8.dp, bottom = 8.dp),
+            Modifier.heightIn(min = 52.dp).padding(start = 14.dp, end = 18.dp, top = 8.dp, bottom = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(painterResource(icon), null, Modifier.size(22.dp), tint = palette.blueText)
             Text(text, color = palette.ink, style = Type.body)
+        }
+    }
+}
+
+@Composable
+private fun ToolTile(icon: Int, label: String, accent: Color, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val haptic = LocalHapticFeedback.current
+    Surface(
+        onClick = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onClick() },
+        modifier = modifier.fillMaxHeight().heightIn(min = 76.dp).semantics { role = Role.Button },
+        shape = RoundedCornerShape(20.dp),
+        color = palette.surface,
+        border = BorderStroke(1.dp, palette.line),
+    ) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(Modifier.size(36.dp).clip(CircleShape).background(accent.copy(alpha = 0.13f)), contentAlignment = Alignment.Center) {
+                Icon(painterResource(icon), null, Modifier.size(20.dp), tint = accent)
+            }
+            // A little smaller, so that fewer long words have to break.
+            Text(label, color = palette.ink, style = Type.strong.copy(fontSize = 15.sp, lineHeight = 22.sp))
         }
     }
 }
@@ -184,6 +235,7 @@ private fun Chat(assistant: Assistant, state: AssistantState, entries: List<Entr
     val reading by assistant.reading.collectAsStateWithLifecycle()
     val list = rememberLazyListState()
     val last = entries.lastOrNull()
+    val lastSaid = entries.lastOrNull { it is Entry.Said }
     val taskRuns = (last as? Entry.Task)?.status == Entry.Status.Running
     // Always show the newest thing, and all of it.
     LaunchedEffect(entries, state.phase, state.card) { list.animateScrollToItem(entries.size + 1) }
@@ -197,7 +249,7 @@ private fun Chat(assistant: Assistant, state: AssistantState, entries: List<Entr
     ) {
         items(entries, key = { it.id }) { entry ->
             when (entry) {
-                is Entry.Said -> SaidBubble(entry.text)
+                is Entry.Said -> SaidBubble(entry.text, onCorrect = if (entry == lastSaid) ({ assistant.correct(entry.text) }) else null)
                 is Entry.Reply -> ReplyText(entry, newest = entry == last, reading = reading == entry.id, onRead = { assistant.read(entry) }, onRetry = assistant::submit)
                 is Entry.Task -> TaskCard(entry, state.phase)
             }
@@ -214,9 +266,11 @@ private fun Chat(assistant: Assistant, state: AssistantState, entries: List<Entr
 }
 
 @Composable
-private fun SaidBubble(text: String) = Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+private fun SaidBubble(text: String, onCorrect: (() -> Unit)?) = Row(Modifier.fillMaxWidth(), Arrangement.End, Alignment.CenterVertically) {
     val spoken = "${stringResource(R.string.you_said)}: $text"
-    Surface(Modifier.padding(start = 48.dp).widthIn(max = 420.dp).semantics { contentDescription = spoken }, shape = RoundedCornerShape(22.dp), color = palette.surface) {
+    // Speech can be misheard, so the newest message can be put right by typing.
+    if (onCorrect != null) IconTap(R.drawable.ic_edit, R.string.correct_said, onCorrect, tint = palette.soft, iconSize = 20.dp)
+    Surface((if (onCorrect == null) Modifier.padding(start = 48.dp) else Modifier).weight(1f, fill = false).widthIn(max = 420.dp).semantics { contentDescription = spoken }, shape = RoundedCornerShape(22.dp), color = palette.surface) {
         Text(text, Modifier.padding(horizontal = 16.dp, vertical = 10.dp), color = palette.ink, style = Type.body)
     }
 }
@@ -224,23 +278,38 @@ private fun SaidBubble(text: String) = Box(Modifier.fillMaxWidth(), contentAlign
 @Composable
 private fun ReplyText(reply: Entry.Reply, newest: Boolean, reading: Boolean, onRead: () -> Unit, onRetry: (String) -> Unit) = Column(Modifier.fillMaxWidth()) {
     val context = LocalContext.current
-    Text(
-        reply.text,
-        if (newest) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier,
-        color = if (reply.problem) palette.soft else palette.ink, style = Type.reply,
-    )
+    val haptic = LocalHapticFeedback.current
+    var copied by remember(reply.id) { mutableStateOf(false) }
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(1500)
+            copied = false
+        }
+    }
+    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(Modifier.width(3.dp).fillMaxHeight().clip(Pill).background(if (reply.problem) palette.danger.copy(alpha = 0.5f) else palette.blue.copy(alpha = 0.45f)))
+        Text(
+            reply.text,
+            (if (newest) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier).weight(1f),
+            color = if (reply.problem) palette.soft else palette.ink, style = Type.reply,
+        )
+    }
     reply.photo?.let { Photo(it, 240) }
     if (reply.retry != null && newest) SmallButton(stringResource(R.string.retry), { onRetry(reply.retry) }, Modifier.padding(top = 10.dp))
     // The icons line up with the text, although their touch areas are larger.
-    if (!reply.problem && (newest || reading)) Row(Modifier.offset(x = (-14).dp)) {
+    if (!reply.problem && (newest || reading)) Row(Modifier.offset(x = (-2).dp)) {
         IconTap(
             if (reading) R.drawable.ic_stop else R.drawable.ic_speaker, if (reading) R.string.stop_reading else R.string.read_aloud, onRead,
             tint = if (reading) palette.blueText else palette.soft, iconSize = 20.dp,
         )
         IconTap(
-            R.drawable.ic_copy, R.string.copy,
-            { context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("KaryaAI", reply.text)) },
-            tint = palette.soft, iconSize = 20.dp,
+            if (copied) R.drawable.ic_check else R.drawable.ic_copy, R.string.copy,
+            {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("KaryaAI", reply.text))
+                copied = true
+            },
+            tint = if (copied) palette.go else palette.soft, iconSize = 20.dp,
         )
     }
 }
@@ -249,16 +318,21 @@ private fun ReplyText(reply: Entry.Reply, newest: Boolean, reading: Boolean, onR
 @Composable
 private fun TaskCard(task: Entry.Task, phase: Phase) {
     val running = task.status == Entry.Status.Running
-    Surface(Modifier.fillMaxWidth(), shape = Round, color = palette.paper, border = BorderStroke(1.dp, palette.line)) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Surface(
+        Modifier.fillMaxWidth(),
+        shape = Round,
+        color = if (running) palette.blueTint else palette.surface,
+        border = BorderStroke(1.dp, if (running) palette.blue.copy(alpha = 0.55f) else palette.line),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 when (task.status) {
-                    Entry.Status.Running -> VoiceLine(Phase.Thinking, 0f, Modifier.size(32.dp, 22.dp))
+                    Entry.Status.Running -> VoiceLine(Phase.Thinking, 0f, Modifier.size(34.dp, 22.dp), color = palette.blueText)
                     Entry.Status.Done -> Icon(painterResource(R.drawable.ic_check), null, Modifier.size(22.dp), tint = palette.go)
                     else -> Icon(painterResource(R.drawable.ic_close), null, Modifier.size(22.dp), tint = palette.soft)
                 }
                 val label = when (task.status) {
-                    Entry.Status.Running -> if (phase == Phase.Waiting) R.string.mic_waiting else if (task.teaching) R.string.mic_guiding else R.string.mic_acting
+                    Entry.Status.Running -> if (phase == Phase.Waiting) R.string.mic_waiting else R.string.mic_acting
                     Entry.Status.Done -> R.string.task_done
                     Entry.Status.Stopped -> R.string.task_stopped
                     Entry.Status.Unfinished -> R.string.task_unfinished
@@ -266,10 +340,21 @@ private fun TaskCard(task: Entry.Task, phase: Phase) {
                 Text(stringResource(label), color = palette.ink, style = Type.strong)
             }
             task.steps.forEachIndexed { i, step ->
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    val now = running && i == task.steps.lastIndex
-                    Text("${i + 1}", Modifier.widthIn(min = 22.dp), color = palette.soft, style = Type.small)
-                    Text(step, color = if (now) palette.ink else palette.soft, style = Type.small)
+                val now = running && i == task.steps.lastIndex
+                val done = !running && task.status == Entry.Status.Done || i < task.steps.lastIndex
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier.size(22.dp).clip(CircleShape).background(when {
+                            now -> palette.blue
+                            done -> palette.go.copy(alpha = 0.16f)
+                            else -> palette.line
+                        }),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (done) Icon(painterResource(R.drawable.ic_check), null, Modifier.size(13.dp), tint = palette.go)
+                        else Text("${i + 1}", color = if (now) palette.onBlue else palette.soft, style = Type.small)
+                    }
+                    Text(step, color = if (now) palette.ink else palette.soft, style = if (now) Type.strong else Type.small)
                 }
             }
         }
@@ -283,7 +368,7 @@ private fun Working(phase: Phase) = Row(verticalAlignment = Alignment.CenterVert
 }
 
 @Composable
-private fun Answers(card: Card, onAnswer: (Boolean) -> Unit, onPick: (String) -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+fun Answers(card: Card, onAnswer: (Boolean) -> Unit, onPick: (String) -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
     if (card.yesNo) YesNo(onAnswer)
     for (option in card.options) Choice(option) { onPick(option) }
 }
@@ -309,7 +394,7 @@ private fun Choice(text: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun Photo(photo: Uri, height: Int) {
+fun Photo(photo: Uri, height: Int) {
     val image = rememberPhoto(photo, 900)
     // Takes up its room before it has loaded. Otherwise it would push the yes and no buttons off the screen.
     Box(Modifier.padding(top = 12.dp).fillMaxWidth().height(height.dp).clip(Round).background(palette.surface)) {

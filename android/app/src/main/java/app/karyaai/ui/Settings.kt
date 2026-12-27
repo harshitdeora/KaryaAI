@@ -1,5 +1,10 @@
 package app.karyaai.ui
 
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -22,30 +27,53 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.karyaai.KaryaApp
 import app.karyaai.PausedFor
 import app.karyaai.R
 import app.karyaai.Route
+import app.karyaai.net.laptopLink
+import app.karyaai.localized
 import app.karyaai.screen.KaryaService
+import com.google.mlkit.vision.barcode.BarcodeScannerOptions
+import com.google.mlkit.vision.barcode.BarcodeScanning
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.common.InputImage
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.IOException
+import kotlin.coroutines.resume
 
 @Composable
 fun Settings(app: KaryaApp, go: (Route) -> Unit) {
     val mic by app.prefs.floatingMic.collectAsStateWithLifecycle()
     val aloud by app.prefs.speakAll.collectAsStateWithLifecycle()
+    val keepListening by app.prefs.keepListening.collectAsStateWithLifecycle()
+    val man by app.prefs.man.collectAsStateWithLifecycle()
+    var sample by remember { mutableStateOf<Job?>(null) }
     val onlyInUse by app.prefs.onlyInUse.collectAsStateWithLifecycle()
     val payPause by app.prefs.payPause.collectAsStateWithLifecycle()
     val service by KaryaService.running.collectAsStateWithLifecycle()
@@ -53,13 +81,45 @@ fun Settings(app: KaryaApp, go: (Route) -> Unit) {
     var forgotten by remember { mutableStateOf(false) }
     var server by remember { mutableStateOf(app.prefs.server) }
     var token by remember { mutableStateOf(app.prefs.token) }
+    var link by remember { mutableIntStateOf(R.string.link_hint) }
+    val context = LocalContext.current
+    val picture = remember { File(context.cacheDir, "page/code.jpg") }
+    val uri = remember { FileProvider.getUriForFile(context, "${context.packageName}.files", picture.also { it.parentFile?.mkdirs() }) }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
+        if (taken) scope.launch {
+            link = R.string.link_trying
+            val found = laptopLink(codeIn(context, uri, picture))
+            if (found == null) {
+                link = R.string.link_wrong
+                return@launch
+            }
+            server = found.server
+            token = found.token
+            app.prefs.server = found.server
+            app.prefs.token = found.token
+            // A new address can take a few seconds to be known everywhere.
+            var tries = 0
+            while (!app.api.answers() && ++tries < 6) delay(2000)
+            link = if (tries < 6) R.string.link_done else R.string.link_failed
+        }
+    }
     Column(Modifier.fillMaxSize().background(palette.paper).systemBarsPadding().imePadding()) {
         TopBar(stringResource(R.string.settings)) { go(Route.Home) }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp)) {
             Text(stringResource(R.string.settings_language), Modifier.padding(start = 4.dp, bottom = 8.dp), color = palette.soft, style = Type.small)
             LanguageChoice(app)
+            Text(stringResource(R.string.settings_voice), Modifier.padding(start = 4.dp, top = 20.dp, bottom = 8.dp), color = palette.soft, style = Type.small)
+            VoiceChoice(man) { chosen ->
+                app.prefs.setMan(chosen)
+                sample?.cancel()
+                // Let them hear it at once.
+                val language = app.prefs.language.value
+                sample = scope.launch { app.speaker.say(app.localized(language).getString(R.string.home_title), language.speech) }
+            }
             Group(Modifier.padding(top = 20.dp)) {
                 Toggle(R.string.settings_aloud, R.string.settings_aloud_hint, aloud, app.prefs::setSpeakAll)
+                Rule(Modifier.padding(horizontal = 18.dp))
+                Toggle(R.string.settings_listen, R.string.settings_listen_hint, keepListening, app.prefs::setKeepListening)
                 Rule(Modifier.padding(horizontal = 18.dp))
                 Toggle(R.string.settings_mic, R.string.settings_mic_hint, mic, app.prefs::setFloatingMic)
             }
@@ -84,6 +144,21 @@ fun Settings(app: KaryaApp, go: (Route) -> Unit) {
             }
             Text(stringResource(R.string.settings_advanced), Modifier.padding(start = 4.dp, top = 28.dp, bottom = 8.dp), color = palette.soft, style = Type.small)
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Group {
+                    Row(
+                        Modifier.fillMaxWidth().clickable(enabled = link != R.string.link_trying, role = Role.Button) {
+                            try {
+                                camera.launch(uri)
+                            } catch (e: ActivityNotFoundException) {
+                                link = R.string.link_failed
+                            }
+                        }.semantics { liveRegion = LiveRegionMode.Polite }.padding(horizontal = 18.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Labels(stringResource(R.string.link_title), stringResource(link))
+                        Icon(painterResource(R.drawable.ic_chevron), null, Modifier.size(22.dp), tint = palette.soft)
+                    }
+                }
                 OutlinedTextField(
                     server, { server = it; app.prefs.server = it }, Modifier.fillMaxWidth(), textStyle = Type.body, singleLine = true, shape = Round,
                     label = { Text(stringResource(R.string.settings_server), style = Type.small) },
@@ -108,6 +183,22 @@ fun Toggle(title: Int, hint: Int, on: Boolean, onChange: (Boolean) -> Unit) {
         Labels(stringResource(title), stringResource(hint))
         Switch(on, null)
     }
+}
+
+/** The words of the first square code in a picture, or an empty text. The picture is read on this phone and deleted. */
+private suspend fun codeIn(context: Context, uri: Uri, picture: File): String = try {
+    val image = withContext(Dispatchers.IO) { InputImage.fromFilePath(context, uri) }
+    val scanner = BarcodeScanning.getClient(BarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build())
+    suspendCancellableCoroutine { found ->
+        scanner.process(image)
+            .addOnSuccessListener { codes -> found.resume(codes.firstNotNullOfOrNull { it.rawValue }.orEmpty()) }
+            .addOnFailureListener { found.resume("") }
+            .addOnCompleteListener { scanner.close() }
+    }
+} catch (e: IOException) {
+    ""
+} finally {
+    picture.delete()
 }
 
 @Composable

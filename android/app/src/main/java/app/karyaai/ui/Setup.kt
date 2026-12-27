@@ -53,6 +53,7 @@ import app.karyaai.R
 import app.karyaai.localized
 import app.karyaai.phone.PhoneActions
 import app.karyaai.phone.PhotoFinder
+import app.karyaai.screen.Access
 import app.karyaai.screen.KaryaService
 
 /** First run: language, then permissions. Later it is only the permissions page. */
@@ -88,17 +89,26 @@ fun LanguageChoice(app: KaryaApp) {
     val chosen by app.prefs.language.collectAsStateWithLifecycle()
     Group {
         for (language in AppLanguage.entries) {
-            val on = language == chosen
             if (language.ordinal > 0) Rule(Modifier.padding(horizontal = 18.dp))
-            Row(
-                Modifier.fillMaxWidth().selectable(on, role = Role.RadioButton) { app.prefs.setLanguage(language) }.heightIn(min = 56.dp).padding(horizontal = 18.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(language.label, Modifier.weight(1f), color = palette.ink, style = if (on) Type.strong else Type.body)
-                if (on) Icon(painterResource(R.drawable.ic_check), null, Modifier.size(24.dp), tint = palette.blueText)
-            }
+            Choice(language.label, language == chosen) { app.prefs.setLanguage(language) }
         }
     }
+}
+
+@Composable
+fun VoiceChoice(man: Boolean, onChoose: (Boolean) -> Unit) = Group {
+    Choice(stringResource(R.string.voice_woman), !man) { onChoose(false) }
+    Rule(Modifier.padding(horizontal = 18.dp))
+    Choice(stringResource(R.string.voice_man), man) { onChoose(true) }
+}
+
+@Composable
+private fun Choice(label: String, on: Boolean, onChoose: () -> Unit) = Row(
+    Modifier.fillMaxWidth().selectable(on, role = Role.RadioButton, onClick = onChoose).heightIn(min = 56.dp).padding(horizontal = 18.dp),
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    Text(label, Modifier.weight(1f), color = palette.ink, style = if (on) Type.strong else Type.body)
+    if (on) Icon(painterResource(R.drawable.ic_check), null, Modifier.size(24.dp), tint = palette.blueText)
 }
 
 @Composable
@@ -117,7 +127,7 @@ private fun Permissions(app: KaryaApp, onDone: () -> Unit) {
     val hasSize = remember(look) { actions.canChangeSettings }
     val hasPhotos = remember(look) { app.photos.allowed && !app.photos.onlySome }
 
-    fun appInfo() = context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${app.packageName}")))
+    fun appInfo() = openAppInfo(context)
     val asker = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { answers ->
         look++
         // Android stops asking after two refusals. Then only its settings page can change it.
@@ -127,7 +137,7 @@ private fun Permissions(app: KaryaApp, onDone: () -> Unit) {
     Text(stringResource(R.string.setup_title), Modifier.padding(top = 12.dp, bottom = 20.dp).semantics { heading() }, color = palette.ink, style = Type.title)
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Permission(R.string.mic_title, R.string.mic_why, hasMic) { asker.launch(arrayOf(Manifest.permission.RECORD_AUDIO)) }
-        Permission(R.string.access_title, R.string.access_why, hasAccess, steps = R.string.access_steps) {
+        Permission(R.string.access_title, R.string.access_why, hasAccess, steps = if (remember { Access.opensList(app) }) R.string.access_steps_here else R.string.access_steps) {
             openAccessSettings(context)
         }
         Text(stringResource(R.string.access_shortcut), Modifier.padding(horizontal = 18.dp), color = palette.soft, style = Type.small)
@@ -151,10 +161,19 @@ private fun Permissions(app: KaryaApp, onDone: () -> Unit) {
     BigButton(if (hasMic) R.string.setup_done else R.string.setup_later, onDone, Modifier.fillMaxWidth(), filled = hasMic)
 }
 
-fun openAccessSettings(context: Context, stuck: Boolean = false) {
-    // Android lets only system apps open our own switch, so say where it is, on top of the page that opens.
-    Toast.makeText(context, if (stuck) context.localized((context.applicationContext as KaryaApp).prefs.language.value).getString(R.string.access_stuck) else context.getString(R.string.access_toast), Toast.LENGTH_LONG).show()
-    context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+/** Where Android's three dots allow the settings that it keeps from apps installed outside a store. */
+fun openAppInfo(context: Context) = context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")))
+
+/** Android's page to turn on screen access, with a hint on top of what to tap there. */
+fun openAccessSettings(context: Context, stuck: Boolean = KaryaService.isEnabled(context)) {
+    Access.tried.value = true
+    val there = Access.open(context)
+    val hint = when {
+        stuck -> context.localized((context.applicationContext as KaryaApp).prefs.language.value).getString(R.string.access_stuck)
+        there -> context.getString(R.string.access_toast_here)
+        else -> context.getString(R.string.access_toast)
+    }
+    Toast.makeText(context, hint, Toast.LENGTH_LONG).show()
 }
 
 @Composable

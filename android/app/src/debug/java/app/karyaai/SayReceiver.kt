@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import app.karyaai.screen.KaryaService
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.launch
 
 /**
  * Debug builds only. Ask for something over adb while another app stays in front, as the floating mic does:
@@ -25,9 +27,19 @@ class SayReceiver : BroadcastReceiver() {
                 }
             }
         }
+        // --es voice hello plays files/voice/hello.wav (16 kHz, mono) to the mic from this moment on, whether or not anyone listens.
+        intent.getStringExtra("voice")?.let { name ->
+            val sound = java.nio.ByteBuffer.wrap(java.io.File(app.filesDir, "voice/$name.wav").readBytes().drop(44).toByteArray())
+                .order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+            val start = android.os.SystemClock.elapsedRealtime()
+            app.recorder.overdub = { frame, n ->
+                val at = ((android.os.SystemClock.elapsedRealtime() - start) * 16).toInt()
+                for (i in 0 until n) if (at + i < sound.limit()) frame[i] = sound.get(at + i)
+            }
+        }
         intent.getStringExtra("say")?.let { app.assistant.submit(it) }
         // --ez screen true writes what KaryaAI can read on the screen to the log, under KaryaScreen.
-        if (intent.getBooleanExtra("screen", false)) {
+        if (intent.getBooleanExtra("screen", false)) MainScope().launch {
             val screen = KaryaService.running.value?.screen()
             Log.i("KaryaScreen", screen?.run { "$packageName | $title\n" + items.joinToString("\n") { "${it.id} ${it.kind} ${it.on ?: ""} ${it.fullLabel.replace('\n', '/')}" } } ?: "nothing to read")
         }

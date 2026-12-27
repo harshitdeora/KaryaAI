@@ -14,6 +14,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.resume
 
 /** Speaks replies. Cancel the calling coroutine to stop. */
@@ -24,6 +25,19 @@ class Speaker(private val context: Context, private val api: KaryaApi) {
         .build()
     private val sound = context.getSystemService(AudioManager::class.java)
     private var toldSilent = false
+    private val voices = AtomicInteger()
+
+    /** KaryaAI is saying something right now, so a mic would only hear that. */
+    val talking: Boolean get() = voices.get() > 0
+
+    private suspend fun <T> aloud(say: suspend () -> T): T {
+        voices.incrementAndGet()
+        try {
+            return say()
+        } finally {
+            voices.decrementAndGet()
+        }
+    }
 
     /** Called when we are about to speak and nobody would hear it, once each time the volume is found at zero. */
     var onSilent: () -> Unit = {}
@@ -66,12 +80,12 @@ class Speaker(private val context: Context, private val api: KaryaApi) {
         play(clip, text, language)
     }
 
-    private suspend fun playBytes(audio: ByteArray): Boolean {
+    private suspend fun playBytes(audio: ByteArray): Boolean = aloud {
         val file = withContext(Dispatchers.IO) {
             File.createTempFile("speech", null, context.cacheDir).apply { writeBytes(audio) }
         }
         val player = MediaPlayer()
-        return try {
+        try {
             player.setAudioAttributes(attributes)
             player.setDataSource(file.path)
             withContext(Dispatchers.IO) { player.prepare() }
@@ -91,14 +105,14 @@ class Speaker(private val context: Context, private val api: KaryaApi) {
     }
 
     /** The voice built into the phone. Works without internet, but not in every language. */
-    suspend fun phoneVoice(text: String, language: String) {
+    suspend fun phoneVoice(text: String, language: String) = aloud {
         var tts: TextToSpeech? = null
         try {
             val ready = suspendCancellableCoroutine { cont ->
                 tts = TextToSpeech(context) { status -> if (cont.isActive) cont.resume(status == TextToSpeech.SUCCESS) }
             }
-            val voice = tts ?: return
-            if (!ready || voice.setLanguage(Locale.forLanguageTag(language)) < TextToSpeech.LANG_AVAILABLE) return
+            val voice = tts ?: return@aloud
+            if (!ready || voice.setLanguage(Locale.forLanguageTag(language)) < TextToSpeech.LANG_AVAILABLE) return@aloud
             suspendCancellableCoroutine { cont ->
                 voice.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     private fun finished() {

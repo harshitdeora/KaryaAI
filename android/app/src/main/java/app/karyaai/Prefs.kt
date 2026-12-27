@@ -34,19 +34,37 @@ class Prefs(context: Context) {
     private val _floatingMic = MutableStateFlow(store.getBoolean("floating_mic", true))
     val floatingMic: StateFlow<Boolean> = _floatingMic
 
+    private val _types = MutableStateFlow(store.getBoolean("types", false))
+
+    /** The user typed last, rather than spoke. The floating character opens the same way next time. */
+    val types: StateFlow<Boolean> = _types
+
     private val _speakAll = MutableStateFlow(store.getBoolean("speak_all", false))
 
     /** Speak replies even to someone who typed. */
     val speakAll: StateFlow<Boolean> = _speakAll
+
+    private val _man = MutableStateFlow(store.getBoolean("man", false))
+
+    /** KaryaAI speaks as a man, or else as a woman. In some languages its verbs change with it. */
+    val man: StateFlow<Boolean> = _man
+
+    private val _keepListening = MutableStateFlow(store.getBoolean("keep_listening", true))
+
+    /** Keep the mic on while a task runs and for a short time after it, for someone who talks. */
+    val keepListening: StateFlow<Boolean> = _keepListening
 
     private val _payPause = MutableStateFlow(store.getBoolean("pay_pause", true))
 
     /** Switch screen access off when a payment app opens. */
     val payPause: StateFlow<Boolean> = _payPause
 
-    private val _onlyInUse = MutableStateFlow(store.getBoolean("only_in_use", true))
+    private val _onlyInUse = MutableStateFlow(store.getBoolean("only_in_use", false))
 
-    /** Do nothing while the user is not using KaryaAI: no screen access and no photo work. */
+    /**
+     * Do nothing while the user is not using KaryaAI: no screen access and no photo work.
+     * Off unless they choose it: each time, they would have to go to Android's settings to turn the access on again.
+     */
     val onlyInUse: StateFlow<Boolean> = _onlyInUse
 
     private val _pausedFor = MutableStateFlow(PausedFor.entries.firstOrNull { it.name == store.getString("paused_for", null) })
@@ -90,6 +108,16 @@ class Prefs(context: Context) {
         _speakAll.value = value
     }
 
+    fun setMan(value: Boolean) {
+        store.edit { putBoolean("man", value) }
+        _man.value = value
+    }
+
+    fun setKeepListening(value: Boolean) {
+        store.edit { putBoolean("keep_listening", value) }
+        _keepListening.value = value
+    }
+
     fun setPayPause(value: Boolean) {
         store.edit { putBoolean("pay_pause", value) }
         _payPause.value = value
@@ -103,6 +131,12 @@ class Prefs(context: Context) {
     fun setPausedFor(value: PausedFor?) {
         store.edit { putString("paused_for", value?.name) }
         _pausedFor.value = value
+    }
+
+    fun setTypes(value: Boolean) {
+        if (_types.value == value) return
+        store.edit { putBoolean("types", value) }
+        _types.value = value
     }
 
     fun setFloatingMic(value: Boolean) {

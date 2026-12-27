@@ -37,8 +37,8 @@ def prism(mode=None, risky=0.0, yes=None, new_request=0.0):
     return answers
 
 
-def reply_check(claims=0.0, asks=0.0, pays=0.0, steps=0.0, refuses=0.0):
-    return {"claims_done": noul(claims), "asks": noul(asks), "pays": noul(pays), "steps": noul(steps), "refuses": noul(refuses)}
+def reply_check(claims=0.0, asks=0.0, pays=0.0, refuses=0.0):
+    return {"claims_done": noul(claims), "asks": noul(asks), "pays": noul(pays), "refuses": noul(refuses)}
 
 
 def silence(seconds=0.6, rate=16_000) -> bytes:
@@ -73,7 +73,7 @@ class ScriptedSarvam:
 
     def decide(self, state, questions):
         self.decide_calls.append((state, questions))
-        if not self.decisions and set(questions) == {"claims_done", "asks", "pays", "steps", "refuses"}:
+        if not self.decisions and set(questions) == {"claims_done", "asks", "pays", "refuses"}:
             return reply_check()  # most tests are not about this check
         return self._next(self.decisions)
 
@@ -87,7 +87,7 @@ class ScriptedSarvam:
         return Transcript("text bada karo", "hi-IN")
 
 
-    def speak(self, text, language, codec="mp3"):
+    def speak(self, text, language, codec="mp3", man=None):
         return silence()
 
 
@@ -103,8 +103,8 @@ class KeywordSarvam(ScriptedSarvam):
         (r"alarm|अलार्म", "set_alarm", {"hour": 6, "minute": 0, "label": "सुबह"}),
         (r"(bhej|भेज|send).*|(photo|फोटो|फ़ोटो).*(bhej|भेज)", "send_whatsapp_photo", {"contact_name": "Rahul", "photo_in_english": "latest"}),
         (r"photo|फोटो|फ़ोटो", "find_photo", {"photo_in_english": "temple"}),
-        (r"ringtone|रिंगटोन", "show_me_how", {"goal": "Change the ringtone", "app": "Settings"}),
-        (r"(sikha|सिखा).*(wi-?fi|वाई)|(wi-?fi|वाई).*(sikha|सिखा)", "show_me_how", {"goal": "Turn Wi-Fi on or off", "app": "Settings"}),
+        (r"ringtone|रिंगटोन", "explain_how", {"goal": "Change the ringtone", "app": "Settings"}),
+        (r"(sikha|सिखा).*(wi-?fi|वाई)|(wi-?fi|वाई).*(sikha|सिखा)", "explain_how", {"goal": "Turn Wi-Fi on or off", "app": "Settings"}),
         (r"dark|डार्क", "use_phone", {"goal": "Turn on dark theme", "app": "Settings"}),
         (r"timer|टाइमर", "set_timer", {"seconds": 300}),
         (r"screen.*(padh|पढ़)|(padh|पढ़).*screen", "read_screen", {"how": "aloud"}),
@@ -140,14 +140,12 @@ class KeywordSarvam(ScriptedSarvam):
         return text_msg("नमस्ते! बताइए, फ़ोन पर क्या करना है?")
 
     def operate(self, messages, tools, think=True, room=2048):
-        """Walks to the dark theme switch, whatever was asked. In a lesson, to the setting it is about."""
+        """Walks to the dark theme switch, whatever was asked."""
         names = {t["function"]["name"] for t in tools}
         if "read_lines" in names:
             return tool_call("read_lines", {"ranges": [{"first": 0, "last": 999}]})
         if "report" in names:
             return tool_call("report", {"wants": messages[1]["content"].split("In short: ")[-1], "places": []})
-        if "show_item" in names:
-            return self._next_on_screen(messages[1]["content"])
         screen = messages[1]["content"].split("SCREEN NOW:")[1]
         if re.search(r"dark theme.*\(on\)", screen, re.IGNORECASE):
             return tool_call("finish", {"result": "Dark theme is on"})
@@ -172,18 +170,3 @@ class KeywordSarvam(ScriptedSarvam):
                 hit = bool(words & {"blocked", "otp", "lottery", "prize", "urgent", "arrest", "winner"})
                 answers[key] = noul(0.95 if hit and key not in {"done", "risky", "new_request", "claims_done", "asks", "pays"} else 0.05)
         return answers
-
-    @staticmethod
-    def _next_on_screen(asked):
-        task, done, screen = re.split(r"done so far:|screen now:", asked.lower())
-        if "wi-fi" in task:
-            wanted = ["wi-fi", "internet", "network & internet"]
-        elif "ringtone" in task:
-            wanted = ["phone ringtone", "sound & vibration"]
-        else:
-            wanted = ["font size", "display size and text", "display"]
-        for w in wanted:
-            found = re.search(rf"\[(\d+)\] [a-z ]+: ({re.escape(w)}[^|\n]*)", screen)
-            if found and f"tapped {found[2].strip()}" not in done:
-                return tool_call("show_item", {"item": int(found[1])})
-        return tool_call("scroll", {"direction": "down"}) if "more below: yes" in screen else tool_call("go_back", {})

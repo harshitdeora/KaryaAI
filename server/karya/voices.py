@@ -1,34 +1,55 @@
 """Which voice speaks which language.
 
-Bulbul v4 voices are tied to a language. Languages without a v4 voice in the
-installed SDK fall back to Bulbul v3, whose voices speak every language.
+Bulbul v4 voices are tied to a language. Languages without a v4 voice that suits a chat
+fall back to Bulbul v3, whose voices speak every language.
 """
 
 from __future__ import annotations
 
 import logging
 import re
+from contextvars import ContextVar
 from typing import Any
 
 log = logging.getLogger(__name__)
 
 FALLBACK_MODEL = "bulbul:v3"
 FALLBACK_SPEAKER = "ishita"
+FALLBACK_MAN = "shubh"
 
-# One clear, friendly voice per language. "enhi" voices handle Hinglish well.
+# Whether KaryaAI speaks as a man in this request. The user chooses it in the app, and it changes the voice and the verbs.
+as_man: ContextVar[bool] = ContextVar("as_man", default=False)
+
+# How lively it sounds. Above this, some words come out wrong.
+LIVELINESS = 0.75
+
+# One friendly voice per language, in the style of a chat and not of customer care. As a woman, KaryaAI
+# has no v4 voice for Punjabi and Tamil. "enhi" voices handle Hinglish well.
 V4_SPEAKERS = {
-    "hi-IN": "ishita_enhi_customer",
-    "en-IN": "ishita_en_customer",
+    "hi-IN": "sanchita_enhi_companion",
+    "en-IN": "sanchita_en_companion",
     "bn-IN": "roopa_bn_conversational",
     "gu-IN": "pooja_gu_conversational",
     "kn-IN": "chaitra_kn_conversation",
     "mr-IN": "ishita_mr_conversational",
-    "pa-IN": "anand_pa_conversation",
-    "ta-IN": "gokul_ta_narration",
     "te-IN": "kavitha_te_conversation",
 }
 
-SUPPORTED_LANGUAGES = set(V4_SPEAKERS) | {"od-IN", "ml-IN"}
+# The same for someone who chose a man's voice. Tamil and English use v3: the Tamil ones here are for
+# reading stories, and the friendly English ones sound almost like a woman.
+V4_MEN = {
+    "hi-IN": "shubh_enhi_companion",
+    "bn-IN": "arnab_bn_conversation",
+    "gu-IN": "bhavik_gu_conversation",
+    "kn-IN": "chetan_kn_conversation",
+    "ml-IN": "midhun_ml_companion",
+    "mr-IN": "nilesh_mr_conversation",
+    "od-IN": "niranjan_or_companion",
+    "pa-IN": "anand_pa_conversation",
+    "te-IN": "charan_te_companion",
+}
+
+SUPPORTED_LANGUAGES = set(V4_SPEAKERS) | {"od-IN", "ml-IN", "pa-IN", "ta-IN"}
 DEFAULT_LANGUAGE = "hi-IN"
 
 
@@ -91,17 +112,17 @@ def one_script(text: str) -> str:
     return re.sub(r"[^\s।॥]+", repair, text)
 
 
-def pick_voice(language: str, preferred_model: str) -> tuple[str, str]:
+def pick_voice(language: str, preferred_model: str, man: bool = False) -> tuple[str, str]:
     """Return (model, speaker) for a language.
 
     `preferred_model` is any Bulbul v4 model (it comes from TTS_MODEL). All v4
     models share the same voice IDs, so the table above works for each of them.
     """
     language = normalize_language(language)
-    speaker = V4_SPEAKERS.get(language)
+    speaker = (V4_MEN if man else V4_SPEAKERS).get(language)
     if speaker and preferred_model.startswith("bulbul:v4"):
         return preferred_model, speaker
-    return FALLBACK_MODEL, FALLBACK_SPEAKER
+    return FALLBACK_MODEL, FALLBACK_MAN if man else FALLBACK_SPEAKER
 
 
 LANGUAGE_NAMES = {
@@ -113,9 +134,10 @@ LANGUAGE_NAMES = {
 def in_language(sarvam: Any, text: str, language: str) -> str:
     """The text in the user's language. The model sometimes answers in Hindi whatever it was asked in."""
     indian = sum(c.isalpha() and ord(c) & ~0x7F in _SCRIPTS for c in text)
-    # An English sentence can quote a Hindi name.
+    # An English sentence can quote a Hindi name, but no whole sentence of the reply may be in Hindi.
     if language == "en-IN":
-        wrong = indian * 2 > sum(map(str.isalpha, text))
+        parts = [text, *(p for p in re.split(r"[.?!।]", text) if len(p.split()) > 2)]
+        wrong = any(2 * sum(c.isalpha() and ord(c) & ~0x7F in _SCRIPTS for c in p) > sum(map(str.isalpha, p)) for p in parts)
     elif not indian:  # a whole sentence in English letters, not only the name of an app
         wrong = len(re.findall(r"[A-Za-z]{2,}", text)) >= 4
     else:

@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.view.accessibility.AccessibilityNodeInfo
+import app.karyaai.R
 import app.karyaai.net.Outcome
 import app.karyaai.screen.Guard
 import app.karyaai.screen.KaryaService
@@ -24,7 +25,7 @@ class WhatsAppSender(
     private val choose: suspend (List<String>) -> String?,
 ) {
 
-    /** [contact] is the name in every script it may be saved in, as the user said it first. */
+    /** [contact] is the name in every script it may be saved in, as the user said it first. Only [MYSELF] is the user's own chat. */
     suspend fun send(service: KaryaService, photo: Uri, contact: List<String>): Outcome {
         val app = PACKAGES.firstOrNull { context.packageManager.getLaunchIntentForPackage(it) != null }
             ?: return Outcome.failed("WhatsApp is not on this phone")
@@ -39,7 +40,8 @@ class WhatsAppSender(
         waitFor { root()?.takeIf { r -> r.find { it.isEditable || it.isSearch() } != null } }
             ?: return Outcome.failed("WhatsApp's contact list did not open")
 
-        val person = when (val pick = pick(service, ::root, contact)) {
+        val own = contact == listOf(MYSELF)
+        val person = when (val pick = if (own) pickOwn(service, ::root) else pick(service, ::root, contact)) {
             is Pick.One -> pick
             is Pick.Many -> {
                 val name = choose(pick.found.map { it.name }) ?: return Outcome("cancelled", reason = "more than one contact matches ${contact.first()}, and the user did not say which one")
@@ -52,7 +54,10 @@ class WhatsAppSender(
                 }
             }
             is Pick.Twins -> return twins(pick.name)
-            Pick.Nobody -> return Outcome.failed("no WhatsApp contact called ${contact.first()} was found")
+            Pick.Nobody -> return Outcome.failed(
+                if (own) "the user's own chat was not in WhatsApp's list, so nothing was sent. They can open WhatsApp, start a new chat, choose Message yourself, send any word there, and then ask again"
+                else "no WhatsApp contact called ${contact.first()} was found",
+            )
         }
         if (!person.row.press()) return Outcome.failed("could not choose ${person.name}")
         delay(700)
@@ -62,7 +67,9 @@ class WhatsAppSender(
         while (pressed < 3) {
             val ready = waitFor(if (pressed == 0) 6000 else 2500) { root()?.let { r -> r.find { it.isSend() }?.let { r to it } } } ?: break
             val (screen, send) = ready
-            val named = screen.find { Names.compare(person.name, it.words()) != Names.Match.None } != null
+            val named = screen.find {
+                if (own) Names.isOwnChat(it.words()) || it.words() in Names.YOU else Names.compare(person.name, it.words()) != Names.Match.None
+            } != null
             if (!named) return Outcome.failed("${person.name}'s name was not on the send screen, so nothing more was pressed")
             if (!send.press()) return Outcome.failed("the send button did not work")
             pressed++
@@ -71,7 +78,7 @@ class WhatsAppSender(
         return when {
             pressed == 0 -> Outcome.failed("WhatsApp's send button was not found, so nothing was sent")
             root()?.find { it.isSend() } != null -> Outcome.failed("could not confirm that the photo was sent; ask the user to check WhatsApp")
-            else -> Outcome.done("photo sent to ${person.name}")
+            else -> Outcome.done(if (own) "photo sent to the user's own chat" else "photo sent to ${person.name}")
         }
     }
 
@@ -101,6 +108,19 @@ class WhatsAppSender(
         // The list now shows the last search. Go back to the one that found them.
         if (one.spelling != contact.last()) look(service, root, one.spelling)
         return rowOf(root, one) ?: Pick.Nobody
+    }
+
+    /** The chat with oneself, which WhatsApp marks "(You)". It is often near the top; otherwise a search for that word brings it up. */
+    private suspend fun pickOwn(service: KaryaService, root: () -> AccessibilityNodeInfo?): Pick {
+        fun rows() = root()?.let(::nameRows).orEmpty().filter { Names.isOwnChat(it.words()) }.distinctBy { it.pressable() }
+        service.settledScreen()
+        var found = rows()
+        val phone = Names.YOU.filter { it.first().code > 0x7f && Character.UnicodeScript.of(it.first().code) == Character.UnicodeScript.of(context.getString(R.string.type_instead).first().code) }
+        for (word in listOf("You") + phone) {
+            if (found.isNotEmpty() || !look(service, root, word)) break
+            found = rows()
+        }
+        return if (found.size > 1) Pick.Twins(found.first().words()) else found.firstOrNull()?.let { Pick.One(it.words(), it) } ?: Pick.Nobody
     }
 
     private fun rowOf(root: () -> AccessibilityNodeInfo?, one: Found): Pick? {
@@ -136,11 +156,13 @@ class WhatsAppSender(
     }
 
     /** Names in the list that match, skipping the search box and the message previews under each name. */
-    private fun matches(root: AccessibilityNodeInfo, contact: String): List<Pair<AccessibilityNodeInfo, Names.Match>> {
+    private fun matches(root: AccessibilityNodeInfo, contact: String): List<Pair<AccessibilityNodeInfo, Names.Match>> =
+        nameRows(root).map { it to Names.compare(contact, it.words()) }.filter { it.second != Names.Match.None }
+
+    private fun nameRows(root: AccessibilityNodeInfo): List<AccessibilityNodeInfo> {
         val all = root.findAll { !it.isEditable && it.text != null && it.pressable() != null }
         // WhatsApp gives names their own view ID. Use it when it is there; otherwise the text itself.
-        val names = all.filter { it.viewIdResourceName?.contains("name") == true }.ifEmpty { all }
-        return names.map { it to Names.compare(contact, it.words()) }.filter { it.second != Names.Match.None }
+        return all.filter { it.viewIdResourceName?.contains("name") == true }.ifEmpty { all }
     }
 
     private suspend fun <T : Any> waitFor(timeoutMs: Long = 8000, look: () -> T?): T? {
@@ -152,10 +174,18 @@ class WhatsAppSender(
         return null
     }
 
-    private companion object {
-        val PACKAGES = listOf("com.whatsapp", "com.whatsapp.w4b")
-        val SEARCH = setOf("search", "खोजें", "सर्च करें", "ढूँढें")
-        val SEND = setOf("send", "भेजें", "सेंड करें")
+    companion object {
+        /** How the server says that a photo is for the user's own chat. */
+        const val MYSELF = "myself"
+        private val PACKAGES = listOf("com.whatsapp", "com.whatsapp.w4b")
+        private val SEARCH = setOf(
+            "search", "खोजें", "सर्च करें", "ढूँढें", "शोधा",
+            "খুঁজুন", "অনুসন্ধান", "શોધો", "ಹುಡುಕಿ", "തിരയുക", "ଖୋଜନ୍ତୁ", "ਖੋਜੋ", "தேடு", "శోధించండి", "వెతకండి",
+        )
+        private val SEND = setOf(
+            "send", "भेजें", "सेंड करें", "पाठवा",
+            "পাঠান", "મોકલો", "ಕಳುಹಿಸಿ", "അയയ്ക്കുക", "ପଠାନ୍ତୁ", "ਭੇਜੋ", "அனுப்பு", "அனுப்பவும்", "పంపు", "పంపండి",
+        )
     }
 
     private fun AccessibilityNodeInfo.isSearch() =

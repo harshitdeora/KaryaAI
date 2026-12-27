@@ -4,7 +4,7 @@ A voice and chat agent for Android phones, in Indian languages. Talk or type nor
 one of three things:
 
 - **Does it** for you: "टेक्स्ट बड़ा करो", "डार्क मोड चालू करो"
-- **Teaches you**, by drawing a pen mark around the next thing to tap on your own screen: "रिंगटोन बदलना सिखाओ"
+- **Explains it** in a few words, if you ask how something is done, and offers to do it for you: "रिंगटोन कैसे बदलते हैं?"
 - **Stops**, when something could cost you money or your private details
 
 It is a small character with a face, and it also looks after you if you ask it to: water, rest from the screen, bedtime, a daily
@@ -25,10 +25,10 @@ The real WhatsApp has not been tried. Understanding speech was checked on the re
 | Feature | On the emulator |
 |---|---|
 | Chat by typing, in the app or in the floating panel | Works, with the pretend Sarvam. Not yet tried on the real phone |
-| Do a task in another app, step by step | Works for simple tasks: dark mode, brightness, an SMS, a call, free storage, a YouTube search. Each step takes a few seconds. On the real phone only the free storage question has been tried, in Settings. Not yet tried by voice |
+| Do a task in another app, step by step | Works for simple tasks: dark mode, brightness, an SMS, a call, free storage, a YouTube search. Each step takes a few seconds. You can interrupt it at any step, or add a next one, by voice too (voice tried on an emulator only). On the real phone only the free storage question has been tried, in Settings. Not yet tried by voice |
 | Make text bigger or smaller | Works |
 | Set an alarm | Works, and checks that Android has it. Also checked on the real phone |
-| Teach a task step by step on screen | Works in Settings, but it sometimes looks in a wrong page first. Android hides some switches from us (see Limits) |
+| Explain how something is done | Says in words where it usually is, and offers to do it. Menu names differ between phones, so it can be a little off |
 | Check a message for fraud | Works, by sharing or pasting the message |
 | UPI practice with pretend money | Works |
 | Find a photo by describing it or saying when it was taken | Works, on the phone itself: no photo is sent to a server. In a test with 38 photos, the first one shown was right in 31 of 33 searches, sometimes with a wrong one after it |
@@ -50,9 +50,9 @@ The real WhatsApp has not been tried. Understanding speech was checked on the re
 |---|---|
 | Listen | Saaras v4 (speech to text) |
 | Understand, and pick one tool from a fixed list | Sarvam 105B |
-| Work out the next step of a task or a lesson from what is on the screen | Sarvam 105B, with thinking |
-| Do, teach or stop; checking each step; signs of fraud | Prism |
-| Speak | Bulbul v4 Flash |
+| Work out the next step of a task from what is on the screen | Sarvam 105B, with thinking |
+| Do, explain or stop; checking each step; what is only background talk; signs of fraud | Prism |
+| Speak | Bulbul v4 Flash (v3 for Punjabi, Tamil, Odia and Malayalam) |
 
 The phone talks only to our server, and the server talks to Sarvam. The Sarvam key is never in the app.
 
@@ -68,7 +68,6 @@ Some rules are plain code, so they hold whatever a model says:
 - Silence, noise or an unclear answer never counts as a yes.
 - It never taps on Android's permission boxes. It waits for you to choose.
 - Payment and bank apps, and screens with a PIN, OTP or password box, are not read.
-- In teach mode it only marks things that are really on the screen. If it isn't sure, it says so.
 - It never says that a link or message is safe. It says "ख़तरा है" or "कन्फ़र्म नहीं हुआ".
 - If two contacts match a name, it stops instead of choosing one.
 
@@ -150,20 +149,18 @@ The first time takes several minutes, because it also downloads the model for ph
    | Permission | What it is for |
    |---|---|
    | Mic (माइक) | Hearing you |
-   | See the screen (स्क्रीन देखना) | Doing tasks in other apps, showing you where to tap, the floating mic, and WhatsApp photos |
+   | See the screen (स्क्रीन देखना) | Doing tasks in other apps, the floating character, and WhatsApp photos |
    | Notifications (नोटिफ़िकेशन) | A reminder to turn screen access on again after a payment |
    | Change text size (अक्षर बड़े करना) | Making text bigger or smaller |
    | Photos (फ़ोटो) | Finding or sending a photo |
 
-3. For **See the screen**, Android opens its Accessibility settings. Tap **Downloaded apps** (**Installed apps** on
-   some phones), then **KaryaAI**. Turn the switch on and tap **Allow**.
+3. For **See the screen**, Android opens the page where KaryaAI is listed. Tap **KaryaAI**, turn the switch on and tap **Allow**.
+   On some phones you first tap **Downloaded apps** or **Installed apps**. You only do this once, and again after using a payment app.
 4. Tap **Start** (शुरू कीजिए).
 
 ### 6. Talk or type
 
-1. Just ask. KaryaAI does the task, or shows you how if you ask it to teach you. To decide yourself, tap **Do it for me** or **Show me how** first; tap it again to turn it off.
-2. During a lesson, use the keyboard or mic in the floating panel to ask what the current step means or what might happen. KaryaAI pauses and answers, then returns to the lesson. It warns about some recognisable risky steps; it cannot scan files or determine whether they are safe.
-3. Tap the mic and speak normally. It stops listening when you pause, and answers aloud. Or type in the box and tap send:
+1. Tap the mic and speak normally. It stops listening when you pause, and answers aloud. Or type in the box and tap send:
    then it answers in text. Tap the speaker under a reply to hear it.
 2. Try one of these:
 
@@ -171,14 +168,21 @@ The first time takes several minutes, because it also downloads the model for ph
    |---|---|
    | "टेक्स्ट बड़ा करो" or "Make the text bigger" | The text on your phone gets bigger |
    | "सुबह 6 बजे का अलार्म लगाओ" or "Set an alarm for 6 in the morning" | The alarm is set |
-   | "रिंगटोन बदलना सिखाओ" or "Show me how to change the ringtone" | A yellow mark shows what to tap. It scrolls by itself, and you do the tapping |
+   | "रिंगटोन कैसे बदलते हैं?" or "How do I change the ringtone?" | It tells you where that is, and asks if it should do it for you |
 
 3. Before sending anything, it asks you. Say, type or tap **Yes** (हाँ) or **No** (नहीं).
-4. To stop it while it is thinking or working, tap the stop button. In the floating panel, tap **✕**.
+4. Did it hear you wrong? Tap the pencil beside what you said, correct it, and send it again.
+5. Go on step by step. After a task the small character stays for 30 seconds with its mic on, so just say the next thing. Say "that's all" when you are finished.
+6. It also listens while it works in another app. Say "stop", "no, open the clock instead", or "and after that, open YouTube". Noise and people talking to each other are ignored.
+   Or tap the character: it waits, and you can say or type what you want, or tap **Stop** or **Carry on**.
+   If you would rather not have the mic on by itself, turn off **Keep listening during and after a task** in Settings.
 
 More to try:
 
-- **In other apps:** with **See the screen** on, a small floating mic stays on top. Tap it to talk, or tap the keyboard beside it to type.
+- **In other apps:** with **See the screen** on, the small character rests half behind the edge of the screen. Tap it to talk or type. It gets out of the way as soon as you have said what you want, and goes back to the edge when you need nothing more. You can drag it to either side.
+- **Tell it what to press:** "archive पर click करो", "calls kholo", "neeche scroll karo", "wapas jao". It presses what has that name on the screen in front of you, whichever script it is written in.
+- **Ask about your phone:** "phone me kitni storage khali hai", "battery kitni bachi hai", "dark mode band karo".
+- **A man's or a woman's voice:** choose it in Settings, under the language.
 - **Start again:** the pencil at the top starts a new chat.
 - **Got a strange message?** Select it, tap **Share**, and choose **KaryaAI**. Or tap **+** and paste it under **Check a message**
   (मैसेज जाँचिए).
@@ -195,7 +199,7 @@ The app stays on your phone, so you only need to:
    & "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb" reverse tcp:8000 tcp:8000
    ```
 
-Run that command again whenever you reconnect the cable.
+Run that command again whenever you reconnect the cable. Or leave the cable out: see [below](#without-a-cable-or-for-someone-elses-phone).
 
 ### If something goes wrong
 
@@ -210,18 +214,21 @@ Run that command again whenever you reconnect the cable.
 | The install is blocked on a Xiaomi, Redmi or POCO phone | Also turn on **Install via USB** in Developer options |
 | `JAVA_HOME is set to an invalid directory` | Set it to the folder of your own JDK, version 17 or newer |
 
-### Without a cable, or for someone else's phone (not tested over the internet yet)
+### Without a cable, or for someone else's phone
 
-A free Cloudflare tunnel gives the server on your laptop an address that a phone can reach from anywhere.
+The app has to be on the phone first (step 4, or the file described below). After that, no cable is needed. A free Cloudflare
+tunnel gives the server on your laptop an address that the phone can reach from anywhere, on Wi-Fi or mobile data.
 
-1. Install it once: `winget install Cloudflare.cloudflared`, then open a new PowerShell window.
-2. In `.env`, put a long random password after `APP_TOKEN=`, and restart the server. Without a password, the server refuses
-   requests from outside your laptop.
-3. In a second window, run `powershell -ExecutionPolicy Bypass -File server\share.ps1`. It shows an address and the password. Keep it open.
-4. In the app, open **Settings > For testers** and enter both.
+1. Install it once: `winget install Cloudflare.cloudflared`.
+2. From the project folder, run `powershell -ExecutionPolicy Bypass -File server\share.ps1`. It starts the server too, if it is not
+   running. The first time, it makes a password and saves it in `.env`. Then it shows a square code.
+3. In the app, open **Settings > Connect without a cable** (at the bottom) and take a photo of the code. It says **Connected**.
 
-The address is new each time. Anyone who has the address and the password can use up your Sarvam credits, so
-give them only to people you trust, and change the password afterwards.
+Keep that window open and the laptop awake: the laptop is still the server. The address is new each time, so take a new photo
+after you start it again. To go back to the cable, empty the **Server address** box.
+
+Anyone who has the address and the password can use up your Sarvam credits, so show the code only to people you trust. To
+change the password, empty `APP_TOKEN=` in `.env`, close the server, and run the command again.
 
 To give the app to someone without a laptop, build it with `.\gradlew assembleRelease` and send them the file ending in
 `arm64-v8a-release.apk` from `android\app\build\outputs\apk\release` (almost every phone since 2017 can use it). They open it on the phone
@@ -239,19 +246,18 @@ cd android
 
 ## Limits
 
-- Speech is processed on Sarvam's servers, not on the phone. When you speak, names of up to 41 launchable apps are also sent to Sarvam to help recognise them. The screen is also processed there: the title and names of buttons while
-  teaching, and **all the words on the screen while it does a task**. Text already typed in boxes is left out,
+- Speech is processed on Sarvam's servers, not on the phone. When you speak, names of up to 41 launchable apps are also sent to Sarvam to help recognise them. The screen is also processed there: **all the words on the screen while it does a task**. Text already typed in boxes is left out,
   and numbers that look like card numbers or codes are hidden.
 - Each photo has to be looked at once before it can be found, about 11 a second on our phone. KaryaAI starts on this by itself once
   Photos is allowed, for the newest 5,000, beginning with those from the camera. If you search before it is done, you get what it has seen so far, and more appears as it goes on.
 - Do-mode diagnostic logs are stored locally in `server/logs/` and can contain screen text, messages and model responses. The folder is ignored by Git, and records older than 3 days are deleted when a new day's first task runs.
-- KaryaAI works only while you use it. Screen access goes off 2 minutes after you finish, or when the phone locks, and the floating mic goes with it. Turn it on again
-  the same way as after a payment, below. To keep it on, turn off **Only while I am using it** in Settings.
+- Screen access stays on, so that you don't have to turn it on each time. KaryaAI reads the screen only while it does something you asked for. To have the access go off 2 minutes after
+  you finish and when the phone locks, turn on **Only while I am using it** in Settings.
 - Reminders come through Android's alarms. An app's time limit can be noticed up to about 5 minutes late, and a battery saver that stops apps in the background can stop the reminders until you open KaryaAI again.
 - Payment apps can refuse to work while KaryaAI can see the screen, so it switches that access off when one it knows opens. Android lets only you
   turn it on again: tap the notification, or hold both volume keys if you set up that shortcut on KaryaAI's accessibility page. For other payment apps, use
   **Switch screen access off now** in Settings first. If the app still refuses, close it fully and open it again.
-- It can't use things that are only a picture, such as most games. It can do a long press, a sideways swipe or a drag, but not teach one.
+- It can't use things that are only a picture, such as most games.
 - Words in a photo are read on the phone, by Google's ML Kit (which may send Google figures about its own use, but not the photo). The words then go to Sarvam to be explained or read aloud. The photo does not. It reads English and the Devanagari script (Hindi, Marathi), not other Indian scripts.
 - If fact checks are turned on, the search words go from our server to Wikipedia, with the contact you filled in. Without a clear answer there, KaryaAI says that it could not check.
 - The chat is kept on the phone until you start a new one.
