@@ -8,7 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from karya import facts, operate, pages
-from karya.agent import Agent
+from karya.agent import Agent, _form_goal
 from karya.api import create_app
 from karya.official import SITES
 from karya.phrases import PHRASES
@@ -337,10 +337,20 @@ def test_a_word_in_two_scripts_is_repaired(wrote, meant):
     assert one_script(wrote) == meant
 
 
+@pytest.mark.parametrize("said", ["this screen", "current"])
 @pytest.mark.parametrize("mode, tool", [("do", "use_phone"), ("teach", "guide")])
-def test_a_task_can_start_on_the_open_screen(mode, tool):
-    _, r = handle(tool_call("use_phone", {"goal": "Pin the note School notes", "app": "this screen"}), mode=mode)
+def test_a_task_can_start_on_the_open_screen(mode, tool, said):
+    _, r = handle(tool_call("use_phone", {"goal": "Pin the note School notes", "app": said}), mode=mode)
     assert (r.action.tool, r.action.args["app"]) == (tool, HERE)
+
+
+@pytest.mark.parametrize("details", ["none", "last name: Bob", "name: Asha Devi, village: Rampur"])
+def test_filling_a_whole_form_is_not_taken_for_one_box(details):
+    goal = _form_goal(details)
+    lines = [{"id": -1, "label": "Last name Required question", "kind": "text"}]
+    typed = ["typed 'Bob' into Last name Required question — Your answer"]
+    assert operate._completed_single_form_entry(goal, typed, [{"action": "type", "outcome": "changed"}]) == ""
+    assert operate._visible_inaccessible_form_field(goal, lines) == ""
 
 
 # -- looking after the user ----------------------------------------------------

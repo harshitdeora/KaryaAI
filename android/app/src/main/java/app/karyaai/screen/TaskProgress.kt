@@ -13,7 +13,8 @@ internal class LoopDetector {
         return count >= 3
     }
 
-    fun forget() {
+    /** A verified edit or an answer from the user is progress, even when the screen stays the same. */
+    fun progressed() {
         previous = null
         count = 0
     }

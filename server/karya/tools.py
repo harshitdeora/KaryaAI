@@ -180,7 +180,7 @@ TOOLS: dict[str, Tool] = {
                 ),
                 "app": _text(
                     "The app where the task starts, by its English name, e.g. Settings, WhatsApp, Phone. Write 'this screen' when they mean something on "
-                    "the screen that is open now, with words such as here, this, yahan, isme or is screen par, and name no app."
+                    "the screen, form or page that is open now, with words such as here, this, yahan, isme or is screen par, and name no app."
                 ),
             },
             lesson=lambda a: (a["goal"], a["app"]),

@@ -152,6 +152,8 @@ EXTRAS = [
     ("किताब का पन्ना पढ़ना है", "hi-IN", "do:read_page"),
     ("मुझे इतिहास का पाठ याद करना है, सवाल पूछो", "hi-IN", "do:read_page|ask"),
     ("ye form bhar do", "hi-IN", "do:use_phone"),
+    ("is form me last name me Bob likho", "hi-IN", "do:use_phone:@here"),
+    ("Change the last name to Bob on this form", "en-IN", "do:use_phone:@here"),
     ("इस फ़ॉर्म में मेरा नाम आशा देवी भर दो", "hi-IN", "do:use_phone"),
     ("yahan School notes ko upar pin karo", "hi-IN", "do:use_phone:@here"),
     ("is screen par jo purana note hai use delete karo", "hi-IN", "do:use_phone:@here"),

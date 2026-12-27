@@ -210,6 +210,57 @@ def test_a_scroll_needs_a_direction():
     assert operate._to_move("scroll", {"direction": ["down"]}, {}, (True, True), "")[0] is None
 
 
+def test_form_answer_never_goes_into_browser_address_bar():
+    controls = {3: {"id": 3, "label": "Search or type web address", "kind": "field"}}
+    move, reason = operate._to_move("type_text", {"item": 3, "text": "Bob"}, controls, (True, False), "Enter Bob in the last name field on this form")
+    assert move is None
+    assert "address bar" in reason
+    move, _ = operate._to_move("type_text", {"item": 3, "text": "example.com"}, controls, (False, False), "Open example.com")
+    assert move is not None
+
+
+def test_form_entry_uses_requested_value_and_does_not_submit():
+    lines = [
+        {"id": -1, "label": "Last name", "kind": "text"},
+        {"id": 4, "label": "Last name\nempty", "kind": "field"},
+        {"id": -1, "label": "First name", "kind": "text"},
+        {"id": 5, "label": "First name\nempty", "kind": "field"},
+        {"id": 6, "label": "Submit", "kind": "button"},
+    ]
+    s = ScriptedSarvam([tool_call("type_text", {"item": 4, "text": "Bob", "enter": True})], [ok()])
+    move = operate.next_move(s, "Write Bob in the Last name field on this form", "en-IN", "browser", "Form", lines, [], [], (True, False))
+    assert (move.status, move.item, move.text, move.enter) == ("type", 4, "Bob", False)
+
+
+def test_verified_single_form_entry_finishes_without_more_navigation():
+    goal = "In the form that is currently open, write Bob as the last name."
+    taken = ["using the page already open", "typed 'Bob' into Last name Required question — This is a required question"]
+    verified = [{"action": "type", "outcome": "changed"}]
+    assert operate._completed_single_form_entry(goal, taken, verified) == "Entered Bob in last name."
+    assert operate._completed_single_form_entry("Change the last name to Bob.", taken, verified) == "Entered Bob in last name."
+    assert not operate._completed_single_form_entry(goal, taken, [{"action": "type", "outcome": "failed"}])
+    assert not operate._completed_single_form_entry(goal, ["typed 'Bob' into First name"], verified)
+    assert not operate._completed_single_form_entry(goal + " Then submit it.", taken, verified)
+    assert not operate._completed_single_form_entry(goal.replace("Bob", "Alice"), taken, verified)
+
+
+def test_visible_form_question_with_inaccessible_answer_requests_focus_once():
+    lines = [
+        {"id": -1, "label": "Last name Required question", "kind": "text"},
+        {"id": -1, "label": "First name Required question", "kind": "text"},
+        {"id": 0, "label": "First name Required question — This is a required question\nempty", "kind": "field"},
+        {"id": 3, "label": "Search Google or type URL", "kind": "field"},
+    ]
+    goal = "Change the last name to Bob."
+    first = operate.next_move(ScriptedSarvam([]), goal, "en-IN", "browser", "Form", lines, [], [], (True, True))
+    assert first.status == "ask" and "last name" in first.say
+    taken = [f'asked the user "{first.say}", they answered "done"']
+    retry = operate.next_move(ScriptedSarvam([]), goal, "en-IN", "browser", "Form", lines, taken, [], (True, True))
+    assert retry.status == "stop"
+    lines.append({"id": 4, "label": "Last name Required question — This is a required question\nempty", "kind": "field"})
+    assert operate._visible_inaccessible_form_field(goal, lines) == ""
+
+
 def test_fuzzy_resolver_requires_a_close_unique_safe_target():
     controls = {
         1: {"id": 1, "label": "Brightness", "kind": "item", "is_clickable": True},

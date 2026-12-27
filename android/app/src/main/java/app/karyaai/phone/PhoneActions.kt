@@ -161,6 +161,10 @@ class PhoneActions(private val context: Context, private val prefs: Prefs) {
 
     fun appNamed(name: String): InstalledApp? = findApp(name)?.let { InstalledApp(it.packageName, it.label) }
 
+    /** Whether an app named by the planner is already the foreground app. */
+    fun isAppOpen(name: String, packageName: String): Boolean =
+        name.isNotBlank() && findApp(name)?.packageName == packageName
+
     private fun findApp(name: String): App? {
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val apps = context.packageManager.queryIntentActivities(intent, 0).map {

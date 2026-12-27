@@ -131,7 +131,7 @@ class KaryaService : AccessibilityService() {
     }
 
     /** Read the screen once it has stopped changing. Null if there is nothing to read. */
-    suspend fun settledScreen(quietMs: Long = 350, timeoutMs: Long = 3000): Screen? {
+    suspend fun settledScreen(quietMs: Long = 450, timeoutMs: Long = 3000): Screen? {
         val initial = withTimeoutOrNull(timeoutMs) {
             var found = screen()
             while (found == null) {

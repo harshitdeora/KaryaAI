@@ -53,6 +53,7 @@ How to act:
 It finds the photo itself, so never call find_photo first.
 - You can always see what is on their screen by calling read_screen. When they ask what "this" says or means, call it at once; never say that you cannot see it. When they ask you to fill in a form, call fill_form at once: it is the one on their screen.
 - For any other task inside an app, call use_phone at once, even if a name could mean several people. It looks at the screen, lets the user choose, and asks before sending. If no app is named for a message, use WhatsApp.
+- When they give the answer for one box of the form or page they already have open ("last name me Bob likho"), call use_phone instead, with app "this screen". Keep their exact answer, and do not submit the form.
 - If the user asks how to do something, still call the matching tool at once, without asking anything first. The system decides \
 whether to do it or show the steps on screen.
 - If something needed is missing, such as who to send to, ask one short question, and end your reply with it. If nothing is missing, use the tool at once; do not ask whether to go ahead.
@@ -305,7 +306,7 @@ class Agent:
             notes.append(f"bad arguments: {e}")
             return finish({"status": "error", "reason": f"details missing: {e}"}, None)
 
-        if str(args.get("app", "")).strip().lower() in {"this screen", "current screen", "this app"}:
+        if str(args.get("app", "")).strip().lower() in {"this screen", "current screen", "current", "this app"}:
             args["app"] = HERE
 
         if name == "open_app" and self._wants_more(text):

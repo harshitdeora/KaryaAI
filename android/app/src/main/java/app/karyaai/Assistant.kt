@@ -780,7 +780,10 @@ class Assistant(
     private suspend fun operate(goal: String, start: String): Outcome {
         val service = access() ?: return noAccess()
         // If the app is not there, start from the home screen and let the task find another way.
-        val unopened = openFor(start)
+        // An app that is open already stays on the page it is on.
+        val foreground = service.appRoot()?.packageName?.toString().orEmpty()
+        val alreadyOpen = start != HERE && !start.equals("Settings", ignoreCase = true) && foreground != service.packageName && actions.isAppOpen(start, foreground)
+        val unopened = if (alreadyOpen) null else openFor(start)
         if (unopened != null && start == HERE) return unopened
         val problem = unopened?.also { openFor("") }?.reason
         val operator = Operator(
@@ -804,7 +807,7 @@ class Assistant(
             },
         )
         return inChat(teaching = false) {
-            operator.run(goal, if (start == HERE) "started on the screen the user has open" else if (problem == null) "opened $start".takeIf { start.isNotEmpty() } else "tried to open $start: $problem")
+            operator.run(goal, if (start == HERE || alreadyOpen) "started on the screen the user has open" else if (problem == null) "opened $start".takeIf { start.isNotEmpty() } else "tried to open $start: $problem")
         }
     }
 

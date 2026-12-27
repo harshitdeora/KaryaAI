@@ -130,9 +130,10 @@ object ScreenReader {
             }
             if (node.viewIdResourceName?.substringAfter('/')?.startsWith("permission_allow") == true) asksPermission = true
             if (node.isScrollable && !isSlider(node) && !movesSideways(node)) scrollers += node
+            val fieldLabel = if (node.isEditable) contextualFieldLabel(label(node), parts.lastOrNull()?.takeIf { it.item == null }?.text) else ""
             if (node.isEditable || node.isPassword) {
                 facts += Guard.Facts(
-                    listOfNotNull(node.hintText, node.contentDescription, node.viewIdResourceName?.substringAfter('/')?.replace('_', ' '))
+                    listOfNotNull(fieldLabel, node.hintText, node.contentDescription, node.viewIdResourceName?.substringAfter('/')?.replace('_', ' '))
                         .joinToString(" "),
                     node.isPassword, node.isEditable,
                 )
@@ -141,7 +142,7 @@ object ScreenReader {
             val usable = node.isEnabled && (node.isClickable || node.isEditable || isSlider(node) || (node.isCheckable && !insideItem))
             if (usable) {
                 // Android writes "Wi-Fi" with a special hyphen. Use the plain one.
-                val label = label(node).replace('\u2011', '-').replace('\u00a0', ' ')
+                val label = (if (node.isEditable) fieldLabel else label(node)).replace('\u2011', '-').replace('\u00a0', ' ')
                 if (label.isNotBlank() && !Rect().also(node::getBoundsInScreen).isEmpty) {
                     // In Settings the row takes the tap, but the switch inside it knows whether it is on.
                     val switch = if (node.isCheckable) node else innerSwitch(node)
@@ -246,7 +247,7 @@ object ScreenReader {
 
     /** What a person would call this: its own words, else the words inside it. Never what someone typed. */
     private fun label(node: AccessibilityNodeInfo): String {
-        if (node.isEditable) return (node.hintText ?: node.contentDescription ?: "Text box").toString()
+        if (node.isEditable) return fieldHint(node.hintText, node.contentDescription)
         val own = node.contentDescription?.toString() ?: node.text?.toString()
         if (!own.isNullOrBlank()) return own.trim()
         val words = mutableListOf<String>()
@@ -262,3 +263,14 @@ object ScreenReader {
     @Suppress("DEPRECATION") // getChecked() replaces this only from Android 16 on.
     private fun checked(node: AccessibilityNodeInfo) = node.isChecked
 }
+
+/** Browser forms often give every answer box the same generic accessibility hint. */
+internal fun contextualFieldLabel(label: String, previousText: String?): String {
+    val question = previousText?.trim().orEmpty()
+    val generic = label.trim().lowercase() in setOf("this is a required question", "your answer") ||
+        (label == "Text box" && question.contains("required question", ignoreCase = true))
+    return if (generic && question.isNotEmpty() && question.length <= 120) "$question — $label" else label
+}
+
+internal fun fieldHint(hint: CharSequence?, description: CharSequence?): String =
+    listOfNotNull(hint, description).map { it.toString().trim() }.firstOrNull { it.isNotEmpty() } ?: "Text box"

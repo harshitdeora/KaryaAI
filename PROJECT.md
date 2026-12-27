@@ -3,9 +3,11 @@
 Everything a teammate needs to know: what we're building, what works, what's next and why we chose it.
 Update this file with every piece of work, in the same commit.
 
-**Last updated:** 27 Dec 2026, 1 PM IST
+**Last updated:** 27 Dec 2026, 2 PM IST
 
 ## Where we are
+
+Form-filling work: Do mode keeps an already-open page, includes additional accessible form controls, associates generic answer hints with nearby questions, treats verified edits and answers as progress, and avoids using a browser address bar for a form answer. Empty accessibility hints no longer make an editable field disappear. The form prompt asks for missing values and confirmation before submission. On a connected Redmi phone, the app entered Bob in the Google Form Last name field and finished, then filled another field and reported completion. A recovery asks the user to select a visible but inaccessible field and stops if it remains inaccessible. Other forms and phone brands still need testing.
 
 The first version of the server and the Android app is written. It runs on a real phone (OnePlus Nord CE5, Android 16)
 with the real Sarvam API and real speech. Checked on that phone: the alarm (by
@@ -30,7 +32,7 @@ on the emulator, and some of it not even there: see the to-do list.
 
 New on 27 Dec: KaryaAI is now a small character with a face, and it looks after the user: water, rest from the screen, bedtime,
 a daily time limit for an app, and focus time. All of it can be asked for by voice or set on one page. Tried on the emulator only,
-from typed text. Tests: 299 for the server and 65 for the app, all passing.
+from typed text. Tests: 308 for the server and 67 for the app, all passing.
 
 **Next up:** the real phone. WhatsApp first, then tasks by voice, then the new features. After that, one try over the internet with `server/share.ps1`.
 
@@ -333,6 +335,10 @@ what they got right and missed.
 Newest first.
 
 ### 27 Dec
+- Merged `main` (Harshit's form filling) into `first-version`. Where both had built the same thing, one is left: "this screen" is the name for the page that is open ("current" means the same), and one way to say that a task is moving on. An app that is already open stays on its page.
+- What KaryaAI typed is remembered by the name of the box, not its place on the screen, so filled boxes are still known after scrolling or when the keyboard opens.
+- Tried on the emulator with a practice form laid out like a Google Form: one box was filled at the first try, and a whole form got its three required boxes. It was not submitted. Two gaps: it asked for a village it had been told, and after the last required box it scrolled around and asked what to do, instead of finishing. A form that keeps the required mark (*) apart from the question loses the box names.
+- Checks after the merge: extras 31 of 31 with two new form requests, screens 59 of 60, requests 76, 77 and 79 of 81 in three runs. Just before the merge: 78 and 80. Close enough to be chance, but worth another look.
 - KaryaAI has a face now, and looks after the user. Say "har ghante paani yaad dilana", "Instagram din me 30 minute", "25 minute padhai karni hai", "aaj kitna phone chalaya", or open **I look after you** from the home screen. Everything is off until turned on. Two new permissions are explained there: notifications, and Android's record of time in apps.
 - It is better company: it tells a joke, a riddle or a story when asked. Before, it said that it could not tell jokes.
 - Tried on the emulator with the real models, from typed text: opening YouTube during focus time brought the call back within a few seconds, and the reminders for an app's limit, rest and water came by themselves, within about 5 minutes. Bedtime has only been tested in code.
