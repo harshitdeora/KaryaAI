@@ -72,6 +72,7 @@ data class ScreenElement(
 @Serializable
 data class ActStep(
     val status: String,
+    val formField: String = "",
     val say: String = "",
     val item: Int? = null,
     /** Where to drop it, for a drag. */
@@ -107,6 +108,20 @@ data class TaskStep(
     val step: Int, val screenSig: String, val action: String, val nodeId: Int?, val outcome: String, val afterSig: String = "",
 )
 
+/** The pending answer lives only for this task. Never carry an Android node number between captures. */
+@Serializable
+data class FormProgress(
+    val filled: List<String> = emptyList(),
+    val skipped: List<String> = emptyList(),
+    val field: String = "",
+    val answer: String = "",
+) {
+    fun advance(name: String, skip: Boolean = false) = FormProgress(
+        filled = if (skip) filled else (filled + name).distinct(),
+        skipped = if (skip) (skipped + name).distinct() else skipped - name,
+    )
+}
+
 @Serializable
 private data class ActBody(
     val session: String,
@@ -120,6 +135,7 @@ private data class ActBody(
     val screenSig: String,
     val canScrollDown: Boolean,
     val canScrollUp: Boolean,
+    val form: FormProgress?,
 )
 
 @Serializable
@@ -213,14 +229,15 @@ class KaryaApi(private val prefs: Prefs, private val context: Context) {
 
     suspend fun act(
         goal: String, screen: String, title: String, lines: List<ScreenElement>, taken: List<String>, seen: List<String>,
-        history: List<TaskStep>, screenSig: String, down: Boolean, up: Boolean,
-    ): ActStep = decode(post("/v1/act", encode(ActBody(prefs.session, goal, screen, title, lines, taken, seen, history, screenSig, down, up))))
+        history: List<TaskStep>, screenSig: String, down: Boolean, up: Boolean, form: FormProgress? = null,
+    ): ActStep = decode(post("/v1/act", encode(ActBody(prefs.session, goal, screen, title, lines, taken, seen, history, screenSig, down, up, form))))
 
     /** What the user said or typed when a task asked them something. */
-    suspend fun heard(question: String, wav: ByteArray? = null, text: String = ""): Heard {
+    suspend fun heard(question: String, wav: ByteArray? = null, text: String = "", formAnswer: Boolean = false): Heard {
         val body = MultipartBody.Builder().setType(MultipartBody.FORM)
             .addFormDataPart("session", prefs.session)
             .addFormDataPart("question", question.take(400))
+            .addFormDataPart("form_answer", formAnswer.toString())
         if (wav != null) body.addFormDataPart("audio", "speech.wav", wav.toRequestBody("audio/wav".toMediaType())) else body.addFormDataPart("text", text)
         return decode(post("/v1/answer", body.build()))
     }

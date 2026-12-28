@@ -85,6 +85,9 @@ class OverlayState {
     }
 }
 
+internal suspend fun <T> OverlayState?.performOnce(action: suspend () -> T): T =
+    if (this == null) action() else outOfTheWay(action)
+
 /** The floating mic, the panel that opens from it, and the pen mark, over other apps. */
 class Overlay(private val service: KaryaService, private val app: KaryaApp) {
     val state = OverlayState()

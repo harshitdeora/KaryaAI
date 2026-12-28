@@ -68,6 +68,7 @@ data class Card(
     val photo: Uri? = null,
     val yesNo: Boolean = true,
     val options: List<String> = emptyList(),
+    val formAnswer: Boolean = false,
 )
 
 data class AssistantState(
@@ -151,7 +152,7 @@ class Assistant(
     private val aloud get() = spoken || prefs.speakAll.value
 
     /** A task has stopped to ask the user something. */
-    private class Question(val text: String, val confirm: Boolean, var typing: Boolean) {
+    private class Question(val text: String, val confirm: Boolean, var typing: Boolean, val formAnswer: Boolean) {
         val answer = CompletableDeferred<Answer>()
         val listen = Channel<Unit>(Channel.CONFLATED)
     }
@@ -194,6 +195,7 @@ class Assistant(
         val words = text.trim().ifEmpty { return }
         val asked = question
         when {
+            asked?.formAnswer == true -> pick(words)
             asked != null -> typedAnswer(words, asked.text) { asked.answer.complete(it) }
             _state.value.held || _state.value.phase.working -> {
                 hold()
@@ -760,7 +762,7 @@ class Assistant(
         "start_focus" -> focus(action.number("minutes") ?: -1)
         "my_day" -> myDay(action.text("what"))
         "open_site" -> if (actions.openSite(action.text("url"))) Outcome("opened_site", detail = "the official website of ${action.text("name")}") else Outcome.failed("no browser opened the website")
-        "use_phone" -> operate(action.text("goal"), action.text("app"))
+        "use_phone" -> operate(action.text("goal"), action.text("app"), action.text("form") == "true")
         else -> Outcome.failed("this version of the app cannot do that")
     }
 
@@ -950,7 +952,7 @@ class Assistant(
         "hold" -> words().getString(R.string.step_hold, name)
         "drag" -> words().getString(R.string.step_drag, name)
         "swipe_left", "swipe_right" -> words().getString(R.string.step_swipe)
-        "type" -> words().getString(R.string.step_type, text)
+        "type" -> words().getString(R.string.step_type, formField.ifBlank { text })
         "slide" -> words().getString(R.string.step_slide, name, percent)
         "scroll_down", "scroll_up" -> words().getString(R.string.step_scroll)
         "back" -> words().getString(R.string.step_back)
@@ -960,7 +962,7 @@ class Assistant(
     private fun noAccess() = Outcome.failed("the user must first turn on screen access for KaryaAI, on the screen now open")
 
     /** Do the task on the screen, one step at a time. */
-    private suspend fun operate(goal: String, start: String): Outcome {
+    private suspend fun operate(goal: String, start: String, guidedForm: Boolean = false): Outcome {
         val service = access() ?: return noAccess()
         // If the app is not there, start from the home screen and let the task find another way.
         // An app that is open already stays on the page it is on.
@@ -991,7 +993,8 @@ class Assistant(
             },
         )
         return inChat {
-            operator.run(goal, if (start == HERE || alreadyOpen) "started on the screen the user has open" else if (problem == null) "opened $start".takeIf { start.isNotEmpty() } else "tried to open $start: $problem")
+            val first = if (start == HERE || alreadyOpen) "started on the screen the user has open" else if (problem == null) "opened $start".takeIf { start.isNotEmpty() } else "tried to open $start: $problem"
+            operator.run(goal, first, guidedForm)
         }
     }
 
@@ -1001,11 +1004,12 @@ class Assistant(
      */
     private suspend fun askUser(step: ActStep): Answer? = coroutineScope {
         gate()
-        val asked = Question(step.say, step.confirm, typing = !spoken)
+        val asked = Question(step.say, step.confirm, typing = !spoken, formAnswer = step.formField.isNotBlank() && !step.confirm)
         question = asked
         chat.reply(step.say, step.language)
         _state.update {
-            it.copy(phase = if (aloud) Phase.Speaking else Phase.Idle, heard = "", reply = step.say, card = Card(step.say, yesNo = step.confirm, options = step.options))
+            it.copy(phase = if (aloud) Phase.Speaking else Phase.Idle, heard = "", reply = step.say,
+                card = Card(step.say, yesNo = step.confirm, options = step.options, formAnswer = asked.formAnswer))
         }
         val voice = launch {
             // Tapping the mic cuts the question short.
@@ -1022,7 +1026,7 @@ class Assistant(
                     val speech = if (!asked.typing && recorder.allowed) listen() else null
                     if (speech != null) {
                         _state.update { it.copy(phase = Phase.Thinking) }
-                        val said = api.heard(step.say, speech)
+                        val said = api.heard(step.say, speech, formAnswer = asked.formAnswer)
                         if (said.answer == "new" && !asked.answer.isCompleted) {
                             request(said.heard, voice = true)
                             return@launch

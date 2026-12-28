@@ -10,6 +10,13 @@ import app.karyaai.phone.sameApp
 import app.karyaai.screen.Guard
 import app.karyaai.screen.Guard.Facts
 import app.karyaai.screen.mostlySame
+import app.karyaai.screen.OverlayState
+import app.karyaai.screen.FormPage
+import app.karyaai.screen.performOnce
+import app.karyaai.screen.safeFormStep
+import app.karyaai.screen.contextualFieldLabel
+import app.karyaai.net.ActStep
+import app.karyaai.net.FormProgress
 import app.karyaai.ui.Lesson
 import app.karyaai.voice.SpeechDetector
 import org.junit.Assert.assertEquals
@@ -379,6 +386,49 @@ class LoopDetectorTest {
 }
 
 class FormFieldLabelTest {
+    @Test fun aHiddenToolbarIsAllowedButASwitchedTabIsNot() {
+        val page = FormPage("browser", "Form", 1, "example.test/one")
+        assertTrue(page.matches(FormPage("browser", "Form", 1, null)))
+        assertFalse(page.matches(FormPage("browser", "Form", 1, "example.test/two")))
+        assertFalse(page.matches(FormPage("browser", "Form", 2, null)))
+    }
+
+    @Test fun handlesRequiredMarkersAndExplicitLabelLinks() {
+        assertEquals("Last name * — Your answer", contextualFieldLabel("Your answer", "*", "Last name"))
+        assertEquals("गाँव * — आपका जवाब", contextualFieldLabel("आपका जवाब", "अनिवार्य", "गाँव"))
+        assertEquals("Town *", contextualFieldLabel("Your answer", "Other question", linked = "Town *"))
+        assertEquals("City *", contextualFieldLabel("City", "Section 1", requiredByApp = true))
+        assertEquals("City * — Enter your answer", contextualFieldLabel("Enter your answer", "City", requiredByApp = true))
+    }
+
+    @Test fun formOnlyUsesTheMatchingBoxAndNeverSubmits() {
+        val edit = ActStep("type", formField = "Last name", text = "Bob", language = "en-IN")
+        val label = "Last name Required question — Your answer"
+        assertTrue(safeFormStep(edit, "field", label, ""))
+        assertFalse(safeFormStep(edit, "field", "First name *", ""))
+        assertFalse(safeFormStep(edit, "field", "Last name at birth *", ""))
+        assertFalse(safeFormStep(edit, "field", label, "Smith"))
+        assertTrue(safeFormStep(edit.copy(confirm = true), "field", label, "Smith"))
+        assertFalse(safeFormStep(edit.copy(enter = true), "field", label, ""))
+        assertFalse(safeFormStep(edit.copy(status = "tap"), "button", "Submit", ""))
+    }
+
+    @Test fun aCorrectionCountsOnceAndClearsThePendingAnswer() {
+        val original = FormProgress(filled = listOf("First"), skipped = listOf("Last"), field = "City", answer = "Change Last to Bob")
+        val corrected = original.advance("Last").advance("Last")
+        assertEquals(FormProgress(filled = listOf("First", "Last")), corrected)
+    }
+
+    @Test fun nullSuccessRunsExactlyOnceWithOrWithoutTheFloatingPanel() = kotlinx.coroutines.runBlocking {
+        for (overlay in listOf(OverlayState(), null)) {
+            var calls = 0
+            val result = overlay.performOnce<String?> { calls++; null }
+            assertNull(result)
+            assertEquals(1, calls)
+            assertFalse(overlay?.aside?.value == true)
+        }
+    }
+
     @Test fun `generic answer hint retains the preceding question`() {
         assertEquals("Last name Required question — This is a required question", app.karyaai.screen.contextualFieldLabel("This is a required question", "Last name Required question"))
         assertEquals("Search", app.karyaai.screen.contextualFieldLabel("Search", "Last name"))

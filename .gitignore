@@ -10,6 +10,7 @@ __pycache__/
 
 # Android
 .gradle/
+.kotlin/
 build/
 local.properties
 *.apk

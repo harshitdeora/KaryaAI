@@ -7,9 +7,9 @@ Update this file with every piece of work, in the same commit.
 
 ## Where we are
 
-**Guided forms** run on the page the user has open. The server selects a visible required text box, checks the question or edit with Prism, and offers Explain and Skip. The user can also name a single field. Before overwriting a value, KaryaAI asks for confirmation. It leaves submission and unsupported controls to the user.
+**Guided forms** run on the page the user has open. Android keeps a list of verified and skipped field names for the current task. The server selects a visible required text box, checks the question or edit with Prism, and offers Explain and Skip. The user can also name a single field. Before overwriting a value, KaryaAI asks for confirmation. It leaves submission and unsupported controls to the user.
 
-Form step diagnostics retain status and timing without the answer or model transcript.
+The operator verifies that the target still matches the capture before acting and reads back each edit. It tries direct text entry on form controls so the keyboard does not hide the next field. A successful action with a null return value used to run twice when the overlay was present. The operator now runs it once. Form step diagnostics retain status and timing without the answer or model transcript.
 
 The first version of the server and the Android app is written. It runs on a real phone (OnePlus Nord CE5, Android 16)
 with the real Sarvam API and real speech. Checked on that phone: the alarm (by

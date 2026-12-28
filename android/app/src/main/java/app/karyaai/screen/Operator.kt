@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.Bundle
 import android.view.accessibility.AccessibilityNodeInfo
 import app.karyaai.net.ActStep
+import app.karyaai.net.FormProgress
 import app.karyaai.net.KaryaApi
 import app.karyaai.net.Outcome
 import app.karyaai.net.ScreenElement
@@ -54,7 +55,9 @@ class Operator(
     /** What we typed ourselves, by box. Anything else in a text box stays on the phone. */
     private val typed = mutableSetOf<Typed>()
 
-    suspend fun run(goal: String, start: String?): Outcome {
+    suspend fun run(goal: String, start: String?, guidedForm: Boolean = false): Outcome {
+        var form = if (guidedForm) FormProgress() else null
+        var formPage: FormPage? = null
         start?.let { taken += it }
         service.awaitOtherApp()
         var withoutChange = 0
@@ -81,7 +84,7 @@ class Operator(
                     }
                 }
                 doubted = null
-                if (loops.observe(screen.contentSignature)) return Outcome.failed("the same screen kept appearing, so the task was stopped")
+                if (loops.observe(screen.progressSignature)) return stopped("the page stopped moving. Ask the user to bring the next option into view and try again")
                 if (screen.packageName == service.packageName) {
                     val ourName = service.applicationInfo.loadLabel(service.packageManager).toString()
                     if (taken.lastOrNull() in setOf("tapped $ourName", "opened $ourName")) return Outcome.done("$ourName is open now")
@@ -103,13 +106,30 @@ class Operator(
                     return@repeat
                 }
 
+                if (guidedForm || formPage != null) {
+                    val here = screen.formPage()
+                    if (formPage?.matches(here) == false) return stopped("the page changed. Return to the form and start again")
+                    if (formPage == null || here.address != null) formPage = here
+                }
                 val step = api.act(
-                    goal, screen.packageName, screen.title, budgetScreen(screen.lines(typed)), taken.takeLast(40).map { it.take(400) }, // the server takes no more
+                    goal, screen.packageName, screen.title, budgetScreen(screen.lines(if (guidedForm) emptySet() else typed)), taken.takeLast(40).map { it.take(400) },
                     (seen - screen.fullLabels.toSet()).toList().takeLast(60), history.takeLast(5), screen.fullSignature.toString(),
-                    screen.canScrollDown, screen.canScrollUp,
+                    screen.canScrollDown, screen.canScrollUp, form,
                 )
                 hold()
+                val item = step.item?.let { id -> screen.items.firstOrNull { it.id == id } ?: return@repeat }
+                if (step.formField.isNotBlank() && formPage == null) formPage = screen.formPage()
+                if ((guidedForm || step.formField.isNotBlank()) && !safeFormStep(step, item?.kind, item?.label, item?.words)) {
+                    return stopped("I couldn't match the answer to a safe form field. Please check the form.")
+                }
                 when (step.status) {
+                    "review" -> return Outcome.done(step.detail)
+                    "skip" -> {
+                        if (form?.field != step.formField) return stopped("the question changed while skipping")
+                        form = form.advance(step.formField, skip = true)
+                        loops.progressed()
+                        return@repeat
+                    }
                     "done" -> return Outcome.done(step.detail)
                     "shown" -> return Outcome.shown(step.detail)
                     "unsure" -> return Outcome("unsure", detail = step.detail)
@@ -117,14 +137,22 @@ class Operator(
                     "ask" -> {
                         val question = screen.fullSignature to step.say.trim().lowercase()
                         if (!answeredQuestions.add(question)) return stopped("the same question was repeated without progress, so the task was stopped")
+                        if (guidedForm && item != null) {
+                            val fresh = service.screen() ?: return@repeat
+                            if (fresh.isPrivate || !stillFits(screen, fresh, item, false)) return@repeat
+                            service.overlayState?.mark(item.bounds)
+                        }
                         val answer = ask(step) ?: return Outcome("cancelled", reason = "you asked \"${step.say}\" but got no answer, so you did not go on")
-                        taken += "asked the user \"${step.say}\", they answered \"${answer.words}\""
+                        service.overlayState?.clear()
+                        if (guidedForm) {
+                            if (answer.words.length > 1000) return stopped("this answer is too long. Enter it yourself")
+                            form = form?.copy(field = step.formField, answer = answer.words)
+                        } else taken += "asked the user \"${step.say}\", they answered \"${answer.words}\""
                         loops.progressed() // the screen is the same, but we now know more
                         return@repeat
                     }
                 }
 
-                val item = step.item?.let { id -> screen.items.firstOrNull { it.id == id } ?: return@repeat }
                 val onto = step.onto?.let { id -> screen.items.firstOrNull { it.id == id } ?: return@repeat }
                 // The last word on money is here on the phone.
                 if (item != null && step.status in PRESSES && Guard.isPayButton(item.fullLabel)) {
@@ -137,6 +165,7 @@ class Operator(
                     service.overlayState?.clear()
                     if (answer.yes == false) return Outcome("cancelled")
                     if (answer.yes != true) {
+                        if (step.formField.isNotBlank()) return stopped("the edit was not confirmed. Check the form before continuing")
                         taken += "asked the user \"${step.say}\", they did not agree and said \"${answer.words}\""
                         return@repeat
                     }
@@ -152,16 +181,22 @@ class Operator(
                 onStep(step, item?.name.orEmpty())
                 if (item != null) {
                     service.overlayState?.mark(item.bounds)
-                    delay(350) // long enough to see what is being pressed
+                    delay(if (step.status == "type") 120 else 250)
                     service.overlayState?.clear()
                 }
                 hold()
                 // The screen can change while the mark is shown. Check again immediately before acting.
                 val beforeAct = service.screen()
-                if (beforeAct == null || beforeAct.isPrivate || !stillFits(screen, beforeAct, item, step.confirm)) return@repeat
+                if (beforeAct == null || beforeAct.isPrivate || beforeAct.asksPermission ||
+                    !stillFits(screen, beforeAct, item, step.confirm) ||
+                    (onto != null && !stillFits(screen, beforeAct, onto, step.confirm))) return@repeat
                 service.expectChange()
-                val act = suspend { perform(step, item, onto, beforeAct) }
-                var problem = service.overlayState?.outOfTheWay(act) ?: act()
+                // A null result means success. Falling back on null would run every successful action twice.
+                var problem = service.overlayState.performOnce { perform(step, item, onto, beforeAct) }
+                if (guidedForm && step.status == "type") {
+                    if (problem != null) return stopped(problem)
+                    form = form?.advance(step.formField)
+                }
                 var after = if (problem == null || problem == NO_EFFECT) waitForChange(beforeAct, if (step.status == "tap") 2000 else 1500) else service.screen()
                 // Nothing to read any more means that something else has come up, not that nothing happened.
                 var changed = if (after == null) problem == null else after.fullSignature != beforeAct.fullSignature
@@ -185,6 +220,7 @@ class Operator(
                 val scrolled = step.status.startsWith("scroll")
                 if (scrolled) seen += screen.fullLabels.map { it.replace('\n', ' ').take(100) } else if (changed) seen.clear()
                 taken += when {
+                    guidedForm && step.status == "type" -> "verified entry in ${step.formField}"
                     problem != null -> "$what: $problem"
                     // A text box may not show us its words, so silence there is not failure.
                     !changed && step.status != "type" -> "$what, but nothing on the screen changed"
@@ -213,12 +249,13 @@ class Operator(
     private fun stopped(reason: String) = Outcome("stopped", reason = reason)
 
     private fun stillFits(before: Screen, now: Screen, item: Item?, agreed: Boolean): Boolean {
-        if (before.packageName != now.packageName || before.title != now.title) return false
-        if (item == null) return true
+        if (before.packageName != now.packageName || before.title != now.title || before.windowId != now.windowId || now.asksPermission) return false
+        if (item?.kind == "field" && !before.formPage().matches(now.formPage())) return false
+        if (item == null) return before.progressSignature == now.progressSignature
         if (!item.node.refresh() || !item.node.isVisibleToUser) return false
         // Lists reuse their rows, so the same view can now stand for someone else.
-        val same = now.items.firstOrNull { it.bounds == item.bounds && it.kind == item.kind } ?: return false
-        if (same.fullLabel != item.fullLabel || same.on != item.on) return false
+        val same = now.items.singleOrNull { it.node == item.node && it.kind == item.kind } ?: return false
+        if (same.bounds != item.bounds || same.fullLabel != item.fullLabel || same.on != item.on || same.words != item.words) return false
         // A yes was for this message to this person. If a box was edited meanwhile, ask again.
         return !agreed || fields(before) == fields(now)
     }
@@ -253,7 +290,7 @@ class Operator(
             "hold" -> hold(item!!)
             "drag" -> onto != null && onto.node.refresh() && onto.node.isVisibleToUser && drag(item!!, onto)
             "swipe_left", "swipe_right" -> swipe(item, left = step.status == "swipe_left")
-            "type" -> return type(item!!, screen, step.text, step.enter)
+            "type" -> return type(item!!, screen, step.text, step.enter, step.formField.isNotBlank())
             "slide" -> {
                 if (ScreenReader.position(item!!.node) == step.percent) return "it is already there"
                 slide(item.node, step.percent)
@@ -359,28 +396,49 @@ class Operator(
         return finger(GestureDescription.StrokeDescription(line(x, y, x, y), 0, 80)) != null
     }
 
-    private suspend fun type(item: Item, screen: Screen, text: String, enter: Boolean): String? {
+    private suspend fun type(item: Item, screen: Screen, text: String, enter: Boolean, form: Boolean): String? {
         var node = item.node
-        if (!node.isFocused) {
-            fun focused() = service.appRoot()?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
-            val before = focused()
-            node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
-            startTyping(node)
-            delay(300)
-            // Some search boxes open a page of their own, with the real box on it. A box that had the cursor before is another one.
-            val now = focused()
-            if (now != null && now != node && now != before && now.isEditable && !now.isPassword && !(node.refresh() && node.isFocused)) node = now
-        }
+        fun ready() = node.refresh() && node.isEditable && !node.isPassword && node.isEnabled &&
+            node.isVisibleToUser && node.fieldValue() == item.words
+        if (item.kind != "field" || !ready()) return "the field changed before typing"
         val words = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) }
-        if (!node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, words)) return "this box does not accept typing"
-        delay(300)
-        if (!node.refresh()) return "text was entered, but the field could not be checked"
-        val actual = node.text?.toString()
-        if (actual == null || actual != text) return "text was entered, but the field did not confirm the expected text"
+        val focused = node.isFocused
+        // Most form controls accept SET_TEXT directly. Opening the keyboard first can scroll the next question away.
+        val direct = form && !focused && node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, words)
+        if (!direct && !focused) {
+            if (!ready()) return "the field changed before typing"
+            node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+            if (node.refresh() && !node.isFocused && !form) startTyping(node)
+            // The keyboard can move the page. Re-read it and never follow focus into an unrelated box.
+            val fresh = service.settledScreen(quietMs = 120) ?: return "the field disappeared before typing"
+            if (fresh.isPrivate || fresh.asksPermission || !screen.formPage().matches(fresh.formPage())) return "the page changed before typing"
+            val target = fresh.items.singleOrNull { it.kind == "field" && it.node == node && it.label == item.label }
+                ?: return "the field changed when the keyboard opened"
+            node = target.node
+        }
+        if (!direct) {
+            if (!ready()) return "the field changed before typing"
+            if (!node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, words)) return "this box does not accept typing"
+        }
+        val verified = withTimeoutOrNull(1200) {
+            do {
+                delay(80)
+                if (!node.refresh() || node.isPassword || !node.isEditable) return@withTimeoutOrNull false
+            } while (node.fieldValue() != text)
+            true
+        }
+        if (verified != true) return "could not verify the entry. Ask the user to check this field"
+        if (form && !focused && node.isFocused) node.performAction(AccessibilityNodeInfo.ACTION_CLEAR_FOCUS)
+        if (form && node.isContentInvalid) {
+            delay(200) // Some web forms clear a required-field error on blur.
+            if (!node.refresh() || node.fieldValue() != text || node.isContentInvalid) {
+                return "the form did not accept this answer. Check the highlighted field and its format"
+            }
+        }
         typed += screen.typed(item, text)
         if (!enter) return null
         if (Build.VERSION.SDK_INT < 30) return "typed, but this phone does not let you press Enter; use a button or a result on the screen"
-        node.refresh()
+        if (!node.refresh() || !node.isFocused || node.isPassword || node.fieldValue() != text) return "typed, but the search box changed"
         val pressed = node.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
         return if (pressed) null else "typed, but Enter did not work; use a button or a result on the screen"
     }
@@ -468,6 +526,33 @@ internal fun Screen.lines(typed: Set<Typed>): List<ScreenElement> = parts.map { 
         item.fullLabel
     }
     item.element(Guard.mask(label).take(MAX_LABEL), if (item.isOption) "option" else item.kind)
+}
+
+/** A browser can switch tabs without changing the window title. Keep its address on this phone only. */
+internal class FormPage(val app: String, val title: String, val window: Int, val address: String?) {
+    fun matches(other: FormPage) = app == other.app && title == other.title && window == other.window &&
+        (address == null || other.address == null || address == other.address) // the toolbar can scroll away
+}
+
+private val addressIds = setOf("url_bar", "urlbar", "location_bar", "omnibox")
+
+private fun Screen.formPage(): FormPage {
+    val bar = items.firstOrNull { it.kind == "field" && it.node.viewIdResourceName?.substringAfterLast('/') in addressIds }
+    return FormPage(packageName, title, windowId, bar?.words?.takeIf { it.isNotBlank() })
+}
+
+/** Guided forms can fill a named, editable box or scroll. No button presses or keyboard submissions. */
+internal fun safeFormStep(step: ActStep, kind: String?, label: String?, words: String?): Boolean = when (step.status) {
+    "type", "ask" -> {
+        val name = label.orEmpty().substringBefore(" — ").trim().trimEnd(':', ' ')
+        val expected = step.formField
+        val suffix = name.removePrefix(expected).trim(' ', ':')
+        kind == "field" && expected.isNotBlank() && name.startsWith(expected) &&
+            (suffix.isEmpty() || requiredMarker.matches(suffix)) && !step.enter &&
+            (step.status != "type" || step.text.isNotBlank() && (words.isNullOrEmpty() || step.confirm))
+    }
+    "skip", "scroll_down", "review", "stop", "unsure" -> true
+    else -> false
 }
 
 private const val MAX_LABEL = 300

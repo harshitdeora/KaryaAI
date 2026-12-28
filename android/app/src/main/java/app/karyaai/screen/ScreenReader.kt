@@ -1,6 +1,7 @@
 package app.karyaai.screen
 
 import android.graphics.Rect
+import android.os.Build
 import android.view.accessibility.AccessibilityNodeInfo
 import app.karyaai.net.ScreenElement
 import app.karyaai.net.ScreenBounds
@@ -21,7 +22,8 @@ class Item(
     val isOption: Boolean = false,
 ) {
     val name: String get() = label.lineSequence().first().take(100)
-    val bounds: Rect get() = Rect().also(node::getBoundsInScreen)
+    // Keep the original position even if Android refreshes or recycles this view.
+    val bounds: Rect = Rect().also(node::getBoundsInScreen)
     fun forServer() = element(label.take(120), if (isOption) "option" else kind, on.takeIf { kind == "switch" })
     fun element(text: String, type: String = kind, state: Boolean? = on): ScreenElement {
         val rect = bounds
@@ -51,11 +53,12 @@ class Screen(
     val parts: List<Part> = emptyList(),
     val asksPermission: Boolean = false,
     private val scrollers: List<AccessibilityNodeInfo> = emptyList(),
+    val windowId: Int = -1,
 ) {
     val fullLabels: List<String> get() = parts.filterNot { it.hidden }.map { it.text }
 
     /** Nothing but its title and perhaps a Back button: most likely it is still opening. */
-    val isBlank: Boolean get() = !isPrivate && !asksPermission && parts.count { it.text != title } <= 1
+    val isBlank: Boolean get() = !isPrivate && !asksPermission && items.none { it.kind == "field" } && parts.count { it.text != title } <= 1
     val canScrollDown get() = scroller(down = true) != null
     val canScrollUp get() = scroller(down = false) != null
 
@@ -78,9 +81,7 @@ class Screen(
     }
 
     /** Stable-tree comparison includes control identity and geometry, not only visible labels. */
-    val settleSignature: Int = items.map {
-        listOf(it.node.viewIdResourceName, it.node.className?.toString(), it.label, it.kind, it.on, it.bounds.toShortString())
-    }.hashCode() * 31 + (packageName + title).hashCode()
+    val settleSignature: Int get() = fullSignature
 
     private val controls = items.map {
         ControlStamp(it.node.viewIdResourceName.orEmpty(), it.label, it.node.className?.toString().orEmpty(),
@@ -89,6 +90,9 @@ class Screen(
 
     /** Content identifies the visible controls without their positions. */
     val contentSignature: Int = contentSignature(controls)
+
+    // Scrolling a document can change only the questions, leaving the browser toolbar in place.
+    val progressSignature: Int = listOf(packageName, title, contentSignature, fullLabels).hashCode()
 
     /** Verification includes geometry, state and the foreground window. */
     val fullSignature: Int = fullSignature(controls, parts.map { it.text }, packageName + title)
@@ -140,7 +144,16 @@ object ScreenReader {
             }
             if (node.viewIdResourceName?.substringAfter('/')?.startsWith("permission_allow") == true) asksPermission = true
             if (node.isScrollable && !isSlider(node) && !movesSideways(node)) scrollers += node
-            val fieldLabel = if (node.isEditable) contextualFieldLabel(label(node), parts.lastOrNull()?.takeIf { it.item == null }?.text) else ""
+            val fieldLabel = if (node.isEditable) {
+                val previous = parts.lastOrNull()?.takeIf { it.item == null }?.text
+                val earlier = parts.getOrNull(parts.size - 2)?.takeIf { it.item == null }?.text
+                @Suppress("DEPRECATION")
+                val labels = if (Build.VERSION.SDK_INT >= 36) node.labeledByList else listOfNotNull(node.labeledBy)
+                val linked = labels.filter { it.isVisibleToUser && !it.isEditable && !it.isPassword }
+                    .mapNotNull { (it.text ?: it.contentDescription)?.toString()?.trim() }
+                    .filter { it.isNotBlank() }.distinct().joinToString(" ").ifBlank { null }
+                contextualFieldLabel(label(node), previous, earlier, linked, Build.VERSION.SDK_INT >= 36 && node.isFieldRequired)
+            } else ""
             if (node.isEditable || node.isPassword) {
                 facts += Guard.Facts(
                     listOfNotNull(fieldLabel, node.hintText, node.contentDescription, node.viewIdResourceName?.substringAfter('/')?.replace('_', ' '))
@@ -168,7 +181,7 @@ object ScreenReader {
                         fullLabel = if (node.isEditable || isSlider(node) || row != null) label else allWords(node).ifEmpty { label },
                         words = when {
                             isSlider(node) -> "at ${position(node)}%"
-                            node.isEditable && !node.isShowingHintText -> node.text?.toString().orEmpty()
+                            node.isEditable -> node.fieldValue()
                             else -> ""
                         },
                         isOption = switch?.className?.let { "Radio" in it || "CheckedTextView" in it } == true,
@@ -202,7 +215,7 @@ object ScreenReader {
 
         val isPrivate = Guard.isPrivate(packageName, facts) || Guard.isSecretKeypad(parts.map { it.text } + title)
         if (isPrivate) return Screen(packageName, title, emptyList(), true)
-        return Screen(packageName, title, items, false, parts, asksPermission, scrollers)
+        return Screen(packageName, title, items, false, parts, asksPermission, scrollers, root.windowId)
     }
 
     /** Browsers call every line of a page holdable, which says nothing. */
@@ -317,12 +330,27 @@ object ScreenReader {
 }
 
 /** Browser forms often give every answer box the same generic accessibility hint. */
-internal fun contextualFieldLabel(label: String, previousText: String?): String {
-    val question = previousText?.trim().orEmpty()
-    val generic = label.trim().lowercase() in setOf("this is a required question", "your answer") ||
-        (label == "Text box" && question.contains("required question", ignoreCase = true))
-    return if (generic && question.isNotEmpty() && question.length <= 120) "$question — $label" else label
+internal val requiredMarker = Regex("""(?:[*＊]+|(?:is )?required(?: question)?|अनिवार्य(?: प्रश्न)?|ज़रूरी(?: सवाल)?)""", RegexOption.IGNORE_CASE)
+private val genericHints = setOf("this is a required question", "your answer", "text box", "enter text", "enter your answer", "आपका जवाब", "आपका उत्तर")
+
+internal fun contextualFieldLabel(
+    label: String, previousText: String?, earlierText: String? = null, linked: String? = null, requiredByApp: Boolean = false,
+): String {
+    val previous = previousText?.trim().orEmpty()
+    val separate = requiredMarker.matches(previous)
+    val question = linked ?: if (separate) earlierText?.trim().orEmpty() else previous
+    if (linked == null && label.lowercase() !in genericHints && label != question) {
+        return if (requiredByApp && !requiredMarker.containsMatchIn(label)) "$label *" else label
+    }
+    val required = requiredByApp || separate || requiredMarker.containsMatchIn(previous) || requiredMarker.containsMatchIn(label)
+    if (question.isBlank() || question.length > 120 || question.lowercase() in genericHints || requiredMarker.matches(question)) return label
+    val name = if (required && !requiredMarker.containsMatchIn(question)) "$question *" else question
+    if (linked != null || label == question) return name
+    if (label.lowercase() !in genericHints || (label == "Text box" && !required)) return label
+    return "$name — $label"
 }
+
+internal fun AccessibilityNodeInfo.fieldValue() = if (isShowingHintText) "" else text?.toString().orEmpty()
 
 /** Some phones put the value first: "722,Brightness". */
 internal fun sliderName(label: String): String = label.replace(Regex("^\\d+\\s*%?\\s*,\\s*(?=[^\\d\\s])"), "")
