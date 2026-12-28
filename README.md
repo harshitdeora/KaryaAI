@@ -35,7 +35,7 @@ The real WhatsApp has not been tried. Understanding speech was checked on the re
 | Send a WhatsApp photo, after a yes | Works with a stand-in app, not tried with the real WhatsApp. If two contacts have the very same name, nothing is sent and you choose |
 | Read out or explain a page: a photo, text you paste or share, or the screen that is open | Works. The words in a photo can have a wrong letter |
 | Ask you questions about a page, to help you study | Works with typed answers: it says what was right and gives a score. Not tried with spoken answers. A page in English is asked about in the app's language |
-| Fill in a form, one box at a time | Works on a test form. It asks you for each answer and leaves the last button to you |
+| Fill in a form, one box at a time | On an open form, say “Fill this form” or tap **Fill form** in the floating keyboard. Answer each highlighted question or choose **Explain** or **Skip**. For one field, say “Write Bob in the Last name field.” Review the answers and submit it yourself. |
 | Hold something down for its menu, swipe sideways, or drag an icon into a folder | Works on a test list and on the emulator's home screen. Deleting asks you first |
 | Turn Bluetooth or Wi-Fi on or off | Bluetooth works. For Wi-Fi it opens the right page, and you tap the switch (see Limits) |
 | Open the official website for a government service, with the steps | It opens only addresses from a fixed list. The websites themselves have not been tried from the app |
@@ -50,7 +50,7 @@ The real WhatsApp has not been tried. Understanding speech was checked on the re
 |---|---|
 | Listen | Saaras v4 (speech to text) |
 | Understand, and pick one tool from a fixed list | Sarvam 105B |
-| Work out the next step of a task from what is on the screen | Sarvam 105B, with thinking |
+| Work out the next step of a task from what is on the screen | Sarvam 105B for general tasks. Guided forms use the visible field labels and the answers you give, with Prism checks. |
 | Do, explain or stop; checking each step; what is only background talk; signs of fraud | Prism |
 | Speak | Bulbul v4 Flash (v3 for Punjabi, Tamil, Odia and Malayalam) |
 

@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="quick_fill">Fill form</string>
+    <string name="quick_explain">Explain screen</string>
     <string name="app_name" translatable="false">KaryaAI</string>
     <string name="share_label">Check with KaryaAI</string>
     <string name="service_summary">Lets KaryaAI see the screen, to do tasks for you</string>

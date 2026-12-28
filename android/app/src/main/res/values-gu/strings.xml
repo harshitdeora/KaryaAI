@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Made by translate_strings.py. Please correct what does not sound right. -->
 <resources>
+    <string name="quick_fill">ફોર્મ ભરો</string>
+    <string name="quick_explain">સ્ક્રીન સમજાવો</string>
     <string name="share_label">KaryaAI સાથે તપાસો</string>
     <string name="service_summary">KaryaAI ને સ્ક્રીન જોવા દે છે, જેથી તે તમારાં કામ કરી શકે</string>
     <string name="service_description">તમે જે કામ કહો છો તે કરવા માટે KaryaAI આનો ઉપયોગ સ્ક્રીન વાંચીને, ટેપ કરીને અને ટાઈપ કરીને કરે છે. તે કંઈપણ મોકલતા, કૉલ કરતા કે ડિલીટ કરતા પહેલા તમારી પાસે પરવાનગી માંગે છે.\n\nકામ કરતી વખતે સ્ક્રીન પરના શબ્દો, જેમાં મેસેજ અને નામ પણ હોઈ શકે છે, તે KaryaAI ના સર્વર અને Sarvam AI ને મોકલવામાં આવે છે. જ્યારે તમે KaryaAI નો ઉપયોગ નથી કરી રહ્યા, ત્યારે કંઈ મોકલવામાં આવતું નથી. તે PIN, OTP અથવા પાસવર્ડ માંગતી સ્ક્રીન, અને પેમેન્ટ અથવા બેંકની જાણીતી એપ્સની સ્ક્રીન વાંચતું નથી.\n\nતમે આને અહીંથી ગમે ત્યારે બંધ કરી શકો છો.</string>

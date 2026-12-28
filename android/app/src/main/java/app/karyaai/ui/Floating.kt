@@ -32,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -110,6 +111,11 @@ fun FloatingPanel(assistant: Assistant, typing: Boolean, onType: (Boolean) -> Un
     val listening = state.phase == Phase.Listening
     val border = if (listening) BorderStroke(2.dp, p.blue) else BorderStroke(1.dp, p.line)
     val hint = if (state.card != null) R.string.answer_hint else R.string.ask_hint
+    val panel = LocalView.current
+    // The overlay is reused. A longer follow-up can inherit the previous question's window height.
+    LaunchedEffect(state.card?.question, typing) {
+        panel.post { panel.requestLayout() }
+    }
     Surface(
         Modifier.statusBarsPadding().navigationBarsPadding().padding(10.dp).fillMaxWidth(),
         shape = RoundedCornerShape(28.dp), color = p.paper, border = border, shadowElevation = 10.dp,
@@ -127,7 +133,7 @@ fun FloatingPanel(assistant: Assistant, typing: Boolean, onType: (Boolean) -> Un
             }
             when {
                 typing -> PanelTyping(
-                    assistant, hint, onClose,
+                    assistant, hint, onClose, shortcuts = !state.asks && !state.held && state.phase == Phase.Idle,
                     onTalk = if (assistant.canHear) ({ onType(false); assistant.tapMic() }) else null,
                     onSend = { onType(false); assistant.submit(it) },
                 )
@@ -167,7 +173,11 @@ private fun Said(state: AssistantState, assistant: Assistant, onHold: () -> Unit
         if (text.isNotBlank()) Text(
             text,
             (if (cut && !whole) Modifier.clickable { whole = true; onHold() } else Modifier)
-                .then(if (whole) Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()) else Modifier)
+                .then(when {
+                    state.card?.formAnswer == true -> Modifier.heightIn(max = 112.dp).verticalScroll(rememberScrollState())
+                    whole -> Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())
+                    else -> Modifier
+                })
                 .semantics { liveRegion = LiveRegionMode.Polite },
             color = palette.ink, style = Type.body, maxLines = if (whole || state.card != null) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis,
             onTextLayout = { if (it.hasVisualOverflow) cut = true },
@@ -194,13 +204,16 @@ private fun TypeHere(hint: Int, modifier: Modifier, onClick: () -> Unit) {
 }
 
 @Composable
-private fun PanelTyping(assistant: Assistant, hint: Int, onClose: () -> Unit, onTalk: (() -> Unit)?, onSend: (String) -> Unit) {
+private fun PanelTyping(assistant: Assistant, hint: Int, onClose: () -> Unit, shortcuts: Boolean, onTalk: (() -> Unit)?, onSend: (String) -> Unit) {
     var text by remember { mutableStateOf(assistant.takeDraft().orEmpty()) }
     val focus = remember { FocusRequester() }
     fun send() {
         if (text.isNotBlank()) onSend(text)
     }
     LaunchedEffect(Unit) { focus.requestFocus() }
+    if (shortcuts && text.isBlank()) {
+        QuickChoices(listOf(stringResource(R.string.quick_fill), stringResource(R.string.quick_explain)), onSend, Modifier.padding(bottom = 6.dp))
+    }
     Row(verticalAlignment = Alignment.Bottom) {
         Surface(Modifier.weight(1f), shape = RoundedCornerShape(24.dp), color = palette.surface) {
             TypingBox(text, { text = it }, ::send, hint, Modifier.padding(horizontal = 16.dp).focusRequester(focus))

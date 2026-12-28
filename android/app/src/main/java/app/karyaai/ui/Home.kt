@@ -370,7 +370,9 @@ private fun Working(phase: Phase) = Row(verticalAlignment = Alignment.CenterVert
 @Composable
 fun Answers(card: Card, onAnswer: (Boolean) -> Unit, onPick: (String) -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
     if (card.yesNo) YesNo(onAnswer)
-    for (option in card.options) Choice(option) { onPick(option) }
+    if (card.formAnswer && card.options.size == 2) {
+        QuickChoices(card.options, onPick)
+    } else for (option in card.options) Choice(option) { onPick(option) }
 }
 
 /** The latest answer or question by itself, where there is no room for the whole chat. */
@@ -387,9 +389,20 @@ fun Latest(state: AssistantState, onAnswer: (Boolean) -> Unit, onPick: (String) 
 }
 
 @Composable
-private fun Choice(text: String, onClick: () -> Unit) {
-    Surface(onClick = onClick, shape = Round, color = palette.paper, border = BorderStroke(1.dp, palette.soft.copy(alpha = 0.6f)), modifier = Modifier.semantics { role = Role.Button }) {
-        Text(text, Modifier.fillMaxWidth().heightIn(min = 54.dp).padding(horizontal = 18.dp, vertical = 14.dp), color = palette.ink, style = Type.strong)
+internal fun QuickChoices(options: List<String>, onPick: (String) -> Unit, modifier: Modifier = Modifier) {
+    Row(modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (option in options) Choice(option, Modifier.weight(1f).fillMaxHeight(), compact = true) { onPick(option) }
+    }
+}
+
+@Composable
+private fun Choice(text: String, modifier: Modifier = Modifier, compact: Boolean = false, onClick: () -> Unit) {
+    Surface(onClick = onClick, shape = Round, color = palette.paper, border = BorderStroke(1.dp, palette.soft.copy(alpha = 0.6f)), modifier = modifier.semantics { role = Role.Button }) {
+        if (compact) {
+            Box(Modifier.heightIn(min = 48.dp).padding(horizontal = 8.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
+                Text(text, color = palette.ink, style = Type.strong, textAlign = TextAlign.Center)
+            }
+        } else Text(text, Modifier.fillMaxWidth().heightIn(min = 54.dp).padding(horizontal = 18.dp, vertical = 14.dp), color = palette.ink, style = Type.strong)
     }
 }
 

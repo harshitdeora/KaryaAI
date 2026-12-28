@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Made by translate_strings.py. Please correct what does not sound right. -->
 <resources>
+    <string name="quick_fill">ఫారం నింపండి</string>
+    <string name="quick_explain">స్క్రీన్ వివరించండి</string>
     <string name="share_label">KaryaAI తో చెక్ చేయండి</string>
     <string name="service_summary">మీ పనులు చేయడానికి KaryaAI స్క్రీన్‌ను చూడనిస్తుంది</string>
     <string name="service_description">మీరు అడిగిన పనులను స్క్రీన్ చదవడం, నొక్కడం మరియు టైప్ చేయడం ద్వారా చేయడానికి KaryaAI దీన్ని ఉపయోగిస్తుంది. ఏదైనా పంపే, కాల్ చేసే లేదా డిలీట్ చేసే ముందు ఇది మిమ్మల్ని అడుగుతుంది.\n\nపని చేస్తున్నప్పుడు, స్క్రీన్‌పై ఉన్న పదాలు (వాటిలో మెసేజ్‌లు, పేర్లు కూడా ఉండవచ్చు) KaryaAI సర్వర్‌కు మరియు Sarvam AI కి పంపబడతాయి. మీరు KaryaAI ఉపయోగిస్తున్నప్పుడు తప్ప, మిగతా సమయాల్లో ఏమీ పంపబడదు. PIN, OTP లేదా పాస్‌వర్డ్ అడిగే స్క్రీన్‌లను, అలాగే ఇది గుర్తించే పేమెంట్ మరియు బ్యాంక్ యాప్‌లను ఇది చదవదు.\n\nYou can turn this off here at any time.</string>

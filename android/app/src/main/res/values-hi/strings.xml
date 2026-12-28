@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="quick_fill">फ़ॉर्म भरें</string>
+    <string name="quick_explain">स्क्रीन समझाएँ</string>
     <string name="share_label">KaryaAI से जाँचें</string>
     <string name="service_summary">KaryaAI को स्क्रीन देखने देता है, ताकि वह आपके काम कर सके</string>
     <string name="service_description">KaryaAI इससे स्क्रीन पढ़कर, दबाकर और लिखकर आपके बताए काम करता है। कुछ भी भेजने, कॉल करने या मिटाने से पहले आपसे पूछता है।\n\nकाम करते समय स्क्रीन पर लिखे शब्द, जिनमें मैसेज और नाम भी हो सकते हैं, KaryaAI के सर्वर और Sarvam AI को जाते हैं। जब आप KaryaAI इस्तेमाल नहीं कर रहे, तब कुछ नहीं जाता। पिन, ओटीपी या पासवर्ड वाली स्क्रीन, और पेमेंट या बैंक के जो ऐप यह पहचानता है, नहीं पढ़े जाते।\n\nआप इसे यहीं से कभी भी बंद कर सकते हैं।</string>

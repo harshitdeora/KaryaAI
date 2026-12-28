@@ -7,9 +7,11 @@ Update this file with every piece of work, in the same commit.
 
 ## Where we are
 
-**Guided forms** run on the page the user has open. Android keeps a list of verified and skipped field names for the current task. The server selects a visible required text box, checks the question or edit with Prism, and offers Explain and Skip. The user can also name a single field. Before overwriting a value, KaryaAI asks for confirmation. It leaves submission and unsupported controls to the user.
+**Guided forms** run on the page the user has open. The floating keyboard offers Fill form and Explain screen. Android keeps a list of verified and skipped field names for the current task. The server selects a visible required text box, checks the question or edit with Prism, and offers Explain and Skip. The user can also name a single field. Before overwriting a value, KaryaAI asks for confirmation. It leaves submission and unsupported controls to the user.
 
 The operator verifies that the target still matches the capture before acting and reads back each edit. It tries direct text entry on form controls so the keyboard does not hide the next field. A successful action with a null return value used to run twice when the overlay was present. The operator now runs it once. Form step diagnostics retain status and timing without the answer or model transcript.
+
+On 28 Dec the Android emulator and live Sarvam service were tested with synthetic data in a WebView and native Android fields. The WebView test filled First name, Last name and a City below the fold, left Nickname blank and stopped for review. Native tests covered a confirmed correction and a skip. A separate synthetic audio test recognized Bob and selected the matching field. All 384 server tests and 88 Android unit tests passed. The previous single-field build worked on a Redmi with a Google Form. The new guided flow still needs a physical phone test.
 
 The first version of the server and the Android app is written. It runs on a real phone (OnePlus Nord CE5, Android 16)
 with the real Sarvam API and real speech. Checked on that phone: the alarm (by
@@ -218,6 +220,8 @@ In build order. Each step should work before the next one starts.
 - [x] Reading a page aloud and checking typed study answers (emulator)
 - [ ] Spoken study answers, and both of these on a phone
 - [x] Fill in a form box by box, without pressing the last button (emulator, our own test form)
+- [x] Ask for an explanation, correct an earlier visible answer with confirmation, skip a question and review the counts
+- [ ] Test the latest guided flow with voice on a physical phone and a live Google Form
 - [x] Hold an item down for its menu (emulator)
 - [x] Swipe sideways and drag an icon into a folder (emulator's home screen)
 - [x] Turn Bluetooth on or off (emulator). Wi-Fi stays with the user on Android 16
