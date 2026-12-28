@@ -3,11 +3,13 @@
 Everything a teammate needs to know: what we're building, what works, what's next and why we chose it.
 Update this file with every piece of work, in the same commit.
 
-**Last updated:** 27 Dec 2026, 4 PM IST
+**Last updated** 28 Dec 2026
 
 ## Where we are
 
-Form-filling work: Do mode keeps an already-open page, includes additional accessible form controls, associates generic answer hints with nearby questions, treats verified edits and answers as progress, and avoids using a browser address bar for a form answer. Empty accessibility hints no longer make an editable field disappear. The form prompt asks for missing values and confirmation before submission. On a connected Redmi phone, the app entered Bob in the Google Form Last name field and finished, then filled another field and reported completion. A recovery asks the user to select a visible but inaccessible field and stops if it remains inaccessible. Other forms and phone brands still need testing.
+**Guided forms** run on the page the user has open. The server selects a visible required text box, checks the question or edit with Prism, and offers Explain and Skip. The user can also name a single field. Before overwriting a value, KaryaAI asks for confirmation. It leaves submission and unsupported controls to the user.
+
+Form step diagnostics retain status and timing without the answer or model transcript.
 
 The first version of the server and the Android app is written. It runs on a real phone (OnePlus Nord CE5, Android 16)
 with the real Sarvam API and real speech. Checked on that phone: the alarm (by

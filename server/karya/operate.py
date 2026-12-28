@@ -18,10 +18,11 @@ import logging
 import re
 from concurrent.futures import ThreadPoolExecutor
 from difflib import SequenceMatcher
-from dataclasses import dataclass, field
 from typing import Any
 
-from . import names
+from . import forms, names
+from .moves import Move
+from .forms import completed_entry as _completed_single_form_entry, inaccessible_field as _visible_inaccessible_form_field
 from .phrases import phrase
 from .sarvam import Sarvam, SarvamError
 from .tools import SETTINGS_PAGES
@@ -215,29 +216,6 @@ SAME_TOOL = tool(
 )
 
 
-@dataclass
-class Move:
-    """What the phone should do next."""
-
-    # tap, hold, type, slide, drag, swipe_left, swipe_right, scroll_down, scroll_up, back, open, ask, done, shown, unsure or stop
-    status: str
-    say: str = ""
-    item: int | None = None
-    # Where to drop it, for a drag.
-    onto: int | None = None
-    text: str = ""
-    percent: int = 0
-    enter: bool = False
-    options: list[str] = field(default_factory=list)
-    # How well it fits the task, as far as this was judged.
-    fits: float = 0.0
-    # Do this step only after the user says yes to `say`.
-    confirm: bool = False
-    # For the final reply, in English.
-    detail: str = ""
-    notes: list[str] = field(default_factory=list)
-
-
 def next_move(
     sarvam: Sarvam,
     goal: str,
@@ -251,6 +229,7 @@ def next_move(
     said: str = "",
     structured: list[dict[str, Any]] | None = None,
     screen_sig: str = "",
+    form: dict | None = None,
 ) -> Move:
     """One step. `said` is the user's own sentence. Raises SarvamError if the model cannot be reached."""
     lines = lines[:MAX_LINES]
@@ -265,6 +244,23 @@ def next_move(
         if any(question in step and step.startswith("asked the user") for step in taken):
             return Move("stop", detail="The answer box is still not accessible after the user selected it.")
         return Move("ask", say=question)
+    if form is not None:
+        if not goal.startswith(forms.START):
+            return Move("stop", detail="The form task changed. Start it again.")
+        entry = forms.plan(sarvam, language, goal, said, lines, form, can_scroll, structured or [])
+        if entry.status == "type" and form["answer"]:
+            taken = [*taken, f'asked for "{form["field"]}", the user answered "{form["answer"]}"']
+    else:
+        entry = forms.single(goal, said, lines, structured or [], can_scroll[0])
+    if entry:
+        if entry.item is not None and sum(line["id"] == entry.item and line["kind"] != "text" for line in lines) != 1:
+            return Move("stop", detail="The field identity is ambiguous. Reopen this page and try again.")
+        if entry.status in {"ask", "type"} and _check(sarvam, entry, goal, language, screen, taken, items, {}, said):
+            return Move("stop", detail="I couldn't verify that question or answer. Check the current field.")
+        if entry.status == "type" and items[entry.item]["label"].partition("\n")[2] != "empty":
+            entry.confirm = True
+            entry.say = phrase("may_type", language, x=entry.form_field, y=entry.text)
+        return entry
     told = _with_open(taken, lines)
     finished = _done_already(sarvam, goal, said, screen, title, taken, structured or [], told)
     if finished:
@@ -570,6 +566,9 @@ def _to_move(name: str, args: dict[str, Any], items: dict[int, dict], can_scroll
         if not _valid_item_id(args.get("item"), items):
             return None, "there is no item with that number on the screen"
         item = items[args["item"]]
+        form_task = forms.is_form(goal, list(items.values()))
+        if form_task and forms.browser_bar(item):
+            return None, "that is the browser address bar, not an answer field"
         if name == "long_press":
             return Move("hold", item=item["id"]), ""
         if name == "drag":
@@ -589,15 +588,13 @@ def _to_move(name: str, args: dict[str, Any], items: dict[int, dict], can_scroll
                 if item["kind"] in {"button", "item"} and _SEARCH.search(item["label"].split("\n")[0]):
                     return Move("tap", item=item["id"]), ""  # A search button. The box comes with it.
                 return None, "that item is not a text box; tap it first if it opens one"
-            if re.search(r"\b(form|field|answer box|last name|first name)\b|फॉर्म|प्रपत्र", goal, re.I) and re.search(
-                r"\b(address bar|search or type (?:web )?address|search or enter (?:web )?address|url bar)\b", item["label"], re.I
-            ):
-                return None, "that is the browser address bar, not an answer field; find the matching form field or ask the user for help"
+            if form_task and forms.private(item["label"], text("text", 1000)):
+                return None, "private details must be entered by the user"
             if _plain(goal) and _plain(goal) in _plain(text("text", 1000)):
                 return None, "that is the whole task; type only the words that belong in this box, such as the message itself"
             # A search mostly needs Enter, which the model forgets. If the words are in the box already, only when it says so.
             fresh = item["label"].partition("\n")[2].strip() != text("text", 1000) and args.get("enter") is not False
-            enter = bool(_SEARCH.search(item["label"])) and (fresh or args.get("enter") is True)
+            enter = not form_task and bool(_SEARCH.search(item["label"])) and (fresh or args.get("enter") is True)
             return (Move("type", item=item["id"], text=text("text", 1000), enter=enter), "") if text("text") else (None, "no text given")
         if item["kind"] != "slider":
             return None, "that item is not a slider"
@@ -667,53 +664,6 @@ def _scrolls_in_circles(move: Move, taken: list[str]) -> bool:
             break
         ways.append(found[1])
     return sum(a != b for a, b in zip(ways, ways[1:])) >= 2
-
-
-def _completed_single_form_entry(goal: str, taken: list[str], structured: list[dict[str, Any]]) -> str:
-    """Finish only an explicit, single-field form request after the phone verified the value."""
-    if re.search(r"\b(and|then|submit|send|next)\b", goal, re.I):
-        return ""
-    if not structured or structured[-1].get("action") != "type" or structured[-1].get("outcome") != "changed" or not taken:
-        return ""
-    request = re.search(r"\b(?:write|type|enter|put)\s+(.+?)\s+(?:as|in|into|for)\s+(?:the\s+)?([\w ]+?)(?:\s+(?:field|box))?[.!?]?$", goal, re.I)
-    actual = re.fullmatch(r"typed '([^']+)' into (.+)", taken[-1])
-    if not actual:
-        return ""
-    if request:
-        value, field = request.group(1).strip(" '\""), request.group(2).strip()
-    else:
-        change = re.search(r"\b(?:change|set|fill)\s+(?:the\s+)?([\w ]+?)(?:\s+(?:field|box))?\s+to\s+(.+?)[.!?]?$", goal, re.I)
-        if not change:
-            return ""
-        field, value = change.group(1).strip(), change.group(2).strip(" '\"")
-    if not re.search(r"\bform\b", goal, re.I) and "required question" not in _plain(actual.group(2)):
-        return ""
-    if not value or _plain(value) != _plain(actual.group(1)) or not _plain(field):
-        return ""
-    if not re.search(r"(?<!\w)" + re.escape(_plain(field)) + r"(?!\w)", _plain(actual.group(2))):
-        return ""
-    return f"Entered {actual.group(1)} in {field}."
-
-
-def _visible_inaccessible_form_field(goal: str, lines: list[dict[str, Any]]) -> str:
-    """Ask for a focused answer box instead of scrolling past a visible form question."""
-    request = re.search(r"\b(?:change|set|fill)\s+(?:the\s+)?([\w ]+?)(?:\s+(?:field|box))?\s+to\s+.+", goal, re.I)
-    if request is None:
-        request = re.search(r"\b(?:write|type|enter|put)\s+.+?\s+(?:as|in|into|for)\s+(?:the\s+)?([\w ]+?)(?:\s+(?:field|box))?[.!?]?$", goal, re.I)
-    if not request:
-        return ""
-    field = request.group(1).strip()
-    wanted = _plain(field)
-    if not wanted or not any("required question" in _plain(str(line.get("label", ""))) for line in lines):
-        return ""
-    def names_field(line: dict[str, Any]) -> bool:
-        label = _plain(str(line.get("label", "")))
-        return label == wanted or label.startswith(wanted + " required question")
-    if not any(line.get("kind") == "text" and names_field(line) for line in lines):
-        return ""
-    if any(line.get("kind") == "field" and names_field(line) for line in lines):
-        return ""
-    return field
 
 
 def _searched_before(move: Move, items: dict[int, dict], taken: list[str]) -> bool:

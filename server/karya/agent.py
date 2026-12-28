@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
-from . import explain, facts, names, official, router
+from . import explain, facts, forms, names, official, router
 from .phrases import phrase
 from .sarvam import Sarvam, SarvamError
 from .tools import HERE, SETTINGS_PAGES, TOOLS, Tool, tool_schemas
@@ -328,6 +328,13 @@ class Agent:
             # Only `confirm` can move an unconfirmed action forward.
             return TurnResult(reply="", language=pending.language, notes=["not confirmed yet"])
         self.pending = None
+        goal = pending.action.args.get("goal", "")
+        entry = forms.single_request(goal) if pending.action.tool == "use_phone" and forms.is_form(goal, []) else None
+        verified_entry = entry and result.get("detail") == f"Entered {entry[1]} in {entry[0]}."
+        if (pending.action.args.get("form") or verified_entry) and result.get("status") == "done" and result.get("detail"):
+            reply = phrase("form_entered", pending.language, x=entry[0]) if entry else result["detail"]
+            self._remember([pending.turn[0], {"role": "assistant", "content": reply}])
+            return TurnResult(reply=reply, language=pending.language, tool=pending.action.tool, mode=pending.action.mode)
         if result.get("status") == "told":
             # The phone has already shown and read out the answer. Keep it for the next question, and say nothing more.
             self._remember([pending.turn[0], {"role": "assistant", "content": str(result.get("detail") or "I read it out.")}])
@@ -367,7 +374,15 @@ class Agent:
             self.pending = _Pending(action, language, "running", turn)
             return TurnResult(reply="", language=language, tool=name, mode="do", action=action, notes=["deterministic router"])
 
-        msg = self.sarvam.chat(self._messages(turn), tools=tool_schemas())
+        shortcut = router.shortcut(text)
+        if forms.direct_entry(text):
+            shortcut = "use_phone", {"goal": text, "app": "this screen"}
+        if shortcut:
+            name, args = shortcut
+            call = NS(id=uuid.uuid4().hex, function=NS(name=name, arguments=json.dumps(args)))
+            msg = NS(tool_calls=[call], content=None)
+        else:
+            msg = self.sarvam.chat(self._messages(turn), tools=tool_schemas())
         calls = msg.tool_calls or []
         notes: list[str] = []
         claims, asks, pays, refuses, stalls = (False,) * 5 if calls else self._read_reply(text, msg.content)
@@ -486,7 +501,7 @@ class Agent:
             url, title, _ = official.SITES[args["topic"]]
             action = Action(action_id, "open_site", {"url": url, "name": title})
         elif name == "fill_form":
-            action = Action(action_id, "use_phone", {"goal": _form_goal(args["details"]), "app": HERE})
+            action = Action(action_id, "use_phone", _form_args(args["details"]))
         else:
             action = Action(action_id, name, args)
 
@@ -843,10 +858,14 @@ _YOU_CAN = (
 )
 
 
+def _form_args(details: str) -> dict[str, Any]:
+    return {"goal": _form_goal(details), "app": HERE, "form": True}
+
+
 def _form_goal(details: str) -> str:
     known = "" if details.lower() == "none" else f" The user already gave: {details}."
     return (
-        f"Fill in the form that is open on the screen.{known} Go through the boxes from the top, one at a time: ask the user for "
+        f"{forms.START}{known} Go through the boxes from the top, one at a time: ask the user for "
         "that one detail, in one full question in their own language, and type exactly what they answer into that box before you ask about the next one. "
         "If the last step is an answer that is not in its box yet, type it now. Never make anything up. Leave optional boxes empty. Do not submit it: finish when the required boxes are filled, and say that they should check it and submit it themselves."
     )

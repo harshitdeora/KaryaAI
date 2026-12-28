@@ -28,7 +28,7 @@ from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from . import operate, pages, runlog, safety
+from . import forms, operate, pages, runlog, safety
 from .agent import Agent, TurnResult, failure_reply, interruption, overheard
 from .config import Settings, load_settings
 from .phrases import phrase
@@ -201,6 +201,13 @@ class TaskStep(BaseModel):
     after_sig: str = Field("", max_length=80)
 
 
+class FormProgress(BaseModel):
+    filled: list[Annotated[str, Field(max_length=400)]] = Field([], max_length=30)
+    skipped: list[Annotated[str, Field(max_length=400)]] = Field([], max_length=30)
+    field: str = Field("", max_length=400)
+    answer: str = Field("", max_length=1000)
+
+
 class ActIn(BaseModel):
     session: SessionId
     goal: str = Field(min_length=1, max_length=900)
@@ -210,6 +217,7 @@ class ActIn(BaseModel):
     taken: list[Annotated[str, Field(max_length=400)]] = Field([], max_length=40)
     seen: list[Annotated[str, Field(max_length=400)]] = Field([], max_length=100)
     history: list[TaskStep] = Field([], max_length=5)
+    form: FormProgress | None = None
     screen_sig: str = Field("", max_length=80)
     can_scroll_down: bool = False
     can_scroll_up: bool = False
@@ -217,6 +225,7 @@ class ActIn(BaseModel):
 
 class ActOut(BaseModel):
     status: str
+    form_field: str = ""
     say: str
     item: int | None
     onto: int | None = None
@@ -416,11 +425,14 @@ def create_app(settings: Settings, make_sarvam: Callable[[], Sarvam] | None = No
             s.sarvam.audit = []
             started = time.perf_counter()
             move = None
+            lines = [e.model_dump() for e in body.lines]
+            private_form = body.form is not None or forms.is_form(body.goal, lines)
             try:
                 move = operate.next_move(
-                    s.sarvam, body.goal, s.language, body.screen, body.title, [e.model_dump() for e in body.lines],
+                    s.sarvam, body.goal, s.language, body.screen, body.title, lines,
                     body.taken, body.seen, (body.can_scroll_down, body.can_scroll_up), said=s.agent.task_said,
                     structured=[h.model_dump() for h in body.history], screen_sig=body.screen_sig,
+                    form=body.form.model_dump() if body.form else None,
                 )
             except SarvamError as e:
                 move = operate.Move("stop", detail="the service had a problem, so the task was left unfinished", notes=[str(e)])
@@ -436,6 +448,10 @@ def create_app(settings: Settings, make_sarvam: Callable[[], Sarvam] | None = No
                     "sig_before": previous.get("screen_sig"), "sig_after": previous.get("after_sig"),
                     "latency_ms": round((time.perf_counter() - started) * 1000),
                 }
+                if private_form:
+                    record.update(prompt=[], raw_response=[], parsed_action={
+                        "status": move.status, "item": move.item, "confirm": move.confirm,
+                    } if move else None)
                 try:
                     secrets = (getattr(settings, "api_key", ""), settings.app_token or "")
                     runlog.append_run(LOGS, body.session, record, secrets)
@@ -444,10 +460,11 @@ def create_app(settings: Settings, make_sarvam: Callable[[], Sarvam] | None = No
                     log.warning("could not write local task diagnostics: %s", e)
             # Labels and typed text can be private, so the log only says what kind of step it was.
             log.info("act %s confirm=%s %s", move.status, move.confirm, s.sarvam.timings)
-            log.debug("act notes: %s", move.notes)
+            if not private_form:
+                log.debug("act notes: %s", move.notes)
             # Someone who cannot read well needs to hear the choices too, but not every detail of them.
             names = ", ".join(dict.fromkeys(o.split(" · ")[0] for o in move.options))
-            spoken = f"{move.say} {names}".strip()
+            spoken = move.say if move.form_field else f"{move.say} {names}".strip()
             out = {k: v for k, v in asdict(move).items() if k != "notes"}
             return ActOut(**out, language=s.language, speech=say(s, spoken, s.language))
 
@@ -477,6 +494,7 @@ def create_app(settings: Settings, make_sarvam: Callable[[], Sarvam] | None = No
     def answer(
         session: Annotated[SessionId, Form()],
         question: Annotated[str, Form(max_length=400)],
+        form_answer: Annotated[bool, Form()] = False,
         audio: Annotated[UploadFile | None, File()] = None,
         text: Annotated[str, Form(max_length=1000)] = "",
     ) -> AnswerOut:
@@ -498,6 +516,10 @@ def create_app(settings: Settings, make_sarvam: Callable[[], Sarvam] | None = No
                     return AnswerOut(heard="")
             if not heard:
                 return AnswerOut(heard="")
+            if form_answer:
+                if wav is not None and heard.endswith((".", "।")) and not heard.endswith(".."):
+                    heard = heard[:-1].strip()
+                return AnswerOut(heard=heard, answer="other")
             answer = s.agent.read_answer(heard, question)
             if answer != "yes" and s.agent.wants_something_else(heard, question):
                 answer = "new"

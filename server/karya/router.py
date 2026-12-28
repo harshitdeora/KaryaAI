@@ -12,6 +12,34 @@ _SETTING = re.compile(r"turn (on|off) (?:the )?(wi-?fi|bluetooth)[.!]?", re.IGNO
 _SETTING_REVERSE = re.compile(r"turn (?:the )?(wi-?fi|bluetooth) (on|off)[.!]?", re.IGNORECASE)
 _BRIGHTNESS = re.compile(r"set (?:the )?brightness to (\d{1,3})\s*(?:%|percent)[.!]?", re.IGNORECASE)
 _ALARM = re.compile(r"set (?:an? )?alarm (?:for|at) (\d{1,2})(?::(\d{2}))?\s*(am|pm)[.!]?", re.IGNORECASE)
+_HINDI_APPS = {"व्हाट्सएप": "WhatsApp", "व्हाट्सऐप": "WhatsApp", "यूट्यूब": "YouTube", "कैमरा": "Camera",
+               "सेटिंग्स": "Settings", "घड़ी": "Clock", "फोटो": "Photos"}
+_HINDI_TIMER = re.compile(r"(\d{1,4}) (मिनट|सेकंड|घंटे|घंटा|minutes?|seconds?|hours?) (?:का |ka )?(?:टाइमर|timer) (?:लगाओ|लगा दो|lagao|laga do)")
+
+
+def shortcut(text: str) -> tuple[str, dict[str, Any]] | None:
+    """Skip tool selection only. These commands still go through mode and safety checks."""
+    words = " ".join(text.casefold().strip(" .!।").split())
+    if words in {
+        "fill this form", "fill in this form", "fill the form", "fill form", "ये फॉर्म भरो", "फ़ॉर्म भरें", "फॉर्म भरें", "form bharo",
+        "ফর্ম পূরণ করুন", "ફોર્મ ભરો", "ಫಾರ್ಮ್ ಭರ್ತಿ ಮಾಡಿ", "ഫോം പൂരിപ്പിക്കൂ", "फॉर्म भरा", "ଫର୍ମ ପୂରଣ କରନ୍ତୁ", "ਫਾਰਮ ਭਰੋ", "படிவத்தை நிரப்பு", "ఫారం నింపండి",
+    }:
+        return "fill_form", {"details": "none"}
+    if words in {
+        "explain screen", "explain this screen", "स्क्रीन समझाएँ",
+        "স্ক্রিন বোঝান", "સ્ક્રીન સમજાવો", "ಪರದೆ ವಿವರಿಸಿ", "സ്ക്രീൻ വിശദീകരിക്കൂ", "स्क्रीन समजावून सांगा", "ସ୍କ୍ରିନ୍ ବୁଝାନ୍ତୁ", "ਸਕ੍ਰੀਨ ਸਮਝਾਓ", "திரையை விளக்கு", "స్క్రీన్ వివరించండి",
+    }:
+        return "read_screen", {"how": "explain"}
+    if match := re.fullmatch(r"(\S+) (?:खोलो|खोल दो|kholo|khol do)", words):
+        app = _APPS.get(match[1]) or _HINDI_APPS.get(match[1])
+        if app:
+            return "open_app", {"app_name": app}
+    if match := _HINDI_TIMER.fullmatch(words):
+        unit = match[2]
+        seconds = int(match[1]) * (60 if unit.startswith(("मिनट", "minute")) else 3600 if unit.startswith(("घंट", "hour")) else 1)
+        if 0 < seconds <= 86400:
+            return "set_timer", {"seconds": seconds}
+    return None
 
 
 def route(text: str) -> tuple[str, dict[str, Any]] | None:
