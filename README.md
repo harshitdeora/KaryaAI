@@ -83,21 +83,6 @@ Only the server holds the Sarvam API key. It is never in the app.
 - **On the phone:** chats, photo search, app usage, and reading the text in pictures and files.
 - **Sent to our server and Sarvam:** voice recordings, requests, recent conversation, names of installed apps, form answers, and the words on the screen or in a file when a request needs them. Photos leave the phone only if the user shares one.
 
-## What has been tested
-
-| Where | What |
-| --- | --- |
-| Real phone (OnePlus, Android 16), earlier build | By voice: alarms and photo search. By typing: text size, dark mode, storage, battery, opening apps, and moving around in WhatsApp and YouTube. |
-| Emulator, with live Sarvam models | Tasks in other apps, forms with made-up data, photo search, page reading and quizzes, questions about a picture and a PDF, permissions during a task, reminders and focus time. |
-| Speech, with generated voices | Requests and spoken answers in all 11 languages, with and without background noise. |
-| Automated | 389 server tests and 95 app tests. |
-
-**Known limits**
-
-- Not tested yet: the new chat design on a real phone, sending in the real WhatsApp, and people's own voices in most languages.
-- A step in another app takes about 1 to 3 seconds. Buttons without a text label can be missed.
-- Text in pictures is read in Latin and Devanagari letters only. From a file, it reads up to 10 pages or 12,000 characters.
-
 ## Run it yourself
 
 You need Git, Python 3.13 or 3.14, [Android Studio](https://developer.android.com/studio) with SDK Platform 37.2, a [Sarvam API key](https://dashboard.sarvam.ai/), and an Android phone with USB debugging or an emulator. The commands are for Windows PowerShell.

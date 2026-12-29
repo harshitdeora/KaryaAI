@@ -7,7 +7,7 @@ Update this file with every piece of work, in the same commit.
 
 ## Where we are
 
-The app and the server work together from start to finish. The [README](README.md) has the setup, the architecture and what was tested where.
+The app and the server work together from start to finish. The [README](README.md) has the setup and the architecture.
 
 - **On real phones:** on a OnePlus Nord CE5 (Android 16): an alarm by speech, photo searches by voice, and from typed text: text size, storage, battery, dark mode, opening apps, and pages in WhatsApp and YouTube. An earlier version filled one field of a Google Form on a Redmi.
 - **On the emulator, with the real models:** tasks in other apps, guided forms, reading pages, study questions, reminders and focus time.
