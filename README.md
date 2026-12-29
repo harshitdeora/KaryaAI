@@ -1,273 +1,269 @@
-# KaryaAI
+<div align="center">
+  <img src="docs/karyaai.svg" width="80" height="80" alt="">
+  <h1>KaryaAI</h1>
+  <p><strong>A voice and text assistant for Android in 11 languages</strong></p>
+  <p>Android 8+ · Kotlin &amp; Jetpack Compose · Python &amp; FastAPI · Sarvam AI</p>
+  <p>
+    <a href="#capabilities">Capabilities</a> ·
+    <a href="#architecture">Architecture</a> ·
+    <a href="#installation">Installation</a> ·
+    <a href="#configuration">Configuration</a> ·
+    <a href="#privacy-and-controls">Privacy</a> ·
+    <a href="#development">Development</a>
+  </p>
+</div>
 
-A voice and chat agent for Android phones, in Indian languages. Talk or type normally, and KaryaAI does
-one of three things:
+KaryaAI helps people operate Android apps, understand what's on screen, and complete forms in their preferred language. A floating panel keeps the assistant available inside other apps. Users can switch between speech and typing, interrupt a task, or ask for an explanation before proceeding.
 
-- **Does it** for you: "टेक्स्ट बड़ा करो", "डार्क मोड चालू करो"
-- **Explains it** in a few words, if you ask how something is done, and offers to do it for you: "रिंगटोन कैसे बदलते हैं?"
-- **Stops**, when something could cost you money or your private details
+**Developer preview** · Built for the Sarvam Year-End Hackathon. The Android client connects to a self-hosted Python server. Live speech and reasoning require a Sarvam API key.
 
-It is a small character with a face, and it also looks after you if you ask it to: water, rest from the screen, bedtime, a daily
-time limit for an app, and focus time for study or work.
+## Capabilities
 
-**[Use it on your phone, step by step](#use-it-on-your-phone)**
+| Area | Functionality |
+| --- | --- |
+| Device control | Open apps, set alarms and timers, adjust supported settings, and navigate accessible controls. |
+| Guided forms | Match labels to editable fields, request missing answers, verify entries, and support corrections and skips. Submission stays with the user. |
+| Screen assistance | Explain the current screen or describe how to complete a task. Users can request help without starting an action. |
+| Reading and study | Extract text from a page on the device, read or explain its contents, and generate quizzes with feedback. |
+| Media | Search photos locally by description or date and request confirmation before sharing. |
+| Digital safety | Flag suspicious messages, offer simulated UPI practice, and open government service links from a curated list. |
+| Focus and reminders | Track app usage locally, schedule reminders, and manage focus sessions and daily usage alerts. |
 
-Built for the Sarvam Year-End Hackathon.
+**Supported languages** · Bengali, English, Gujarati, Hindi, Kannada, Malayalam, Marathi, Odia, Punjabi, Tamil, and Telugu. Speech recognition also supports mixed Hindi and English.
 
-## Status
+## Architecture
 
-This is an early version. It now runs on a real phone (OnePlus, Android 16) with the real Sarvam models, but only two
-things have been checked there from start to finish: **setting an alarm by voice**, and **finding out how much storage is
-free**, from typed text. The rest was tested on an emulator: tasks in
-other apps with the real models and typed text, and the other rows with a **pretend Sarvam** that returns fixed answers.
-The real WhatsApp has not been tried. Understanding speech was checked on the real models in 11 languages, with made voices.
+The Android client reads the screen and executes actions. The server manages conversations, chooses tools, and checks proposed actions. Only the server needs the Sarvam API key.
 
-| Feature | On the emulator |
-|---|---|
-| Chat by typing, in the app or in the floating panel | Works, with the pretend Sarvam. Not yet tried on the real phone |
-| Do a task in another app, step by step | Works for simple tasks: dark mode, brightness, an SMS, a call, free storage, a YouTube search. Each step takes a few seconds. You can interrupt it at any step, or add a next one, by voice too (voice tried on an emulator only). On the real phone only the free storage question has been tried, in Settings. Not yet tried by voice |
-| Make text bigger or smaller | Works |
-| Set an alarm | Works, and checks that Android has it. Also checked on the real phone |
-| Explain how something is done | Says in words where it usually is, and offers to do it. Menu names differ between phones, so it can be a little off |
-| Check a message for fraud | Works, by sharing or pasting the message |
-| UPI practice with pretend money | Works |
-| Find a photo by describing it or saying when it was taken | Works, on the phone itself: no photo is sent to a server. In a test with 38 photos, the first one shown was right in 31 of 33 searches, sometimes with a wrong one after it |
-| Send a WhatsApp photo, after a yes | Works with a stand-in app, not tried with the real WhatsApp. If two contacts have the very same name, nothing is sent and you choose |
-| Read out or explain a page: a photo, text you paste or share, or the screen that is open | Works. The words in a photo can have a wrong letter |
-| Ask you questions about a page, to help you study | Works with typed answers: it says what was right and gives a score. Not tried with spoken answers. A page in English is asked about in the app's language |
-| Fill in a form, one box at a time | On an open form, say “Fill this form” or tap **Fill form** in the floating keyboard. Answer each highlighted question or choose **Explain** or **Skip**. For one field, say “Write Bob in the Last name field.” Review the answers and submit it yourself. |
-| Hold something down for its menu, swipe sideways, or drag an icon into a folder | Works on a test list and on the emulator's home screen. Deleting asks you first |
-| Turn Bluetooth or Wi-Fi on or off | Bluetooth works. For Wi-Fi it opens the right page, and you tap the switch (see Limits) |
-| Open the official website for a government service, with the steps | It opens only addresses from a fixed list. The websites themselves have not been tried from the app |
-| Focus time: "25 minute padhai karni hai" | Works. If you open YouTube or another social, video or game app, it calls you back within a few seconds. Not yet tried on the real phone |
-| Reminders for water, rest and bedtime, and a daily time limit for an app | Work for water, rest and app limits. Bedtime was only tested in code. Reminders only, no app is blocked. Not yet tried on the real phone |
-| Tell you how long you used the phone today | Works, on the phone itself |
-| Check a claim: "is it true that...?" | Off until you fill in `WIKIPEDIA_CONTACT` (see `.env.example`). Not tried with real searches yet |
+### System components
 
-## How it works
+```mermaid
+flowchart TB
+    accTitle: KaryaAI system architecture
+    accDescr: Android exchanges requests and task state with a FastAPI server that calls Sarvam for speech, reasoning and decision checks.
+    subgraph Phone["Android device"]
+        direction LR
+        UI["Compose UI<br/>Voice and text"] <--> Client["Assistant<br/>Task state"]
+        Client <--> Device["Android intents<br/>and accessibility"]
+    end
+    subgraph Backend["Python server"]
+        direction LR
+        Agent["Request router<br/>and tool selection"] <--> API["FastAPI<br/>Sessions and authentication"]
+        API <--> Steps["Screen planner<br/>and form logic"]
+    end
+    subgraph Sarvam["Sarvam AI"]
+        direction TB
+        STT["Saaras<br/>Transcription"]
+        LLM["Sarvam 105B<br/>Reasoning"]
+        Risk["Prism<br/>Decision checks"]
+        TTS["Bulbul<br/>Speech synthesis"]
+    end
+    Phone <-->|"ADB over USB or HTTPS"| Backend
+    Backend <-->|"Sarvam API"| Sarvam
+    style Phone fill:transparent,stroke:#8191e8
+    style Backend fill:transparent,stroke:#55a88a
+    style Sarvam fill:transparent,stroke:#d2a235
+    classDef phone fill:#EEF1FF,stroke:#2336C9,color:#14183A
+    classDef server fill:#E6F5ED,stroke:#0B7347,color:#123B2B
+    classDef model fill:#FFF6D6,stroke:#BA8100,color:#453301
+    class UI,Client,Device phone
+    class API,Agent,Steps server
+    class STT,LLM,Risk,TTS model
+```
 
-| Step | Sarvam product |
-|---|---|
-| Listen | Saaras v4 (speech to text) |
-| Understand, and pick one tool from a fixed list | Sarvam 105B |
-| Work out the next step of a task from what is on the screen | Sarvam 105B for general tasks. Guided forms use the visible field labels and the answers you give, with Prism checks. |
-| Do, explain or stop; checking each step; what is only background talk; signs of fraud | Prism |
-| Speak | Bulbul v4 Flash (v3 for Punjabi, Tamil, Odia and Malayalam) |
+### Screen task lifecycle
 
-The phone talks only to our server, and the server talks to Sarvam. The Sarvam key is never in the app.
+The [router](server/karya/router.py) recognizes a narrow set of direct commands, avoiding a model call for tool selection. Other requests go through the [agent](server/karya/agent.py), which can select a tool, return guidance, or decline an unsafe action.
 
-Photos are searched on the phone by a model inside the app, [SigLIP](https://huggingface.co/google/siglip-base-patch16-224)
-by Google (Apache 2.0, [converted](https://huggingface.co/Xenova/siglip-base-patch16-224) by Xenova). Only your words go to
-the server, to work out what to look for. A photo leaves the phone only if you say yes to sending it to someone.
+```mermaid
+sequenceDiagram
+    accTitle: Screen task lifecycle
+    accDescr: The phone reads the current screen and requests one step at a time. It asks the user for input when necessary, verifies actions and reports the outcome.
+    actor U as User
+    participant A as Android client
+    participant S as Python server
+    U->>A: Voice or text request
+    A->>S: POST /v1/turn
+    S-->>A: Start screen task
+    loop While the task is active
+        A->>S: POST /v1/act with current screen and history
+        S-->>A: Proposed action or question
+        opt Input or approval required
+            A-->>U: Request input
+            U->>A: Respond or cancel
+        end
+        A->>A: Recheck target, act and verify
+    end
+    A->>S: POST /v1/result
+    S-->>A: Task outcome
+    A-->>U: Text or spoken response
+```
 
-Reminders, app limits and focus time use Android's own record of which app was open and for how long, which you turn on yourself. That
-record is never sent to a server, and it works without screen access. KaryaAI only reminds you. It does not block apps.
+The [Android operator](android/app/src/main/java/app/karyaai/screen/Operator.kt) rechecks the foreground window and target before acting. It compares screen state after each action and reads back text edits. Repeated screens and a 30-step budget limit the loop.
 
-Some rules are plain code, so they hold whatever a model says:
+[Guided forms](server/karya/forms.py) track verified and skipped field names for the current task. Each new screen supplies fresh control IDs. KaryaAI asks before replacing an existing answer and stops when a field is ambiguous. Users handle unsupported controls, sensitive details, and final submission.
 
-- Silence, noise or an unclear answer never counts as a yes.
-- It never taps on Android's permission boxes. It waits for you to choose.
-- Payment and bank apps, and screens with a PIN, OTP or password box, are not read.
-- It never says that a link or message is safe. It says "ख़तरा है" or "कन्फ़र्म नहीं हुआ".
-- If two contacts match a name, it stops instead of choosing one.
+## Installation
 
-Before a step that sends, calls or deletes, it asks you first. A model decides which steps
-those are, with extra checks in code, so watch the screen while it works. It stops at Pay and Buy buttons. You can stop
-it at any time with the ✕ button.
+The commands below use Windows PowerShell and assume the default Android Studio paths.
 
-## Use it on your phone
+### Prerequisites
 
-There is no app to download yet. You start the server on a Windows laptop, then install the app from the laptop with a
-USB cable. The commands are for PowerShell.
+- Git and Python 3.13 or 3.14
+- [Android Studio](https://developer.android.com/studio) with its bundled JDK, Android SDK Platform 37.2, and Platform-Tools
+- An Android 8.0+ device with USB debugging enabled or an Android emulator
+- A Sarvam API key for live operation
 
-### 1. Get these ready
+### 1. Prepare the environment
 
-- An Android phone (Android 8 or newer) and a USB cable that carries data
-- [Python 3.13](https://www.python.org/downloads/)
-- [Android Studio](https://developer.android.com/studio). Open it once and finish its setup
-- This project: on GitHub, choose **Code > Download ZIP**, then extract it
-- A Sarvam API key. Without one you can still try the app with fixed answers (see step 2)
+```powershell
+git clone https://github.com/harshitdeora/KaryaAI.git
+Set-Location KaryaAI
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r server\requirements.txt
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+```
 
 ### 2. Start the server
 
-Open the project folder in File Explorer, type `powershell` in the address bar and press Enter. Run these once:
+Set `SARVAM_API_KEY` in the root `.env` file, then start FastAPI. Keep this terminal open.
 
 ```powershell
-python -m venv .venv
-.venv\Scripts\python -m pip install -r server\requirements.txt
-copy .env.example .env
-notepad .env
+.\.venv\Scripts\python.exe -m uvicorn karya.api:app --app-dir server --host 127.0.0.1 --port 8000
 ```
 
-In Notepad, put your key after `SARVAM_API_KEY=` and save. Then start the server, and **keep this window open**:
+For development without an API key, run `.\.venv\Scripts\python.exe server\tests\fake_server.py` in place of Uvicorn. The test server provides scripted responses to typed requests.
+
+### 3. Install the Android client
+
+Connect the device, unlock it, and approve the USB debugging prompt. For an emulator, start the virtual device through Device Manager. Open a second PowerShell terminal at the repository root.
 
 ```powershell
-.venv\Scripts\python -m uvicorn karya.api:app --app-dir server --port 8000
-```
-
-**No key?** Start this one instead. It can't hear speech, so type or tap the examples in the app rather than using the mic:
-
-```powershell
-.venv\Scripts\python server\tests\fake_server.py
-```
-
-### 3. Connect the phone
-
-1. On the phone, open **Settings > About phone** and tap **Build number** 7 times. On some phones it is under
-   **Software information**, or is called **OS version**.
-2. Search Settings for **USB debugging** and turn it on.
-3. Connect the phone to the laptop. When the phone asks "Allow USB debugging?", tap **Allow**.
-
-### 4. Install the app
-
-Open a **second** PowerShell window in the project folder, the same way:
-
-```powershell
+Invoke-RestMethod http://127.0.0.1:8000/health
 $env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
 $env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
 $env:Path += ";$env:ANDROID_HOME\platform-tools"
-
-adb devices
+adb.exe devices
 ```
 
-Your phone should be listed with the word `device` next to it. Then run:
+Confirm that the health check returns `ok = True` and one target is listed as `device`. The health check verifies server availability. It does not check the Sarvam credentials.
 
 ```powershell
-adb reverse tcp:8000 tcp:8000
-cd android
-.\gradlew installDebug
+adb.exe reverse tcp:8000 tcp:8000
+.\android\gradlew.bat -p android installDebug
 ```
 
-The first time takes several minutes, because it also downloads the model for photo search (205 MB). The app takes about
-260 MB on the phone. When it says `BUILD SUCCESSFUL`, KaryaAI is on your phone.
+The [first build](android/app/build.gradle.kts) downloads and verifies about **205 MB** of photo-search assets in addition to Gradle dependencies. The build produces separate APKs for `arm64-v8a`, `armeabi-v7a`, and `x86_64`.
 
-### 5. Open KaryaAI for the first time
+### 4. Configure permissions
 
-1. Choose your language, then tap **Next** (आगे).
-2. Tap **Turn on** (चालू कीजिए) beside each permission you want. You can skip the mic and type instead.
+Open KaryaAI, choose a language, and enable the permissions needed for your features. Cross-app tasks and the floating assistant require **See the screen** under **Android Settings → Accessibility → KaryaAI**. Voice input requires microphone access. Photo search, usage tracking, notifications, and system setting changes have separate permissions.
 
-   | Permission | What it is for |
-   |---|---|
-   | Mic (माइक) | Hearing you |
-   | See the screen (स्क्रीन देखना) | Doing tasks in other apps, the floating character, and WhatsApp photos |
-   | Notifications (नोटिफ़िकेशन) | A reminder to turn screen access on again after a payment |
-   | Change text size (अक्षर बड़े करना) | Making text bigger or smaller |
-   | Photos (फ़ोटो) | Finding or sending a photo |
+After reconnecting USB, repeat `adb.exe reverse tcp:8000 tcp:8000` while the server is running. Reinstallation is only necessary when the Android build changes.
 
-3. For **See the screen**, Android opens the page where KaryaAI is listed. Tap **KaryaAI**, turn the switch on and tap **Allow**.
-   On some phones you first tap **Downloaded apps** or **Installed apps**. You only do this once, and again after using a payment app.
-4. Tap **Start** (शुरू कीजिए).
+<details>
+<summary><strong>Optional · Connect without a cable</strong></summary>
 
-### 6. Talk or type
-
-1. Tap the mic and speak normally. It stops listening when you pause, and answers aloud. Or type in the box and tap send:
-   then it answers in text. Tap the speaker under a reply to hear it.
-2. Try one of these:
-
-   | Say | What happens |
-   |---|---|
-   | "टेक्स्ट बड़ा करो" or "Make the text bigger" | The text on your phone gets bigger |
-   | "सुबह 6 बजे का अलार्म लगाओ" or "Set an alarm for 6 in the morning" | The alarm is set |
-   | "रिंगटोन कैसे बदलते हैं?" or "How do I change the ringtone?" | It tells you where that is, and asks if it should do it for you |
-
-3. Before sending anything, it asks you. Say, type or tap **Yes** (हाँ) or **No** (नहीं).
-4. Did it hear you wrong? Tap the pencil beside what you said, correct it, and send it again.
-5. Go on step by step. After a task the small character stays for 30 seconds with its mic on, so just say the next thing. Say "that's all" when you are finished.
-6. It also listens while it works in another app. Say "stop", "no, open the clock instead", or "and after that, open YouTube". Noise and people talking to each other are ignored.
-   Or tap the character: it waits, and you can say or type what you want, or tap **Stop** or **Carry on**.
-   If you would rather not have the mic on by itself, turn off **Keep listening during and after a task** in Settings.
-
-More to try:
-
-- **In other apps:** with **See the screen** on, the small character rests half behind the edge of the screen. Tap it to talk or type. It gets out of the way as soon as you have said what you want, and goes back to the edge when you need nothing more. You can drag it to either side.
-- **Tell it what to press:** "archive पर click करो", "calls kholo", "neeche scroll karo", "wapas jao". It presses what has that name on the screen in front of you, whichever script it is written in.
-- **Ask about your phone:** "phone me kitni storage khali hai", "battery kitni bachi hai", "dark mode band karo".
-- **A man's or a woman's voice:** choose it in Settings, under the language.
-- **Start again:** the pencil at the top starts a new chat.
-- **Got a strange message?** Select it, tap **Share**, and choose **KaryaAI**. Or tap **+** and paste it under **Check a message**
-  (मैसेज जाँचिए).
-- **New to UPI?** Tap **Practise UPI** (UPI सीखिए). The shop and the money are pretend.
-
-### Next time
-
-The app stays on your phone, so you only need to:
-
-1. Start the server, with the same command as in step 2.
-2. Connect the cable. In a second PowerShell window, run:
-
-   ```powershell
-   & "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb" reverse tcp:8000 tcp:8000
-   ```
-
-Run that command again whenever you reconnect the cable. Or leave the cable out: see [below](#without-a-cable-or-for-someone-elses-phone).
-
-### If something goes wrong
-
-| Problem | What to do |
-|---|---|
-| "KaryaAI can't be reached" | Check that the server window is open, then run the command under **Next time** again |
-| KaryaAI answers, but you hear nothing | Turn up the volume with the button on the side of the phone |
-| "I didn't hear anything" every time | The server without a key can't hear speech. Type, or tap an example |
-| The **See the screen** switch is grey | Tap it once anyway. Go back to KaryaAI, tap **Open app info**, then the three dots at the top, then **Allow restricted settings** |
-| `adb devices` shows nothing | Try another cable or USB port, and check that USB debugging is on |
-| `adb devices` says `unauthorized` | Unlock the phone and tap **Allow** |
-| The install is blocked on a Xiaomi, Redmi or POCO phone | Also turn on **Install via USB** in Developer options |
-| `JAVA_HOME is set to an invalid directory` | Set it to the folder of your own JDK, version 17 or newer |
-
-### Without a cable, or for someone else's phone
-
-The app has to be on the phone first (step 4, or the file described below). After that, no cable is needed. A free Cloudflare
-tunnel gives the server on your laptop an address that the phone can reach from anywhere, on Wi-Fi or mobile data.
-
-1. Install it once: `winget install Cloudflare.cloudflared`.
-2. From the project folder, run `powershell -ExecutionPolicy Bypass -File server\share.ps1`. It starts the server too, if it is not
-   running. The first time, it makes a password and saves it in `.env`. Then it shows a square code.
-3. In the app, open **Settings > Connect without a cable** (at the bottom) and take a photo of the code. It says **Connected**.
-
-Keep that window open and the laptop awake: the laptop is still the server. The address is new each time, so take a new photo
-after you start it again. To go back to the cable, empty the **Server address** box.
-
-Anyone who has the address and the password can use up your Sarvam credits, so show the code only to people you trust. To
-change the password, empty `APP_TOKEN=` in `.env`, close the server, and run the command again.
-
-To give the app to someone without a laptop, build it with `.\gradlew assembleRelease` and send them the file ending in
-`arm64-v8a-release.apk` from `android\app\build\outputs\apk\release` (almost every phone since 2017 can use it). They open it on the phone
-and allow the install when Android asks. Then they turn on **See the screen**; if that switch is grey, see the table above.
-
-## Run the tests
-
-From the project folder, with the first three lines of step 4 already run in the same window:
+Stop the local server before the first pairing so it can load the generated token. Install the Cloudflare tunnel client once and run the [sharing script](server/share.ps1) from the repository root.
 
 ```powershell
-.venv\Scripts\python -m pytest server\tests -q
-cd android
-.\gradlew testDebugUnitTest
+winget install Cloudflare.cloudflared
+.\server\share.ps1
 ```
 
-## Limits
+The script generates `APP_TOKEN` if needed, checks authentication, and opens a temporary HTTPS tunnel. In **Settings → Connect without a cable**, scan the QR code. Keep the laptop awake and the script running. Scan the new code when the address changes.
 
-- Speech is processed on Sarvam's servers, not on the phone. When you speak, names of up to 41 launchable apps are also sent to Sarvam to help recognise them. The screen is also processed there: **all the words on the screen while it does a task**. Text already typed in boxes is left out,
-  and numbers that look like card numbers or codes are hidden.
-- Each photo has to be looked at once before it can be found, about 11 a second on our phone. KaryaAI starts on this by itself once
-  Photos is allowed, for the newest 5,000, beginning with those from the camera. If you search before it is done, you get what it has seen so far, and more appears as it goes on.
-- Do-mode diagnostic logs are stored locally in `server/logs/` and can contain screen text, messages and model responses. The folder is ignored by Git, and records older than 3 days are deleted when a new day's first task runs.
-- Screen access stays on, so that you don't have to turn it on each time. KaryaAI reads the screen only while it does something you asked for. To have the access go off 2 minutes after
-  you finish and when the phone locks, turn on **Only while I am using it** in Settings.
-- Reminders come through Android's alarms. An app's time limit can be noticed up to about 5 minutes late, and a battery saver that stops apps in the background can stop the reminders until you open KaryaAI again.
-- Payment apps can refuse to work while KaryaAI can see the screen, so it switches that access off when one it knows opens. Android lets only you
-  turn it on again: tap the notification, or hold both volume keys if you set up that shortcut on KaryaAI's accessibility page. For other payment apps, use
-  **Switch screen access off now** in Settings first. If the app still refuses, close it fully and open it again.
-- It can't use things that are only a picture, such as most games.
-- Words in a photo are read on the phone, by Google's ML Kit (which may send Google figures about its own use, but not the photo). The words then go to Sarvam to be explained or read aloud. The photo does not. It reads English and the Devanagari script (Hindi, Marathi), not other Indian scripts.
-- If fact checks are turned on, the search words go from our server to Wikipedia, with the contact you filled in. Without a clear answer there, KaryaAI says that it could not check.
-- The chat is kept on the phone until you start a new one.
-- Google Play does not allow autonomous agents to use the accessibility API, so the app is installed directly.
-- Android 14 and later can hide sensitive switches, such as Wi-Fi and Airplane mode, from apps like ours. KaryaAI
-  opens the right page, and you tap the switch yourself.
-- The app and its speech work in 11 languages: Hindi, English, Bengali, Gujarati, Kannada, Malayalam, Marathi, Odia,
-  Punjabi, Tamil and Telugu. The app's text in the nine others was translated by a model and has not been checked by people who
-  speak them. Speech was tested with made voices, not with people.
+Keep the QR code private. Anyone with the address and token can consume your Sarvam credits. Press **Ctrl+C** to close the tunnel. To return to USB, clear **Server address** in **Settings → For testers** and keep **Server password** matched to `APP_TOKEN`.
 
-## Font
+</details>
 
-Anek Devanagari by Ek Type, under the [SIL Open Font License](android/licenses/AnekDevanagari-OFL.txt).
+## Configuration
+
+[`.env.example`](.env.example) lists the server settings. [config.py](server/karya/config.py) loads them at startup. Restart the server after making changes.
+
+| Variable | Default or requirement |
+| --- | --- |
+| `SARVAM_API_KEY` | Required for the live server. Keep it out of the APK and version control. |
+| `APP_TOKEN` | Required for remote access. When set, all `/v1` requests need `X-Karya-Token`, including USB requests. |
+| `WIKIPEDIA_CONTACT` | Optional contact for Wikipedia claim lookup. A blank value disables lookup. |
+| `STT_MODEL` · `STT_MODE` | `saaras:v4` · `codemix` |
+| `CHAT_MODEL` | `sarvam-105b-conversations` for conversation and tool selection |
+| `OPERATE_MODEL` · `CHAT_REASONING_EFFORT` | `sarvam-105b` · `low` |
+| `DECISION_MODEL` | `sarvam-prism` for intent and risk checks |
+| `TTS_MODEL` | `bulbul:v4-flash` with a `bulbul:v3` fallback for some [voice and language combinations](server/karya/voices.py) |
+
+<details>
+<summary><strong>HTTP API reference</strong></summary>
+
+The [FastAPI server](server/karya/api.py) uses `http://127.0.0.1:8000` by default. Sessions are held in memory with a 30-minute idle timeout. Interactive API docs are disabled.
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /health` | Server availability |
+| `POST /v1/turn` | Voice or text request |
+| `POST /v1/confirm` · `POST /v1/result` | Action confirmation and outcome |
+| `POST /v1/act` | Next step from the current screen and recent history |
+| `POST /v1/answer` · `POST /v1/interrupt` | User input during a task |
+| `POST /v1/check` · `POST /v1/page` | Message checks and page assistance |
+| `POST /v1/study` · `POST /v1/study/answer` | Quiz generation and assessment |
+| `POST /v1/speak` · `GET /v1/speech/{clip}` | Speech generation and retrieval |
+
+</details>
+
+## Privacy and controls
+
+| Location | Data handling |
+| --- | --- |
+| Android device | The phone stores chat history, indexes photos, and tracks app usage locally. ML Kit extracts text from photographed pages on the device. |
+| Server and Sarvam | Processing can include audio, typed requests, conversation history, form answers, visible screen text, and extracted page text. Voice requests can include up to 41 app names to improve recognition. |
+| Server storage | [Task logs](server/karya/runlog.py) in `server/logs/` can include screen text and model responses. Guided form step logs omit prompts, raw responses, and answers. Creating a new daily log folder triggers cleanup of folders older than three days. Speech clips are cached separately under `.cache/` by default. |
+| Optional Wikipedia lookup | When enabled, the server sends search terms and the configured contact to Wikipedia. |
+
+- **User approval.** KaryaAI requests confirmation for actions it identifies as sending, calling, or deleting. Detection can miss context. Review the target and content before approving.
+- **Sensitive screens.** [Android safeguards](android/app/src/main/java/app/karyaai/screen/Guard.kt) block recognized payment apps and secret fields. Android permission dialogs require the user's own decision.
+- **Access duration.** **Switch off for payments** disables screen access for recognized payment apps. **Only while I am using it** also disables access after two idle minutes or when the phone locks. Android requires manual reactivation.
+- **Voice controls.** Tap the assistant to interrupt a running task. Disable **Keep listening during and after a task** in Settings to limit automatic listening.
+
+## Development
+
+| Component | Source |
+| --- | --- |
+| Conversation and UI | [Assistant.kt](android/app/src/main/java/app/karyaai/Assistant.kt) · [Compose screens](android/app/src/main/java/app/karyaai/ui) · [Voice](android/app/src/main/java/app/karyaai/voice) |
+| Screen interaction | [ScreenReader.kt](android/app/src/main/java/app/karyaai/screen/ScreenReader.kt) · [Operator.kt](android/app/src/main/java/app/karyaai/screen/Operator.kt) · [Phone tools](android/app/src/main/java/app/karyaai/phone) |
+| Client and server | [KaryaApi.kt](android/app/src/main/java/app/karyaai/net/KaryaApi.kt) · [api.py](server/karya/api.py) · [Sarvam integration](server/karya/sarvam.py) |
+| Planning and validation | [Tool definitions](server/karya/tools.py) · [Screen planner](server/karya/operate.py) · [Form logic](server/karya/forms.py) |
+
+### Build and test
+
+Run these checks from the repository root with the Android environment variables set. The automated tests run without a live Sarvam key.
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest server\tests -q
+.\android\gradlew.bat -p android testDebugUnitTest assembleDebug
+```
+
+The [server tests](server/tests) cover routing, API contracts, and action validation. The [Android tests](android/app/src/test/java/app/karyaai/RulesTest.kt) cover screen matching, form progress, and action safeguards. The separate [model evaluations](server/evals/run.py) can consume Sarvam credits.
+
+### Validation and limitations
+
+- Guided forms have been tested in native Android fields and a WebView on an emulator. Full voice-guided operation on a physical phone still needs validation.
+- Image-only controls, custom widgets, and manufacturer restrictions can hide information or require a manual action.
+- Speech and translation quality vary by language. Page recognition currently targets Latin and Devanagari text.
+- The release build uses a debug signing key. Configure production signing before distribution.
+
+See [project notes](PROJECT.md) for device coverage and design decisions. When reporting a bug, include the device model, Android version, language, and expected and observed behavior. Remove credentials, personal data, and private screen content.
+
+## Troubleshooting
+
+| Symptom | Resolution |
+| --- | --- |
+| Server unreachable | Check `/health`, confirm the server is running, and repeat `adb.exe reverse tcp:8000 tcp:8000`. For a tunnel, scan the current QR code. |
+| Device missing or `unauthorized` | Check the cable and approve USB debugging on the unlocked phone. Some Xiaomi devices also require **Install via USB**. |
+| Screen access unavailable | Check **Accessibility → Downloaded apps** or **Installed apps**. If Android restricts access, review **App info → Allow restricted settings** for your own trusted build. |
+| Field cannot be identified | Bring the label and answer box into view. Select the box or complete it manually if the app cannot expose the field. |
+| No voice response | Check microphone access, media volume, and the live server. Enable **Speak every reply** for typed requests. |
+| HTTP `401` or `403` | Check `APP_TOKEN` and **Settings → For testers → Server password**. Restart the server after configuration changes. |
+
+## Credits
+
+KaryaAI uses [Sarvam AI](https://www.sarvam.ai/) for speech, reasoning, and decision checks. Local photo search uses Google's [SigLIP](https://huggingface.co/google/siglip-base-patch16-224) with [Xenova's ONNX conversion](https://huggingface.co/Xenova/siglip-base-patch16-224). [Anek Devanagari by Ek Type](android/licenses/README.md) is included under the [SIL Open Font License](android/licenses/AnekDevanagari-OFL.txt).

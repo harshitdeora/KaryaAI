@@ -3,9 +3,11 @@
 Everything a teammate needs to know: what we're building, what works, what's next and why we chose it.
 Update this file with every piece of work, in the same commit.
 
-**Last updated** 28 Dec 2026
+**Last updated** 29 Dec 2026
 
 ## Where we are
+
+The [README](README.md) documents the Android client, Python server, and Sarvam integration. It includes diagrams of the system and screen task lifecycle, setup instructions, the API reference, and data handling details.
 
 **Guided forms** run on the page the user has open. The floating keyboard offers Fill form and Explain screen. Android keeps a list of verified and skipped field names for the current task. The server selects a visible required text box, checks the question or edit with Prism, and offers Explain and Skip. The user can also name a single field. Before overwriting a value, KaryaAI asks for confirmation. It leaves submission and unsupported controls to the user.
 
