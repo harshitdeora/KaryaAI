@@ -30,16 +30,23 @@ People put off small phone tasks because the steps are hard to find, the words a
 
 Built for the Sarvam Year-End Hackathon, in the Stop Procrastinating track.
 
-## What it can do
+## Things you can ask
 
-- **Use the phone:** open apps, set alarms and timers, change settings, and work through tasks inside other apps.
-- **Fill forms:** ask for each answer, type it in and check it. The user submits the form.
-- **Explain pictures and files:** answer questions about a photo, screenshot, PDF, Word or text file, read a page aloud, or make a short quiz from it.
-- **Find photos:** search by description or date, on the phone itself.
-- **Check messages:** warn about signs of fraud. It never calls a link safe.
-- **Help with habits:** reminders, focus time and limits for apps.
+| For | Say or type |
+| --- | --- |
+| **Alarms and timers** | "सुबह 6 बजे का अलार्म लगाओ" (set an alarm for 6 in the morning)<br>"10 मिनट का टाइमर लगाओ" (set a 10-minute timer) |
+| **Phone settings** | "टेक्स्ट बड़ा करो" (make the text bigger)<br>"फ़ोन में कितनी जगह बची है?" (how much space is left on the phone?) |
+| **Apps** | "यूट्यूब खोलो" (open YouTube) |
+| **Photos** | "मंदिर वाली फ़ोटो ढूँढो" (find the temple photo)<br>"कल की फ़ोटो दिखाओ" (show yesterday's photos) |
+| **Forms** | "यह फ़ॉर्म भरो" (fill this form). It asks for each answer and types it in. You check and submit. |
+| **The screen or a page** | "इस स्क्रीन पर क्या लिखा है?" (what does this screen say?)<br>"ये पन्ना पढ़कर सुनाओ" (read this page aloud). It can also make a short quiz from the page. |
+| **Pictures and files** | Add a photo, PDF, Word or text file with **+** and ask "आसान शब्दों में समझाइए" (explain it in simple words) |
+| **Fraud** | "ये मैसेज असली है या नकली?" (is this message real or fake?). It warns about signs of fraud and never calls a link safe. |
+| **Government services** | "आधार में पता कैसे बदलें?" (how do I change my address in Aadhaar?). It opens the official website. |
+| **Focus and habits** | "25 मिनट पढ़ाई करनी है" (I want to study for 25 minutes)<br>"Instagram दिन में 30 मिनट" (Instagram, 30 minutes a day)<br>"हर घंटे पानी याद दिलाना" (remind me to drink water every hour)<br>"आज कितना फ़ोन चलाया?" (how much did I use my phone today?) |
+| **How-to questions** | "How do I turn on dark mode?" |
 
-It works in Bengali, English, Gujarati, Hindi, Kannada, Malayalam, Marathi, Odia, Punjabi, Tamil and Telugu, and understands mixed Hindi and English.
+It works in Bengali, English, Gujarati, Hindi, Kannada, Malayalam, Marathi, Odia, Punjabi, Tamil and Telugu, and understands mixed Hindi and English. "সকাল ৮টায় অ্যালার্ম দাও" and "அலாரம் காலை 7 மணிக்கு வை" set an alarm too.
 
 ## How it uses Sarvam
 
