@@ -1,4 +1,4 @@
-"""Reading a page aloud, explaining it, and testing the user on it.
+"""Reading a page aloud, explaining it, answering questions about it, and testing the user on it.
 
 The words come from the phone: from the screen, or read off a photo on the phone itself. Pictures never come here.
 When a page is read aloud its own words are used, never the model's version of them.
@@ -17,7 +17,7 @@ from .operate import tool
 from .phrases import phrase
 from .safety import check_message
 from .sarvam import Sarvam, SarvamError
-from .voices import typed_language
+from .voices import as_man, typed_language
 
 log = logging.getLogger(__name__)
 
@@ -35,6 +35,12 @@ the everyday words people really say. First say what it is. Then say what matter
 settings screen, say what they can do there. Two to four short sentences, to be read aloud: no lists, no markdown. Use only what the text says, and never \
 mention what it does not have. You cannot know whether a message is genuine, so for a message say "it says" or "it claims". Give no advice and no warnings, \
 and never call anything safe: a separate check does that. """ + _ONLY_DATA + " Write in {language}, in its own script."
+
+ANSWER = """\
+Someone gives you the words of a page, a picture or a file, read off it by their phone, and asks something about it. Do what they ask, as a good friend sitting \
+beside them would, and speak of yourself as a {who}: answer, translate, sum up or explain, in the everyday words people really say. Put the answer first and keep it short, in a few sentences, unless they ask for more. \
+No markdown. Go by what the text says. Only if they ask for a fact that is not in it, say that it is not there. Single letters may have been read wrongly. \
+You get only the words, so you cannot see what a picture shows. You cannot know whether a message is genuine, and never call anything safe. """ + _ONLY_DATA + " Write in {language}, in its own script, unless they ask for another language."
 
 PICK = """\
 Someone wants the main text of the screen of their phone read aloud. You get its lines with numbers. Call read_lines with the ranges that make up the main \
@@ -101,12 +107,20 @@ def main_text(sarvam: Sarvam, lines: list[str]) -> str:
 
 
 def explain(sarvam: Sarvam, text: str, language: str, language_name: str) -> str:
-    """What it is, in a few words. The warning is a fixed line and comes first; it is not left to the model that explains."""
+    """What it is, in a few words."""
+    return _with_warning(sarvam, text, language, EXPLAIN.format(language=language_name), text[:MAX_PAGE])
+
+
+def answer(sarvam: Sarvam, text: str, question: str, language: str, language_name: str) -> str:
+    """What the user asked about a page."""
+    return _with_warning(sarvam, text, language, ANSWER.format(language=language_name, who="man" if as_man.get() else "woman"), f"THE TEXT:\n{text[:MAX_PAGE]}\n\nWHAT THEY ASK:\n{question}")
+
+
+def _with_warning(sarvam: Sarvam, text: str, language: str, system: str, user: str) -> str:
+    """The warning about a fraud is a fixed line and comes first; it is not left to the model that explains."""
     with ThreadPoolExecutor(1) as pool:
         check = pool.submit(check_message, sarvam, text, language)
-        msg = sarvam.chat([
-            {"role": "system", "content": EXPLAIN.format(language=language_name)}, {"role": "user", "content": text[:MAX_PAGE]},
-        ])
+        msg = sarvam.chat([{"role": "system", "content": system}, {"role": "user", "content": user}])
         checked = check.result()
     said = re.sub(r"[*_#`]", "", (msg.content or "").strip()) or phrase("failed", language)
     return f"{checked.say} {said}" if checked.verdict == "danger" else said

@@ -29,7 +29,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from . import forms, operate, pages, runlog, safety
-from .agent import Agent, TurnResult, failure_reply, interruption, overheard
+from .agent import Agent, TurnResult, failure_reply, interruption, overheard, no_safe_claim
 from .config import Settings, load_settings
 from .phrases import phrase
 from .logging_utils import protect_handlers
@@ -291,6 +291,12 @@ class StudyIn(BaseModel):
     language: str = DEFAULT_LANGUAGE
 
 
+class AskOut(BaseModel):
+    heard: str
+    say: str = ""
+    language: str
+
+
 class SpeakIn(BaseModel):
     session: SessionId
     text: str = Field(min_length=1, max_length=1000)
@@ -547,6 +553,35 @@ def create_app(settings: Settings, make_sarvam: Callable[[], Sarvam] | None = No
                 return PageOut(parts=[PartOut(text=said, language=language)], language=language)
             text = pages.main_text(s.sarvam, body.lines) if body.screen else text
             return PageOut(parts=[PartOut(**asdict(p)) for p in pages.split(text, language)], language=language)
+
+    @app.post("/v1/ask", dependencies=secured)
+    def ask(
+        session: Annotated[SessionId, Form()],
+        page: Annotated[str, Form(min_length=1, max_length=20_000)],
+        language: Annotated[str, Form(max_length=10)] = DEFAULT_LANGUAGE,
+        text: Annotated[str, Form(max_length=1000)] = "",
+        audio: Annotated[UploadFile | None, File()] = None,
+        earlier: Annotated[str, Form(max_length=12_000)] = "",
+    ) -> AskOut:
+        """A question about a picture or a file. The phone has read the words off it, and only they come here."""
+        s = store.session(session)
+        with s.lock:
+            if earlier:
+                s.agent.recall(_earlier(earlier))
+            if audio is not None:
+                wav = audio.file.read(MAX_AUDIO_BYTES + 1)
+                if len(wav) > MAX_AUDIO_BYTES:
+                    raise HTTPException(413, "recording is too long")
+                spoken = s.sarvam.transcribe(wav)
+                heard, language = spoken.text.strip(), normalize_language(spoken.language)
+            else:
+                heard, language = text.strip(), typed_language(text, language)
+            if not heard:
+                return AskOut(heard="", language=normalize_language(language))
+            s.language, s.started = language, True
+            said = no_safe_claim(pages.answer(s.sarvam, page, heard, language, LANGUAGE_NAMES[language]), heard, language)
+            s.agent.recall_page(heard, page, said)
+            return AskOut(heard=heard, say=said, language=language)
 
     @app.post("/v1/study", dependencies=secured)
     def study(body: StudyIn) -> dict[str, Any]:

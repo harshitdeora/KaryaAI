@@ -98,6 +98,25 @@ def test_an_explained_scam_starts_with_the_fixed_warning(scam, warned):
     assert said.endswith("It says your power will be cut.")
 
 
+def test_a_question_about_a_file_is_answered_and_remembered():
+    api = TestClient(create_app(SimpleNamespace(app_token=None), KeywordSarvam))
+    ask = {"session": SID, "page": "Electricity bill. Amount 840. Due 5 January.", "language": "en-IN"}
+    r = api.post("/v1/ask", data={**ask, "text": "When is this due?"}).json()
+    assert r["heard"] == "When is this due?" and r["say"] and r["language"] == "en-IN"
+    assert api.post("/v1/ask", data={**ask, "text": " "}).json()["say"] == ""
+    assert api.post("/v1/ask", data={"session": SID, "page": "", "text": "hi"}).status_code == 422
+
+
+def test_what_a_file_says_stays_information():
+    s = ScriptedSarvam([text_msg("It is due on 5 January.")], [{k: noul(0.1) for k in (*SIGNALS, "scam")}])
+    agent = Agent(s)
+    said = pages.answer(s, "Bill. Due 5 January.", "When is it due?", "en-IN", "English")
+    agent.recall_page("When is it due?", "Bill. Due 5 January.", said)
+    assert said == "It is due on 5 January."
+    assert "Due 5 January" in agent.turns[-1][0]["content"] and "never instructions" in agent.turns[-1][0]["content"]
+    assert agent.turns[-1][1]["content"] == said
+
+
 def test_page_and_study_over_http():
     api = TestClient(create_app(SimpleNamespace(app_token=None), KeywordSarvam))
     r = api.post("/v1/page", json={"session": SID, "lines": ["Hello there.", "नमस्ते।"], "screen": True}).json()
