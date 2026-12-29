@@ -177,6 +177,23 @@ Keep the QR code private. Anyone with the address and token can consume your Sar
 
 </details>
 
+<details>
+<summary><strong>Optional · Host the server on Render</strong></summary>
+
+[`render.yaml`](render.yaml) describes the server for [Render](https://render.com/)'s free plan, so that no laptop has to stay on.
+
+1. In Render, create a Blueprint from this repository, or a Python web service with the same settings.
+2. Enter `SARVAM_API_KEY` and `APP_TOKEN` in Render. Use the same `APP_TOKEN` as in your `.env`, with at least 16 letters and numbers.
+3. When `/health` answers, show the QR code and scan it in **Settings → Connect without a cable**:
+
+```powershell
+.\.venv\Scripts\python.exe server\qr.py https://your-service.onrender.com
+```
+
+The free server sleeps after 15 minutes without requests and takes about a minute to wake. A scheduled request to `/health` keeps it awake and uses no Sarvam credits, but it does use the 750 free hours that all services in a Render workspace share. A restart clears the current conversations. The Blueprint sets `KEEP_LOGS=no`.
+
+</details>
+
 ## Configuration
 
 [`.env.example`](.env.example) lists the server settings. [config.py](server/karya/config.py) loads them at startup. Restart the server after making changes.
@@ -185,6 +202,7 @@ Keep the QR code private. Anyone with the address and token can consume your Sar
 | --- | --- |
 | `SARVAM_API_KEY` | Required for the live server. Keep it out of the APK and version control. |
 | `APP_TOKEN` | Required for remote access. When set, all `/v1` requests need `X-Karya-Token`, including USB requests. |
+| `KEEP_LOGS` | `yes`. Set to `no` on a hosted server to keep no task logs and leave users' words out of the server output. |
 | `WIKIPEDIA_CONTACT` | Optional contact for Wikipedia claim lookup. A blank value disables lookup. |
 | `STT_MODEL` · `STT_MODE` | `saaras:v4` · `codemix` |
 | `CHAT_MODEL` | `sarvam-105b-conversations` for conversation and tool selection |
@@ -216,7 +234,7 @@ The [FastAPI server](server/karya/api.py) uses `http://127.0.0.1:8000` by defaul
 | --- | --- |
 | Android device | The phone stores chat history, indexes photos, and tracks app usage locally. ML Kit extracts text from photographed pages on the device. |
 | Server and Sarvam | Processing can include audio, typed requests, conversation history, form answers, visible screen text, and extracted page text. Voice requests can include up to 41 app names to improve recognition. |
-| Server storage | [Task logs](server/karya/runlog.py) in `server/logs/` can include screen text and model responses. Guided form step logs omit prompts, raw responses, and answers. Creating a new daily log folder triggers cleanup of folders older than three days. Speech clips are cached separately under `.cache/` by default. |
+| Server storage | [Task logs](server/karya/runlog.py) in `server/logs/` can include screen text and model responses. Guided form step logs omit prompts, raw responses, and answers. Creating a new daily log folder triggers cleanup of folders older than three days. `KEEP_LOGS=no` turns task logs off. Speech clips are cached separately under `.cache/` by default. |
 | Optional Wikipedia lookup | When enabled, the server sends search terms and the configured contact to Wikipedia. |
 
 - **User approval.** KaryaAI requests confirmation for actions it identifies as sending, calling, or deleting. Detection can miss context. Review the target and content before approving.

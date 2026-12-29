@@ -1,0 +1,7 @@
+# What the server itself needs, also on a host. requirements.txt adds the rest for a laptop.
+sarvamai==0.1.52
+python-dotenv>=1.0
+httpx>=0.27
+fastapi>=0.115
+uvicorn>=0.30
+python-multipart>=0.0.12

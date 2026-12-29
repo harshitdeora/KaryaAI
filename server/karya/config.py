@@ -26,6 +26,8 @@ class Settings:
     cache_dir: Path
     # An address or web page where Wikipedia can reach whoever runs this server.
     wikipedia_contact: str = ""
+    # Records of tasks and what was said, to find mistakes. Off on a server that other people use.
+    keep_logs: bool = True
 
 
 def load_settings() -> Settings:
@@ -47,4 +49,5 @@ def load_settings() -> Settings:
         app_token=os.getenv("APP_TOKEN", "").strip() or None,
         cache_dir=Path(os.getenv("CACHE_DIR", REPO_ROOT / ".cache")),
         wikipedia_contact=os.getenv("WIKIPEDIA_CONTACT", "").strip(),
+        keep_logs=os.getenv("KEEP_LOGS", "yes").strip().lower() not in {"no", "off", "false", "0"},
     )

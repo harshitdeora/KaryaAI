@@ -271,3 +271,20 @@ def test_every_kind_of_control_the_phone_names_is_accepted():
     kinds = set(re.findall(r'-> "([a-z ]+)"', reader[reader.index("private fun kind("):reader.index("/** What a person would call this")]))
     kinds |= {"switch", "item", "option", "text"} | set(re.findall(r'const val HELD = "(\w+)"', reader))
     assert kinds <= set(get_args(Line.model_fields["kind"].annotation))
+
+
+def test_a_hosted_server_writes_down_nothing_from_the_screen(monkeypatch, tmp_path, caplog):
+    from karya import api as server
+    from karya.agent import Agent, TurnResult
+    monkeypatch.setattr(server, "LOGS", tmp_path / "none")
+    monkeypatch.setattr(Agent, "handle", lambda self, text, language, now: TurnResult(reply="ok", language=language, notes=["my secret words"]))
+    hosted = TestClient(create_app(SimpleNamespace(app_token=None, keep_logs=False), KeywordSarvam))
+    with caplog.at_level("INFO"):
+        assert hosted.post("/v1/act", json={"session": SID, "goal": "turn on dark theme", "lines": [{"id": 3, "label": "Dark mode", "kind": "switch", "on": False}]}).status_code == 200
+        say(hosted, "hello")
+    assert not (tmp_path / "none").exists() and "secret" not in caplog.text
+
+
+def test_an_uptime_check_needs_no_password():
+    locked = client(token="a-long-password-1234")
+    assert locked.get("/health").json() == {"ok": True} and locked.head("/health").status_code == 200

@@ -39,6 +39,8 @@ New on 27 Dec: KaryaAI is now a small character with a face, and it looks after 
 a daily time limit for an app, and focus time. All of it can be asked for by voice or set on one page. Tried on the emulator only,
 from typed text. Tests: 378 for the server and 80 for the app, all passing.
 
+The server can also run on Render's free plan, without a laptop (`render.yaml`, steps in the README). It is prepared and checked on a laptop, but not live yet.
+
 The phone no longer needs a cable: `server/share.ps1` starts everything and shows a code, and the app connects by taking a photo of it.
 
 Tasks in other apps were tried on a real OnePlus on 27 Dec, from typed text: WhatsApp's pages, YouTube, storage, battery and dark mode.
@@ -149,6 +151,7 @@ is not in use. It only reminds, it never blocks an app.
 | `server/karya/sarvam.py`, `voices.py`, `config.py` | Calls to Sarvam, voices, settings |
 | `server/karya/pages.py`, `official.py`, `facts.py` | Explaining a page and study questions; the fixed list of official websites; looking up claims in Wikipedia |
 | `server/share.ps1`, `qr.py` | Starts the server, gives it an address on the internet through a Cloudflare tunnel, and shows the code that connects the app. Makes a password if there is none |
+| `render.yaml`, `server/requirements-host.txt` | Running the server on Render, with only the packages it needs |
 | `server/translate_strings.py` | Translates the app's own text into nine languages. Only fills in what is missing |
 | `server/voice_loop.py` | Talk or type to the agent from a laptop, without a phone |
 | `server/evals/` | Checks tool choice, the next step on 80 screens, where a request starts when an app is open, the scam check, speech in 11 languages, and which photo is meant, all on the real models. Spends credits, except `photos`, which runs the app's photo model on 38 real photos: `cd server`, then `python -m evals.run`. Run one part at a time, or Sarvam's rate limit gets in the way |
@@ -216,6 +219,8 @@ In build order. Each step should work before the next one starts.
 - [x] Onboarding: explain each permission, and that speech and screen text go to Sarvam's servers
 - [ ] Test each task about 20 times on two phones. Goal: works 9 times out of 10
 - [x] README with setup steps, listing only what works
+- [x] Settings for hosting the server on Render
+- [ ] Server live on Render, and tried from the real phone
 - [x] Chat screen: type or talk, in the app and in the floating panel
 - [ ] Try the new design on the real phone, by voice and by typing
 - [x] Read a page from a photo, pasted text or the screen, and explain it (emulator)
@@ -310,6 +315,8 @@ In build order. Each step should work before the next one starts.
 | 27 Dec | It talks like a friend, with Sarvam's "companion" voices, and still says "aap" | The customer care voice and wording felt formal. Punjabi and Tamil had a man's voice although KaryaAI speaks as a woman |
 | 27 Dec | Screen access stays on by default. This replaces "only while in use" from 26 Dec, which is now a choice in Settings | Android lets no app turn its own access on, so people were sent to Android's settings again and again. It still goes off for payment apps |
 | 27 Dec | "Turn on" opens the list that has KaryaAI in it, not the start of the accessibility settings. The standard Android page is used on every phone; OnePlus, Oppo, Realme and Samsung have a page that saves a step | Android keeps the page with our own switch for system apps. This is the closest an ordinary app can get |
+| 29 Dec | The server moves to Render's free plan, in Singapore. The laptop with a tunnel is the backup | It costs nothing and no laptop has to stay on. AWS Amplify runs only Node.js, so it can't run our server. Render has no region in India |
+| 29 Dec | A hosted server keeps no task logs (`KEEP_LOGS=no`) | They hold words from people's screens, and other people will use that server |
 | 25 Dec | The refusal of a payment is a fixed line, and Prism also checks requests where no tool was used | When asked to send ₹500, the model asked "shall I open WhatsApp or GPay?" in Tamil and opened the practice screen in Kannada |
 | 25 Dec | One spoken word does not change the language of the conversation | A lone "no" in Odia is heard as Bengali, and in Malayalam as English |
 | 25 Dec | Photos are searched on the phone, with SigLIP inside the app. This replaces Gemma 4 on the server | People don't want their photos sent anywhere, even as small copies. It finds them about as well. The app grows from 16 MB to about 260 MB |
@@ -364,6 +371,10 @@ what they got right and missed.
 - Added warnings for recognisable installation, deletion and security steps, plus a stop for repeated scrolling. Warnings are label-based and do not scan files. Real-phone testing is still needed.
 
 Newest first.
+
+### 29 Dec
+- Prepared the server for Render: `render.yaml`, a shorter package list, and `KEEP_LOGS`, which turns off task logs and keeps what users said out of the server's output. `server/qr.py` can show the code for any server address.
+- Checked on a laptop with a clean install of only those packages: the server starts, uses about 57 MB, and refuses requests without the password. 386 server tests pass. Not live yet, and not tried from a phone.
 
 ### 27 Dec
 - A task did its work, then went back and did it again the long way, and ended with a vague message. Found in the logs of a real session, fixed, and repeated on the OnePlus with typed requests:

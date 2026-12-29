@@ -1,0 +1,23 @@
+# Runs the server on Render's free plan. How to use it: README, "Without a laptop".
+services:
+  - type: web
+    name: karyaai
+    runtime: python
+    plan: free
+    region: singapore # the closest to India; it can't be changed later
+    buildCommand: pip install -r server/requirements-host.txt
+    startCommand: uvicorn karya.api:app --app-dir server --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    buildFilter:
+      paths:
+        - server/karya/**
+        - server/requirements-host.txt
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.13.5
+      - key: KEEP_LOGS # nothing from people's screens is written down
+        value: "no"
+      - key: SARVAM_API_KEY # typed in on Render, never here
+        sync: false
+      - key: APP_TOKEN # the same as in .env, at least 16 letters and numbers
+        sync: false

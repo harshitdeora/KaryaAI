@@ -102,6 +102,8 @@ class Sarvam:
                 key = getattr(self.settings, "api_key", "")
                 if key:
                     body = body.replace(key, "[redacted]")
+                if not getattr(self.settings, "keep_logs", True):
+                    body = "details left out"
                 raise SarvamError(f"{stage} failed: HTTP {status}: {body}", status) from e
             except httpx.TransportError as e:
                 if attempt < attempts and not isinstance(e, httpx.ReadTimeout):

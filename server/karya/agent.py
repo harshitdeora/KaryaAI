@@ -395,7 +395,7 @@ class Agent:
         elif claims:
             # It said "alarm set" without setting one. Make it use the tool, or admit that nothing happened.
             notes.append(f"claimed an action without a tool: {msg.content}")
-            log.warning(notes[-1])
+            log.warning("the model claimed an action without a tool")
             calls = self.sarvam.chat(self._messages(turn), tools=tool_schemas(), tool_choice="required").tool_calls or []
             if not calls:
                 reply = failure_reply(SarvamError("no tool was used"), language)

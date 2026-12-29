@@ -302,6 +302,7 @@ class SpeakIn(BaseModel):
 
 def create_app(settings: Settings, make_sarvam: Callable[[], Sarvam] | None = None) -> FastAPI:
     store = Store(make_sarvam or (lambda: Sarvam(settings)))
+    keep_logs = getattr(settings, "keep_logs", True)
 
     def guard(request: Request) -> None:
         """Only our app may spend our credits."""
@@ -331,7 +332,7 @@ def create_app(settings: Settings, make_sarvam: Callable[[], Sarvam] | None = No
 
     def turn_out(s: Session, r: TurnResult, heard: str = "") -> TurnOut:
         language = r.language or s.language
-        log.info("%s/%s %s | %s", r.tool or "-", r.mode or "-", s.sarvam.timings, "; ".join(r.notes))
+        log.info("%s/%s %s | %s", r.tool or "-", r.mode or "-", s.sarvam.timings, "; ".join(r.notes) if keep_logs else "")  # notes can quote what was said
         return TurnOut(
             heard=heard,
             reply=r.reply,
@@ -342,7 +343,7 @@ def create_app(settings: Settings, make_sarvam: Callable[[], Sarvam] | None = No
             asks=r.asks,
         )
 
-    @app.get("/health")
+    @app.api_route("/health", methods=["GET", "HEAD"])  # some uptime checks only send HEAD
     def health() -> dict[str, bool]:
         return {"ok": True}
 
@@ -454,8 +455,9 @@ def create_app(settings: Settings, make_sarvam: Callable[[], Sarvam] | None = No
                     } if move else None)
                 try:
                     secrets = (getattr(settings, "api_key", ""), settings.app_token or "")
-                    runlog.append_run(LOGS, body.session, record, secrets)
-                    runlog.save_candidate(LOGS, runlog.redact(previous, secrets))
+                    if keep_logs:
+                        runlog.append_run(LOGS, body.session, record, secrets)
+                        runlog.save_candidate(LOGS, runlog.redact(previous, secrets))
                 except (OSError, sqlite3.Error) as e:
                     log.warning("could not write local task diagnostics: %s", e)
             # Labels and typed text can be private, so the log only says what kind of step it was.
