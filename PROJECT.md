@@ -328,6 +328,7 @@ In build order. Each step should work before the next one starts.
 Newest first.
 
 ### 29 Dec
+- README rewritten for the submission: shorter, about the new app, with screenshots from the emulator (`docs/screens/`).
 - New look. Home has only the character and a few suggestions. The plus button opens a sheet with Camera, Photo and File, and three tools. A side menu holds the earlier chats, by day, and the settings.
 - The first start asks only for the language. Permissions come one at a time, in a slim row above the text box, when a task needs one, and the task goes on by itself after that. After a refusal the chat itself has a **Turn on** button: it opens Android's switch straight away, and once it is on KaryaAI comes back to the front and finishes the task. Android lets no app flip the switches for screen access and phone settings by itself. Refusing and allowing both tried on the emulator.
 - `POST /v1/ask` answers a question about a picture or a file. A fraud warning still comes first, as a fixed line. 389 server tests and 95 app tests pass.
