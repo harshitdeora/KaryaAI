@@ -175,3 +175,21 @@ def test_unverified_single_edit_cannot_be_repeated_or_change_fields():
     assert forms.single(goal, "Write Bob in First name", [LAST], [], False).status == "stop"
     assert forms.single(goal, goal, [FIRST], [], True).status == "scroll_down"
     assert forms.single(goal, goal, [FIRST], [], False).status == "stop"
+
+
+def test_label_joined_with_the_grey_hint_is_still_a_required_box():
+    """Chrome writes the label and the placeholder of a box in one line."""
+    found = forms.boxes([box(1, "First name * Your answer"), box(2, "Notes Your answer")])
+    assert [(b.name, b.required) for b in found] == [("First name", True), ("Notes Your answer", False)]
+    assert step([box(1, "First name * Your answer"), SUBMIT]).form_field == "First name"
+
+
+@pytest.mark.parametrize("words", ["Help me fill this form.", "Can you help me fill in the form?", "Please fill out this form",
+                                   "यह फ़ॉर्म भरने में मदद करो", "ये फॉर्म भरने में मेरी मदद कीजिए।"])
+def test_asking_for_help_with_a_form_opens_it(words):
+    assert router.shortcut(words) == ("fill_form", {"details": "none"})
+
+
+@pytest.mark.parametrize("words", ["How do I fill this form?", "Help me fill this form and submit it", "Don't fill this form"])
+def test_other_words_about_a_form_go_to_the_model(words):
+    assert router.shortcut(words) is None

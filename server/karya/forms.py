@@ -15,6 +15,8 @@ from .voices import LANGUAGE_NAMES, in_language, one_script
 START = "Fill in the form that is open on the screen."
 _REQUIRED = re.compile(r"\s*(?:[*＊]+|(?:\b(?:is )?required(?: question)?\b)|अनिवार्य(?: प्रश्न)?|ज़रूरी(?: सवाल)?)\s*:?\s*$", re.I)
 _GENERIC = {"this is a required question", "your answer", "enter your answer", "text box", "enter text", "आपका जवाब", "आपका उत्तर"}
+# Chrome joins the label and the grey hint: "First name * Your answer".
+_HINT = re.compile(rf"(?<=[*＊])\s+(?:{'|'.join(sorted(_GENERIC))})$", re.I)
 _SECRET = re.compile(r"\b(?:m?pin(?!\s*code)|otp|cvv|cvc|password|passcode|one.time (?:code|password)|card number|security code)\b|पासवर्ड|ओटीपी|पिन(?!\s*कोड)", re.I)
 _LOCATION = re.compile(r"\b(?:address bar|url bar|omnibox|search(?: google)? or (?:type|enter) (?:a |an )?(?:web )?(?:address|url)|search google)\b", re.I)
 _FORM = re.compile(r"\b(?:form|field|answer box|last name|first name)\b|फ[़]?ॉर्म|प्रपत्र", re.I)
@@ -29,9 +31,12 @@ def key(text: str) -> str:
     return " ".join(text.casefold().strip(" \t:").split())
 
 
+def _heading(label: str) -> str:
+    return _HINT.sub("", label.split("\n", 1)[0].split(" — ", 1)[0].strip())
+
+
 def field_name(label: str) -> str:
-    first = label.split("\n", 1)[0].split(" — ", 1)[0].strip()
-    return _REQUIRED.sub("", first).strip(" :")
+    return _REQUIRED.sub("", _heading(label)).strip(" :")
 
 
 def browser_bar(item: dict) -> bool:
@@ -40,7 +45,7 @@ def browser_bar(item: dict) -> bool:
 
 
 def is_form(goal: str, lines: list[dict]) -> bool:
-    return bool(_FORM.search(goal)) or any(e["kind"] == "field" and _REQUIRED.search(e["label"].split("\n")[0]) for e in lines)
+    return bool(_FORM.search(goal)) or any(e["kind"] == "field" and _REQUIRED.search(_heading(e["label"])) for e in lines)
 
 
 def spelling(value: str) -> str:
@@ -83,7 +88,7 @@ def completed_entry(goal: str, taken: list[str], structured: list[dict[str, Any]
         return ""
     request = single_request(goal)
     actual = re.fullmatch(r"typed '(.*)' into (.+)", taken[-1].split(", which the user agreed to: ")[0])
-    if not request or not actual or not (_FORM.search(goal) or _REQUIRED.search(actual[2].split(" — ")[0])):
+    if not request or not actual or not (_FORM.search(goal) or _REQUIRED.search(_heading(actual[2]))):
         return ""
     name, value = request
     if key(name) != key(field_name(actual[2])) or actual[1] != value:
@@ -118,7 +123,7 @@ def boxes(lines: list[dict]) -> list[Box]:
         name = field_name(label)
         if not name or key(name) in _GENERIC:
             continue
-        required = bool(_REQUIRED.search(label.split(" — ")[0]) or "this is a required question" in label.lower())
+        required = bool(_REQUIRED.search(_heading(label)) or "this is a required question" in label.lower())
         found.append(Box(line["id"], name, state == "empty", required))
     return found
 

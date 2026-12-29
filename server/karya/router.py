@@ -14,6 +14,10 @@ _BRIGHTNESS = re.compile(r"set (?:the )?brightness to (\d{1,3})\s*(?:%|percent)[
 _ALARM = re.compile(r"set (?:an? )?alarm (?:for|at) (\d{1,2})(?::(\d{2}))?\s*(am|pm)[.!]?", re.IGNORECASE)
 _HINDI_APPS = {"व्हाट्सएप": "WhatsApp", "व्हाट्सऐप": "WhatsApp", "यूट्यूब": "YouTube", "कैमरा": "Camera",
                "सेटिंग्स": "Settings", "घड़ी": "Clock", "फोटो": "Photos"}
+_FILL_FORM = re.compile(
+    r"(?:please )?(?:(?:can|could) you )?(?:help me )?(?:to )?fill (?:in |out |up )?(?:this|the) form(?: please)?\??"
+    r"|(?:(?:यह|ये|इस) )?(?:फ\u093c?|\u095e)ॉर्म (?:को )?भरने में (?:मेरी )?मदद (?:करो|करें|कीजिए|करिए|कर दो)"
+)
 _HINDI_TIMER = re.compile(r"(\d{1,4}) (मिनट|सेकंड|घंटे|घंटा|minutes?|seconds?|hours?) (?:का |ka )?(?:टाइमर|timer) (?:लगाओ|लगा दो|lagao|laga do)")
 
 
@@ -23,7 +27,7 @@ def shortcut(text: str) -> tuple[str, dict[str, Any]] | None:
     if words in {
         "fill this form", "fill in this form", "fill the form", "fill form", "ये फॉर्म भरो", "फ़ॉर्म भरें", "फॉर्म भरें", "form bharo",
         "ফর্ম পূরণ করুন", "ફોર્મ ભરો", "ಫಾರ್ಮ್ ಭರ್ತಿ ಮಾಡಿ", "ഫോം പൂരിപ്പിക്കൂ", "फॉर्म भरा", "ଫର୍ମ ପୂରଣ କରନ୍ତୁ", "ਫਾਰਮ ਭਰੋ", "படிவத்தை நிரப்பு", "ఫారం నింపండి",
-    }:
+    } or _FILL_FORM.fullmatch(words):
         return "fill_form", {"details": "none"}
     if words in {
         "explain screen", "explain this screen", "स्क्रीन समझाएँ",
