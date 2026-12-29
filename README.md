@@ -28,6 +28,8 @@ People put off small phone tasks because the steps are hard to find, the words a
   </tr>
 </table>
 
+**[Watch the demo](https://youtu.be/UWEX58Cp1no)** (3 and a half minutes)
+
 Built for the Sarvam Year-End Hackathon, in the Open Initiative track.
 
 ## Download the app

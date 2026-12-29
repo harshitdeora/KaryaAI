@@ -224,7 +224,7 @@ In build order. Each step should work before the next one starts.
 - [ ] The same on a real phone, on mobile data
 - [x] The release version starts, answers a request, and has no test entry points (emulator)
 - [ ] Install the release version on someone else's phone
-- [ ] Demo video of the real app
+- [x] Demo video of the real app: https://youtu.be/UWEX58Cp1no
 
 ### Known gaps in the current code
 
@@ -329,6 +329,7 @@ In build order. Each step should work before the next one starts.
 Newest first.
 
 ### 29 Dec
+- Demo video uploaded, 3:29 long, and linked in the README. The first part is a real phone, the rest an emulator.
 - The app can be downloaded from the GitHub release `v0.1`, and the README links to it. The file is too large for the repository itself. Downloaded again without signing in: it is the same file.
 - The track is now Open Initiative, in the README, here and in the demo video.
 - Form help: a required box whose label Chrome joins with its grey hint ("First name * Your answer") was not seen as required, so KaryaAI said there were no blank boxes. Fixed. "Help me fill this form" and the same request in Hindi now always open form help, also when Prism takes the request for a question. 399 server tests pass.
