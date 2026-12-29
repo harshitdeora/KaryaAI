@@ -207,11 +207,16 @@ Keep the QR code private. Anyone with the address and token can consume your Sar
 
 1. In Render, create a Blueprint from this repository, or a Python web service with the same settings.
 2. Enter `SARVAM_API_KEY` and `APP_TOKEN` in Render. Use the same `APP_TOKEN` as in your `.env`, with at least 16 letters and numbers.
-3. When `/health` answers, show the QR code and scan it in **Settings → Connect without a cable**:
+3. When `/health` answers, build an app that connects to it by itself. Add the address and the `APP_TOKEN` to `android/local.properties`, which Git ignores, and build again:
 
-```powershell
-.\.venv\Scripts\python.exe server\qr.py https://your-service.onrender.com
+```properties
+karya.server=https\://your-service.onrender.com
+karya.token=your-APP_TOKEN
 ```
+
+People who install this app have nothing to set up, and its settings show no server. Without these two lines the app connects to `http://127.0.0.1:8000`, or to a server whose QR code you scan in **Settings → Connect without a cable** (`.\.venv\Scripts\python.exe server\qr.py https://your-service.onrender.com`).
+
+Anyone who takes such an app apart can find the `APP_TOKEN` in it, although never the Sarvam key. `REQUESTS_PER_DAY` therefore limits what the server spends in a day.
 
 The free server sleeps after 15 minutes without requests and takes about a minute to wake. A scheduled request to `/health` keeps it awake and uses no Sarvam credits, but it does use the 750 free hours that all services in a Render workspace share. A restart clears the current conversations. The Blueprint sets `KEEP_LOGS=no`.
 
@@ -225,6 +230,7 @@ The free server sleeps after 15 minutes without requests and takes about a minut
 | --- | --- |
 | `SARVAM_API_KEY` | Required for the live server. Keep it out of the APK and version control. |
 | `APP_TOKEN` | Required for remote access. When set, all `/v1` requests need `X-Karya-Token`, including USB requests. |
+| `REQUESTS_PER_DAY` | `4000` for everyone together. One address may use a quarter of it. The count starts again after a restart. |
 | `KEEP_LOGS` | `yes`. Set to `no` on a hosted server to keep no task logs and leave users' words out of the server output. |
 | `WIKIPEDIA_CONTACT` | Optional contact for Wikipedia claim lookup. A blank value disables lookup. |
 | `STT_MODEL` · `STT_MODE` | `saaras:v4` · `codemix` |

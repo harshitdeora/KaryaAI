@@ -17,7 +17,7 @@ import sqlite3
 import threading
 import time
 import uuid
-from collections import OrderedDict, defaultdict, deque
+from collections import Counter, OrderedDict, defaultdict, deque
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
@@ -63,8 +63,11 @@ class Session:
 class Store:
     """Everything the server remembers. It is all in memory and forgotten after half an hour."""
 
-    def __init__(self, make_sarvam: Callable[[], Sarvam]):
+    def __init__(self, make_sarvam: Callable[[], Sarvam], requests_per_day: int = 4000):
         self._make = make_sarvam
+        self._per_day = requests_per_day
+        self._day = 0
+        self._today: Counter[str] = Counter()
         self._sessions: OrderedDict[str, Session] = OrderedDict()
         self._clips: OrderedDict[str, Future[bytes]] = OrderedDict()
         self._hits: defaultdict[str, deque[float]] = defaultdict(deque)
@@ -111,6 +114,14 @@ class Store:
                 hits.popleft()
             if len(hits) >= REQUESTS_PER_MINUTE:
                 return False
+            # The password is inside every app, so this is what keeps a stranger from using up the credits.
+            day = int(time.time() // 86400)
+            if day != self._day:
+                self._day = day
+                self._today.clear()
+            if self._today.total() >= self._per_day or self._today[who] >= self._per_day // 4:
+                return False
+            self._today[who] += 1
             hits.append(now)
             if len(self._hits) > 5000:
                 stale = [k for k, q in self._hits.items() if not q or now - q[-1] > 60]
@@ -290,7 +301,7 @@ class SpeakIn(BaseModel):
 
 
 def create_app(settings: Settings, make_sarvam: Callable[[], Sarvam] | None = None) -> FastAPI:
-    store = Store(make_sarvam or (lambda: Sarvam(settings)))
+    store = Store(make_sarvam or (lambda: Sarvam(settings)), getattr(settings, "requests_per_day", 4000))
     keep_logs = getattr(settings, "keep_logs", True)
 
     def guard(request: Request) -> None:

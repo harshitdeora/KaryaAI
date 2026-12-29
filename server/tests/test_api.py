@@ -139,6 +139,18 @@ def test_rate_limit(api):
     assert codes == {200, 429}
 
 
+def test_daily_limit():
+    api = TestClient(create_app(SimpleNamespace(app_token="secret", requests_per_day=8), KeywordSarvam))
+
+    def ask(who, token="secret"):
+        headers = {"X-Karya-Token": token, "CF-Connecting-IP": who}
+        return api.post("/v1/check", json={"session": SID, "text": "hi"}, headers=headers).status_code
+
+    assert [ask("1.1.1.1", "wrong") for _ in range(9)] == [401] * 9  # these use nothing up
+    assert [ask("1.1.1.1") for _ in range(3)] == [200, 200, 429]  # one address gets a quarter
+    assert [ask(f"2.2.2.{i}") for i in range(7)] == [200] * 6 + [429]  # everyone together
+
+
 def test_screen_metadata_is_accepted(api):
     element = {"id": 3, "label": "Display", "kind": "item", "view_id_resource_name": "app:id/row", "class_name": "android.view.View", "is_clickable": True, "bounds": {"left": 0, "top": 1, "right": 100, "bottom": 40}}
     assert api.post("/v1/act", json={"session": SID, "goal": "Change display", "lines": [element]}).status_code == 200

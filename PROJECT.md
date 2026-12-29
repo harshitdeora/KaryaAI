@@ -13,8 +13,8 @@ The app and the server work together from start to finish. The [README](README.m
 - **On the emulator, with the real models:** tasks in other apps, guided forms, reading pages, study questions, reminders and focus time.
 - **Guided forms:** KaryaAI fills one visible box at a time, reads each entry back, asks before it replaces an answer, and leaves the last button to the user. Tested on 28 Dec with made-up data in a web page and in native Android fields.
 - **Speech:** checked in all 11 languages with sentences spoken by Bulbul. People's own voices still have to be tried.
-- **Server:** live on Render's free plan since 29 Dec, and checked from a laptop. `server/share.ps1` on a laptop is the backup. The app connects to either by scanning a code. The address is not in this public file.
-- **Tests:** 386 for the server and 88 for the app, all passing on 29 Dec.
+- **Server:** live on Render's free plan since 29 Dec, and checked from a laptop. `server/share.ps1` on a laptop is the backup. The app file we give out connects to Render by itself. An app built without an address connects by scanning a code. The address is not in this public file.
+- **Tests:** 387 for the server and 88 for the app, all passing on 29 Dec.
 
 **Next up:** the hosted server from a phone, tasks by voice, sending in the real WhatsApp, and a phone of another maker.
 
@@ -293,6 +293,7 @@ In build order. Each step should work before the next one starts.
 | 25 Dec | Both spellings of a name are searched before a contact is chosen | Speech to text writes a name in either script, so the choice must not depend on which one |
 | 29 Dec | The server moves to Render's free plan, in Singapore. The laptop with a tunnel is the backup | It costs nothing and no laptop has to stay on. AWS Amplify runs only Node.js, so it can't run our server. Render has no region in India |
 | 29 Dec | A hosted server keeps no task logs (`KEEP_LOGS=no`) | They hold words from people's screens, and other people will use that server |
+| 29 Dec | The app we give out has the server's address and `APP_TOKEN` built in, and shows no server settings. The server answers at most 4000 requests a day | People should install it and talk, with nothing to type. The token can be taken out of the app, so the daily limit protects the credits. The Sarvam key is never in the app |
 
 ## Open questions
 
@@ -320,6 +321,7 @@ Newest first.
 - Prepared the server for Render: `render.yaml`, a shorter package list, and `KEEP_LOGS`, which turns off task logs and keeps what users said out of the server's output. `server/qr.py` can show the code for any server address.
 - Checked on a laptop with a clean install of only those packages: the server starts, uses about 57 MB, and refuses requests without the password. 386 server tests pass.
 - Cleaned up for the submission: unused code, an icon and a text are gone, the README shows what KaryaAI does, how it uses Sarvam and what was tested, and this file is up to date.
+- The app connects by itself: address and password come from the git-ignored `android/local.properties` at build time. New daily limit on the server, `REQUESTS_PER_DAY`. 387 server tests pass.
 - It is live on Render. Checked over the internet from a laptop: a wrong password is refused, a typed alarm request took 0.6 s, a typed question in Hindi 2.5 s, and its speech 1.8 s more. Not tried from a phone yet.
 
 ### 27 Dec

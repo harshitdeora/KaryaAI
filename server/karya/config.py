@@ -28,6 +28,8 @@ class Settings:
     wikipedia_contact: str = ""
     # Records of tasks and what was said, to find mistakes. Off on a server that other people use.
     keep_logs: bool = True
+    # The most requests a day, from everyone together. One address may use a quarter of it.
+    requests_per_day: int = 4000
 
 
 def load_settings() -> Settings:
@@ -50,4 +52,5 @@ def load_settings() -> Settings:
         cache_dir=Path(os.getenv("CACHE_DIR", REPO_ROOT / ".cache")),
         wikipedia_contact=os.getenv("WIKIPEDIA_CONTACT", "").strip(),
         keep_logs=os.getenv("KEEP_LOGS", "yes").strip().lower() not in {"no", "off", "false", "0"},
+        requests_per_day=int(os.getenv("REQUESTS_PER_DAY", "4000")),
     )

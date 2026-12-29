@@ -90,12 +90,15 @@ class Prefs(context: Context) {
         get() = store.getString("clock_app", null)
         set(value) = store.edit { putString("clock_app", value) }
 
+    /** An app built with its server's password connects by itself, and nothing about the server is asked or shown. */
+    val connected = BuildConfig.TOKEN.isNotEmpty()
+
     var server: String
-        get() = store.getString("server", null) ?: BuildConfig.SERVER
+        get() = store.getString("server", null).takeUnless { connected } ?: BuildConfig.SERVER
         set(value) = store.edit { putString("server", value.trim().trimEnd('/').ifEmpty { null }) }
 
     var token: String
-        get() = store.getString("token", null) ?: BuildConfig.TOKEN
+        get() = store.getString("token", null).takeUnless { connected } ?: BuildConfig.TOKEN
         set(value) = store.edit { putString("token", value.trim().ifEmpty { null }) }
 
     fun setLanguage(value: AppLanguage) {

@@ -142,33 +142,35 @@ fun Settings(app: KaryaApp, go: (Route) -> Unit) {
                     forgotten = true
                 }
             }
-            Text(stringResource(R.string.settings_advanced), Modifier.padding(start = 4.dp, top = 28.dp, bottom = 8.dp), color = palette.soft, style = Type.small)
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Group {
-                    Row(
-                        Modifier.fillMaxWidth().clickable(enabled = link != R.string.link_trying, role = Role.Button) {
-                            try {
-                                camera.launch(uri)
-                            } catch (e: ActivityNotFoundException) {
-                                link = R.string.link_failed
-                            }
-                        }.semantics { liveRegion = LiveRegionMode.Polite }.padding(horizontal = 18.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Labels(stringResource(R.string.link_title), stringResource(link))
-                        Icon(painterResource(R.drawable.ic_chevron), null, Modifier.size(22.dp), tint = palette.soft)
+            if (!app.prefs.connected) {
+                Text(stringResource(R.string.settings_advanced), Modifier.padding(start = 4.dp, top = 28.dp, bottom = 8.dp), color = palette.soft, style = Type.small)
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Group {
+                        Row(
+                            Modifier.fillMaxWidth().clickable(enabled = link != R.string.link_trying, role = Role.Button) {
+                                try {
+                                    camera.launch(uri)
+                                } catch (e: ActivityNotFoundException) {
+                                    link = R.string.link_failed
+                                }
+                            }.semantics { liveRegion = LiveRegionMode.Polite }.padding(horizontal = 18.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Labels(stringResource(R.string.link_title), stringResource(link))
+                            Icon(painterResource(R.drawable.ic_chevron), null, Modifier.size(22.dp), tint = palette.soft)
+                        }
                     }
+                    OutlinedTextField(
+                        server, { server = it; app.prefs.server = it }, Modifier.fillMaxWidth(), textStyle = Type.body, singleLine = true, shape = Round,
+                        label = { Text(stringResource(R.string.settings_server), style = Type.small) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                    )
+                    OutlinedTextField(
+                        token, { token = it; app.prefs.token = it }, Modifier.fillMaxWidth(), textStyle = Type.body, singleLine = true, shape = Round,
+                        label = { Text(stringResource(R.string.settings_token), style = Type.small) },
+                        visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    )
                 }
-                OutlinedTextField(
-                    server, { server = it; app.prefs.server = it }, Modifier.fillMaxWidth(), textStyle = Type.body, singleLine = true, shape = Round,
-                    label = { Text(stringResource(R.string.settings_server), style = Type.small) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                )
-                OutlinedTextField(
-                    token, { token = it; app.prefs.token = it }, Modifier.fillMaxWidth(), textStyle = Type.body, singleLine = true, shape = Round,
-                    label = { Text(stringResource(R.string.settings_token), style = Type.small) },
-                    visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                )
             }
         }
     }
