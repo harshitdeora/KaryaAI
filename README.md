@@ -28,7 +28,13 @@ People put off small phone tasks because the steps are hard to find, the words a
   </tr>
 </table>
 
-Built for the Sarvam Year-End Hackathon, in the Stop Procrastinating track.
+Built for the Sarvam Year-End Hackathon, in the Open Initiative track.
+
+## Download the app
+
+**[Download KaryaAI.apk](https://github.com/harshitdeora/KaryaAI/releases/latest/download/KaryaAI.apk)** (265 MB, Android 8 or newer, 64-bit ARM phones)
+
+Open the file on the phone and allow installs from your browser if Android asks. Then choose a language and start talking. The first request can take about a minute while the free server wakes up.
 
 ## Things you can ask
 

@@ -280,7 +280,7 @@ In build order. Each step should work before the next one starts.
 
 | 26 Dec | No question to confirm what was heard, and Do or Teach is only an override | Checking every sentence made each task slower, and steps that last ask anyway. With Do always chosen, nobody was taught unless they pressed a button |
 | 26 Dec | Screen access goes off when KaryaAI is not in use, and when a payment app opens | Users don't want it running when they are not using it, and payment apps can refuse to work beside it. The cost: Android makes the user turn it on again each time |
-| 27 Dec | KaryaAI is a small character that also looks after the user | A face is friendlier than a mic button, shows what it is doing without words, and people take a reminder from it better. It also fits our track, Stop Procrastinating |
+| 27 Dec | KaryaAI is a small character that also looks after the user | A face is friendlier than a mic button, shows what it is doing without words, and people take a reminder from it better. It also fitted our track then, Stop Procrastinating |
 | 27 Dec | Reminders use Android's record of app use, not screen access | Screen access stays off when KaryaAI is not in use, as decided on 26 Dec. The cost: one more permission to turn on |
 | 27 Dec | It reminds and never blocks an app | The choice stays with the user, and blocking would need screen access all day |
 | 27 Dec | The app takes its server only from a photo of our own code, taken inside the app, and only over HTTPS | A link that could do this from outside would let a stranger point someone's phone at another server |
@@ -304,6 +304,7 @@ In build order. Each step should work before the next one starts.
 | 29 Dec | UPI practice is not in the menus any more. Asking for it still opens it | It looked unrelated to the rest on the home screen |
 | 29 Dec | Questions about a picture use the words read off it on the phone, not a model that sees | The picture stays on the phone, as we promise. So it can't say what a picture shows |
 | 29 Dec | The app we give out has the server's address and `APP_TOKEN` built in, and shows no server settings. The server answers at most 4000 requests a day | People should install it and talk, with nothing to type. The token can be taken out of the app, so the daily limit protects the credits. The Sarvam key is never in the app |
+| 29 Dec | We submit in the Open Initiative track, not Stop Procrastinating | KaryaAI does more than get tasks done: it also explains, checks messages for scams and answers questions about photos and files |
 
 ## Open questions
 
@@ -313,7 +314,7 @@ In build order. Each step should work before the next one starts.
 ## Hackathon
 
 - **Runs** 12 AM IST 25 Dec to 12 AM IST 30 Dec.
-- **Track:** Stop Procrastinating. One track per submission.
+- **Track:** Open Initiative. One track per submission.
 - **Links:** [hackathon page](https://www.sarvam.ai/year-end-hackathon), [FAQ](https://www.sarvam.ai/year-end-hackathon/faq), [Sarvam docs](https://docs.sarvam.ai/llms.txt)
 
 ## Known limits
@@ -328,6 +329,8 @@ In build order. Each step should work before the next one starts.
 Newest first.
 
 ### 29 Dec
+- The app can be downloaded from the GitHub release `v0.1`, and the README links to it. The file is too large for the repository itself. Downloaded again without signing in: it is the same file.
+- The track is now Open Initiative, in the README, here and in the demo video.
 - Form help: a required box whose label Chrome joins with its grey hint ("First name * Your answer") was not seen as required, so KaryaAI said there were no blank boxes. Fixed. "Help me fill this form" and the same request in Hindi now always open form help, also when Prism takes the request for a question. 399 server tests pass.
 - README rewritten for the submission: shorter, about the new app, with screenshots from the emulator (`docs/screens/`).
 - New look. Home has only the character and a few suggestions. The plus button opens a sheet with Camera, Photo and File, and three tools. A side menu holds the earlier chats, by day, and the settings.
