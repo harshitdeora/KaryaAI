@@ -193,3 +193,10 @@ def test_asking_for_help_with_a_form_opens_it(words):
 @pytest.mark.parametrize("words", ["How do I fill this form?", "Help me fill this form and submit it", "Don't fill this form"])
 def test_other_words_about_a_form_go_to_the_model(words):
     assert router.shortcut(words) is None
+
+
+def test_asking_for_help_with_a_form_is_not_taken_as_a_question():
+    """Prism read "मदद करो" as a wish for an explanation."""
+    agent = Agent(ScriptedSarvam([], [prism("teach"), prism("teach")]))
+    result = agent.handle("यह फ़ॉर्म भरने में मदद करो", "hi-IN")
+    assert (result.mode, result.action.tool, result.action.args["form"]) == ("do", "use_phone", True)

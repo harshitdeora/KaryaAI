@@ -499,6 +499,8 @@ class Agent:
         self.task_said = text
         if name in {"read_screen", "official_site"}:
             mode = "do"  # There is nothing to explain about reading, and the website itself is the best help.
+        if mode == "teach" and name == "fill_form" and shortcut:
+            mode = "do"  # "Help me fill this form" wants the form filled. A question about how to do it is not a shortcut.
         if mode == "teach":
             wants, places = explain.places(self.sarvam, tool.goal(args) if tool.goal else name, text)
             return finish({"status": "explain", "task": wants, "usually_found_under": places, "how_to_reply": _EXPLAIN}, mode)

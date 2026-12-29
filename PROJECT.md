@@ -15,7 +15,7 @@ The app and the server work together from start to finish. The [README](README.m
 - **Guided forms:** KaryaAI fills one visible box at a time, reads each entry back, asks before it replaces an answer, and leaves the last button to the user. Tested on 28 Dec with made-up data in a web page and in native Android fields.
 - **Speech:** checked in all 11 languages with sentences spoken by Bulbul. People's own voices still have to be tried.
 - **Server:** live on Render's free plan since 29 Dec, and checked from a laptop. `server/share.ps1` on a laptop is the backup. The app file we give out connects to Render by itself. An app built without an address connects by scanning a code. The address is not in this public file.
-- **Tests:** 398 for the server and 95 for the app, all passing on 29 Dec.
+- **Tests:** 399 for the server and 95 for the app, all passing on 29 Dec.
 
 **Next up:** the hosted server from a phone, tasks by voice, sending in the real WhatsApp, and a phone of another maker.
 
@@ -328,7 +328,7 @@ In build order. Each step should work before the next one starts.
 Newest first.
 
 ### 29 Dec
-- Form help: a required box whose label Chrome joins with its grey hint ("First name * Your answer") was not seen as required, so KaryaAI said there were no blank boxes. Fixed. "Help me fill this form" and the same request in Hindi now always open form help. 398 server tests pass.
+- Form help: a required box whose label Chrome joins with its grey hint ("First name * Your answer") was not seen as required, so KaryaAI said there were no blank boxes. Fixed. "Help me fill this form" and the same request in Hindi now always open form help, also when Prism takes the request for a question. 399 server tests pass.
 - README rewritten for the submission: shorter, about the new app, with screenshots from the emulator (`docs/screens/`).
 - New look. Home has only the character and a few suggestions. The plus button opens a sheet with Camera, Photo and File, and three tools. A side menu holds the earlier chats, by day, and the settings.
 - The first start asks only for the language. Permissions come one at a time, in a slim row above the text box, when a task needs one, and the task goes on by itself after that. After a refusal the chat itself has a **Turn on** button: it opens Android's switch straight away, and once it is on KaryaAI comes back to the front and finishes the task. Android lets no app flip the switches for screen access and phone settings by itself. Refusing and allowing both tried on the emulator.
