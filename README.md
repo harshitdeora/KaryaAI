@@ -15,10 +15,10 @@ People put off small phone tasks because the steps are hard to find, the words a
 
 <table>
   <tr>
-    <td><img src="docs/screens/home.png" alt="Home screen in Hindi with a text box, a mic button and example requests"></td>
-    <td><img src="docs/screens/does.png" alt="KaryaAI has turned on dark mode in Android's settings and says so in Hindi"></td>
-    <td><img src="docs/screens/explains.png" alt="KaryaAI refuses to send money, then explains how to change the ringtone"></td>
-    <td><img src="docs/screens/picture.png" alt="KaryaAI explains a photo of an example electricity bill in simple Hindi"></td>
+    <td width="25%"><img src="docs/screens/home.png" alt="Home screen in Hindi with a text box, a mic button and example requests"></td>
+    <td width="25%"><img src="docs/screens/does.png" alt="KaryaAI has turned on dark mode in Android's settings and says so in Hindi"></td>
+    <td width="25%"><img src="docs/screens/explains.png" alt="KaryaAI refuses to send money, then explains how to change the ringtone"></td>
+    <td width="25%"><img src="docs/screens/picture.png" alt="KaryaAI explains a photo of an example electricity bill in simple Hindi"></td>
   </tr>
   <tr align="center">
     <td>Speak or type</td>
@@ -53,24 +53,20 @@ It works in Bengali, English, Gujarati, Hindi, Kannada, Malayalam, Marathi, Odia
 ## How it works
 
 ```mermaid
-flowchart LR
+flowchart TB
     accTitle: How KaryaAI handles a request
-    accDescr: The phone sends the request to the server. Saaras writes down speech, Sarvam 105B plans, Prism decides. The phone acts, checks the result and asks for the next step. Bulbul speaks the reply.
-    User(["User"]) -->|"voice or text"| App
-    subgraph Phone["Android app"]
-        App["Chat and<br/>floating assistant"]
-        Act["Read the screen,<br/>act and check"]
-    end
-    subgraph Server["Python server"]
-        Hear["Saaras<br/>listens"] --> Think["Sarvam 105B<br/>plans"] --> Decide["Prism<br/>decides"]
-        Speak["Bulbul<br/>speaks"]
-    end
-    App --> Hear
-    Decide -->|"do"| Act
+    accDescr: The phone app takes the request. On the server, Saaras writes down speech, Sarvam 105B plans and Prism decides. The phone acts, checks the result and asks for the next step. Bulbul speaks the reply.
+    App["Phone: voice or text"] --> Hear["Saaras writes down speech"]
+    Hear --> Think["Sarvam 105B plans one step"]
+    Think --> Decide{"Prism decides"}
+    Decide -->|"do"| Act["Phone: act and check"]
     Act -->|"next step"| Think
+    Act -->|"finished"| Speak["Bulbul speaks the reply"]
     Decide -->|"explain or stop"| Speak
-    Act -->|"finished"| Speak
-    Speak --> App
+    classDef phone fill:#EEF1FF,stroke:#2336C9,color:#14183A
+    classDef model fill:#FFF6D6,stroke:#BA8100,color:#453301
+    class App,Act phone
+    class Hear,Think,Decide,Speak model
 ```
 
 1. The [server](server/karya/agent.py) turns a request into one of a fixed set of [tools](server/karya/tools.py). The app can do nothing outside these tools.
