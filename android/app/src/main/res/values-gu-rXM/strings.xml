@@ -6,7 +6,6 @@
     <string name="mic_acting">કરી રહ્યો છું</string>
     <string name="settings_listen">કામ દરમિયાન અને પછી સાંભળતો રહે</string>
     <string name="settings_listen_hint">ફરી માઈક દબાવ્યા વગર આગળનું કામ કહો. અવાજ અને બીજાની વાતો પર ધ્યાન આપતો નથી</string>
-    <string name="access_off_hint">તેના વગર હું બીજી એપમાં તમારી સાથે રહી શકતો નથી કે ત્યાં તમારું આગળનું કામ સાંભળી શકતો નથી.</string>
     <string name="photos_looking">તમારા ફોટા જોઈ રહ્યો છું: %2$d માંથી %1$d</string>
     <string name="check_working">ચેક કરી રહ્યો છું</string>
     <string name="step_type">ટાઈપ કરી રહ્યો છું: %1$s</string>

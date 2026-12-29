@@ -193,12 +193,12 @@ fun RoundTap(@DrawableRes icon: Int, @StringRes name: Int, onClick: () -> Unit, 
 
 /** A small button with words, for the less important things. */
 @Composable
-fun SmallButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun SmallButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, color: Color = palette.blueText, filled: Boolean = false) {
     val haptic = LocalHapticFeedback.current
     Surface(
         onClick = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onClick() },
         modifier = modifier.semantics { role = Role.Button },
-        shape = Pill, color = palette.blueText.copy(alpha = 0.12f), contentColor = palette.blueText,
+        shape = Pill, color = if (filled) palette.blue else color.copy(alpha = 0.12f), contentColor = if (filled) palette.onBlue else color,
     ) {
         Box(Modifier.heightIn(min = 48.dp).padding(horizontal = 18.dp), contentAlignment = Alignment.Center) { Text(text, style = Type.strong) }
     }

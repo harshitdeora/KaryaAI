@@ -1,13 +1,17 @@
 package app.karyaai
 
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.core.content.IntentCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.karyaai.ui.AskPermission
 import app.karyaai.ui.CarePage
 import app.karyaai.ui.Check
 import app.karyaai.ui.Home
@@ -30,10 +34,11 @@ class MainActivity : ComponentActivity() {
             Localized(app.prefs) {
                 val route by app.navigator.route.collectAsStateWithLifecycle()
                 val home = { app.navigator.go(Route.Home) }
-                BackHandler(enabled = route != Route.Home && app.prefs.welcomed, onBack = home)
+                val firstRun = remember(route) { !app.prefs.welcomed }
+                BackHandler(enabled = route != Route.Home && !firstRun) { app.navigator.go(if (route == Route.Setup) Route.Settings else Route.Home) }
                 when (val r = route) {
-                    Route.Home -> Home(app.assistant, app.prefs, app.navigator::go)
-                    Route.Setup -> Setup(app, home)
+                    Route.Home -> Home(app, app.navigator::go)
+                    Route.Setup -> Setup(app) { app.navigator.go(if (firstRun) Route.Home else Route.Settings) }
                     Route.Settings -> Settings(app, app.navigator::go)
                     Route.Practice -> Practice(app, home)
                     Route.Page -> Page(app, home)
@@ -41,6 +46,7 @@ class MainActivity : ComponentActivity() {
                     Route.Photos -> Photos(app, app.navigator::go)
                     is Route.Check -> Check(app, r.shared, home)
                 }
+                AskPermission(app)
             }
         }
     }
@@ -69,7 +75,7 @@ class MainActivity : ComponentActivity() {
         takeShared(intent)
     }
 
-    /** A message shared to us from another app goes straight to the check. */
+    /** A message shared to us from another app goes straight to the check, and a picture or file into the chat. */
     private fun takeShared(intent: Intent) {
         // For repeated tests over adb: am start -n app.karyaai/.MainActivity --es say "text bada karo"
         if (BuildConfig.DEBUG) {
@@ -81,7 +87,12 @@ class MainActivity : ComponentActivity() {
         if (intent.getBooleanExtra(CARE, false) && app.prefs.welcomed) app.navigator.go(Route.Care)
         if (intent.action != Intent.ACTION_SEND) return
         val text = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim().orEmpty()
-        if (text.isNotEmpty()) app.navigator.go(Route.Check(text))
+        val file = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
+        if (file != null) {
+            // A picture or a file is added to a message, for the user to ask about.
+            app.files.add(file)
+            app.navigator.go(if (app.prefs.welcomed) Route.Home else Route.Setup)
+        } else if (text.isNotEmpty()) app.navigator.go(Route.Check(text))
     }
 
     companion object {

@@ -7,8 +7,6 @@ import app.karyaai.net.ApiException
 import app.karyaai.net.StudyQuestion
 import app.karyaai.net.StudyVerdict
 import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.text.TextRecognition
-import com.google.mlkit.vision.text.devanagari.DevanagariTextRecognizerOptions
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -20,11 +18,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import java.io.IOException
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 
 /** What the page screen is busy with. */
 enum class PageWork { None, Looking, Reading, Explaining, Asking, Listening, Judging }
@@ -61,11 +56,17 @@ class PageReader(private val app: KaryaApp) {
     private var job: Job? = null
     private val language get() = app.prefs.language.value.speech
 
-    fun edit(text: String) = _state.update { it.copy(text = text.take(MAX), explained = "", noWords = false, notice = null) }
+    fun edit(text: String) = _state.update { it.copy(text = text.take(MOST_WORDS), explained = "", noWords = false, notice = null) }
 
     fun clear() {
         stop()
         _state.value = PageState()
+    }
+
+    /** The words of a picture or file from the chat. */
+    fun open(words: String) {
+        clear()
+        edit(words)
     }
 
     fun stop() {
@@ -76,27 +77,12 @@ class PageReader(private val app: KaryaApp) {
     /** [done] is called when the picture is no longer needed. */
     fun look(picture: Uri, done: () -> Unit = {}) = work(PageWork.Looking) {
         try {
-            val words = wordsIn(picture)
-            _state.update { it.copy(text = listOf(it.text, words).filter(String::isNotBlank).joinToString("\n\n").take(MAX), noWords = words.isBlank(), explained = "") }
+            val words = wordsIn(withContext(Dispatchers.IO) { InputImage.fromFilePath(app, picture) })
+            _state.update { it.copy(text = listOf(it.text, words).filter(String::isNotBlank).joinToString("\n\n").take(MOST_WORDS), noWords = words.isBlank(), explained = "") }
         } catch (e: IOException) {
             _state.update { it.copy(noWords = true) }
         } finally {
             done()
-        }
-    }
-
-    private suspend fun wordsIn(picture: Uri): String {
-        val image = withContext(Dispatchers.IO) { InputImage.fromFilePath(app, picture) }
-        val reader = TextRecognition.getClient(DevanagariTextRecognizerOptions.Builder().build())
-        try {
-            val found = suspendCancellableCoroutine { cont ->
-                reader.process(image).addOnSuccessListener { if (cont.isActive) cont.resume(it) }
-                    .addOnFailureListener { if (cont.isActive) cont.resumeWithException(IOException(it)) }
-            }
-            // A sentence goes on over several lines of a paragraph.
-            return found.textBlocks.joinToString("\n") { block -> block.lines.joinToString(" ") { it.text } }.trim()
-        } finally {
-            reader.close()
         }
     }
 
@@ -195,7 +181,4 @@ class PageReader(private val app: KaryaApp) {
         }
     }
 
-    private companion object {
-        const val MAX = 12_000 // the server reads no more
-    }
 }

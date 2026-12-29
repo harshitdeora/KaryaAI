@@ -107,7 +107,7 @@ class KeptReplyTest {
         val chat = Conversation()
         chat.said("aaj kitna phone chalaya")
         chat.reply("Instagram 2 h", "hi-IN", kept = true)
-        assertEquals(listOf("aaj kitna phone chalaya" to "I told you."), chat.entries.value.asked())
+        assertEquals(listOf("aaj kitna phone chalaya" to "I told you."), chat.now.value.entries.asked())
     }
 
     @Test fun `a bedtime is a real time or nothing`() {

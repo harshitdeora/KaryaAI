@@ -13,13 +13,12 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -38,6 +37,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -56,32 +56,43 @@ import app.karyaai.phone.PhotoFinder
 import app.karyaai.screen.Access
 import app.karyaai.screen.KaryaService
 
-/** First run: language, then permissions. Later it is only the permissions page. */
+/** The first run asks only for the language. Permissions come when a task needs one. Later this is the page that shows them all. */
 @Composable
 fun Setup(app: KaryaApp, onDone: () -> Unit) {
-    var choosingLanguage by rememberSaveable { mutableStateOf(!app.prefs.welcomed) }
-    Column(
-        Modifier.fillMaxSize().background(palette.paper).systemBarsPadding().verticalScroll(rememberScrollState()).padding(20.dp),
-    ) {
-        if (choosingLanguage) {
-            Languages(app) { choosingLanguage = false }
-        } else {
-            Permissions(app) {
-                app.prefs.welcomed = true
-                onDone()
-            }
+    val first = remember { !app.prefs.welcomed }
+    Column(Modifier.fillMaxSize().background(palette.paper).systemBarsPadding()) {
+        if (!first) TopBar(stringResource(R.string.settings_permissions), onDone)
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp)) {
+            if (first) Languages(app) else Permissions(app)
         }
+        // Always in view, however long the list is.
+        if (first) BigButton(R.string.setup_done, { app.prefs.welcomed = true; onDone() }, Modifier.padding(horizontal = 20.dp, vertical = 12.dp).fillMaxWidth())
     }
 }
 
 @Composable
-private fun Languages(app: KaryaApp, onNext: () -> Unit) {
-    Buddy(Mood.Happy, Modifier.padding(top = 32.dp).size(104.dp))
+private fun Languages(app: KaryaApp) {
+    Buddy(Mood.Happy, Modifier.padding(top = 16.dp).size(96.dp))
     Text(stringResource(R.string.setup_language), Modifier.padding(top = 12.dp).semantics { heading() }, color = palette.ink, style = Type.title)
     Text(stringResource(R.string.setup_language_hint), Modifier.padding(top = 4.dp, bottom = 24.dp), color = palette.soft, style = Type.body)
     LanguageChoice(app)
-    Spacer(Modifier.height(28.dp))
-    BigButton(R.string.next, onNext, Modifier.fillMaxWidth())
+    Privacy(Modifier.padding(top = 20.dp))
+}
+
+/** What is sent and what is not. Short until they open it. */
+@Composable
+fun Privacy(modifier: Modifier = Modifier) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    Group(modifier) {
+        Row(
+            Modifier.fillMaxWidth().clickable(role = Role.Button) { open = !open }.heightIn(min = 56.dp).padding(horizontal = 18.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(stringResource(R.string.privacy_title), Modifier.weight(1f), color = palette.ink, style = Type.strong)
+            Icon(painterResource(R.drawable.ic_chevron), null, Modifier.size(22.dp).rotate(if (open) -90f else 90f), tint = palette.soft)
+        }
+        if (open) Text(stringResource(R.string.privacy_body), Modifier.padding(start = 18.dp, end = 18.dp, bottom = 18.dp), color = palette.soft, style = Type.small)
+    }
 }
 
 @Composable
@@ -112,7 +123,7 @@ private fun Choice(label: String, on: Boolean, onChoose: () -> Unit) = Row(
 }
 
 @Composable
-private fun Permissions(app: KaryaApp, onDone: () -> Unit) {
+private fun Permissions(app: KaryaApp) {
     val context = LocalContext.current
     val actions = remember { PhoneActions(app, app.prefs) }
     // Permissions change in Android's own screens, so look again each time we come back.
@@ -134,7 +145,7 @@ private fun Permissions(app: KaryaApp, onDone: () -> Unit) {
         if (answers.isNotEmpty() && answers.values.none { it }) appInfo()
     }
 
-    Text(stringResource(R.string.setup_title), Modifier.padding(top = 12.dp, bottom = 20.dp).semantics { heading() }, color = palette.ink, style = Type.title)
+    Text(stringResource(R.string.permissions_hint), Modifier.padding(start = 4.dp, bottom = 16.dp), color = palette.soft, style = Type.body)
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Permission(R.string.mic_title, R.string.mic_why, hasMic) { asker.launch(arrayOf(Manifest.permission.RECORD_AUDIO)) }
         Permission(R.string.access_title, R.string.access_why, hasAccess, steps = if (remember { Access.opensList(app) }) R.string.access_steps_here else R.string.access_steps) {
@@ -151,18 +162,20 @@ private fun Permissions(app: KaryaApp, onDone: () -> Unit) {
         if (Build.VERSION.SDK_INT >= 33) {
             Permission(R.string.notice_title, R.string.notice_why_care, hasNotices) { asker.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS)) }
         }
-        Permission(R.string.size_title, R.string.size_why, hasSize) { actions.askToChangeSettings() }
+        Permission(R.string.size_title, R.string.size_why, hasSize) { openChangeSettings(context) }
         val ready by app.photos.ready.collectAsStateWithLifecycle()
         val progress = ready?.let { stringResource(R.string.photos_preparing, it.done, it.total) }
         Permission(R.string.photos_title, R.string.photos_why, hasPhotos, progress = progress) { asker.launch(PhotoFinder.permissions) }
     }
-    Text(stringResource(R.string.privacy_title), Modifier.padding(top = 28.dp), color = palette.ink, style = Type.strong)
-    Text(stringResource(R.string.privacy_body), Modifier.padding(top = 4.dp, bottom = 28.dp), color = palette.soft, style = Type.body)
-    BigButton(if (hasMic) R.string.setup_done else R.string.setup_later, onDone, Modifier.fillMaxWidth(), filled = hasMic)
 }
 
 /** Where Android's three dots allow the settings that it keeps from apps installed outside a store. */
 fun openAppInfo(context: Context) = context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")))
+
+/** Android's switch for text size and brightness. It opens on top of our own screen, so we can close it again once it is on. */
+fun openChangeSettings(context: Context) {
+    runCatching { context.startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${context.packageName}"))) }
+}
 
 /** Android's page to turn on screen access, with a hint on top of what to tap there. */
 fun openAccessSettings(context: Context, stuck: Boolean = KaryaService.isEnabled(context)) {

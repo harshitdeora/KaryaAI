@@ -27,7 +27,6 @@
     <string name="task_unfinished">പൂർത്തിയായില്ല</string>
     <string name="try_text">ടെക്സ്റ്റ് വലുതാക്കൂ</string>
     <string name="try_alarm">രാവിലെ 6 മണിക്ക് അലാറം വെക്കൂ</string>
-    <string name="tool_practice">UPI പ്രാക്ടീസ് ചെയ്യൂ</string>
     <string name="tool_check">മെസ്സേജ് പരിശോധിക്കൂ</string>
     <string name="you_said">നിങ്ങൾ പറഞ്ഞു</string>
     <string name="mic_idle">ടാപ്പ് ചെയ്ത് സംസാരിക്കുക</string>
@@ -52,9 +51,7 @@
     <string name="setup_language">നിങ്ങളുടെ ഭാഷ തിരഞ്ഞെടുക്കുക</string>
     <string name="setup_language_hint">സ്ക്രീനിലെ വാക്കുകൾക്ക് വേണ്ടിയാണിത്. നിങ്ങൾക്ക് എപ്പോൾ വേണമെങ്കിലും ഈ ഭാഷകളിൽ ഏതിലും സംസാരിക്കാം.</string>
     <string name="next">അടുത്തത്</string>
-    <string name="setup_title">KaryaAI-ക്ക് പെർമിഷൻ നൽകുക</string>
     <string name="setup_done">തുടങ്ങുക</string>
-    <string name="setup_later">മൈക്ക് ഇല്ലാതെ തുടരുക</string>
     <string name="turn_on">ഓൺ ചെയ്യുക</string>
     <string name="is_on">ഓൺ ആണ്</string>
     <string name="mic_title">മൈക്ക്</string>
@@ -69,7 +66,6 @@
     <string name="access_steps">അടുത്ത സ്ക്രീനിൽ, “Downloaded apps” ടാപ്പ് ചെയ്യുക, ശേഷം KaryaAI, അത് ഓൺ ചെയ്യുക.</string>
     <string name="access_steps_here">അടുത്ത സ്ക്രീനിൽ KaryaAI-യിൽ ടാപ്പ് ചെയ്ത് അത് ഓണാക്കൂ.</string>
     <string name="access_help">ഫോൺ തടഞ്ഞോ, അതോ സ്വിച്ച് ഗ്രേ ആണോ? ആപ്പ് ഇൻഫോ തുറക്കുക, മുകളിലെ മൂന്ന് ഡോട്ടിൽ തൊടുക, പിന്നെ “Allow restricted settings”. അതിനുശേഷം വീണ്ടും ഓൺ ചെയ്യുക.</string>
-    <string name="access_off_hint">ഇതില്ലാതെ മറ്റ് ആപ്പുകളിൽ നിങ്ങളോടൊപ്പം നിൽക്കാനോ അടുത്ത കാര്യം കേൾക്കാനോ എനിക്ക് കഴിയില്ല.</string>
     <string name="settings_voice">KaryaAI-യുടെ ശബ്ദം</string>
     <string name="voice_woman">സ്ത്രീ</string>
     <string name="voice_man">പുരുഷൻ</string>
@@ -245,4 +241,41 @@
     <string name="nudge_done">നന്നായി ചെയ്തു!</string>
     <string name="nudge_done_text">നിങ്ങൾ %1$s ഫോക്കസ് പൂർത്തിയാക്കി. ഇനി കുറച്ചൊന്ന് സ്ട്രെച്ച് ചെയ്യൂ.</string>
     <string name="notice_why_care">നിങ്ങൾ ഓൺ ചെയ്യുന്ന റിമൈൻഡറുകൾക്കും, ഒരു പേയ്‌മെന്റിന് ശേഷം സ്ക്രീൻ ആക്സസ് ഓഫാണെന്ന് അറിയിക്കാനും വേണ്ടിയാണിത്.</string>
+
+    <string name="menu">മെനു</string>
+    <string name="share_file_label">KaryaAI-യോട് ചോദിക്കൂ</string>
+    <string name="chats_search">ചാറ്റ് തിരയൂ</string>
+    <string name="chats_none">നിങ്ങളുടെ ചാറ്റുകൾ ഇവിടെ, ഈ ഫോണിൽ തന്നെ ഉണ്ടാകും.</string>
+    <string name="chats_not_found">ഈ വാക്കുകളുള്ള ചാറ്റ് ഇല്ല</string>
+    <string name="chats_none_left">സേവ് ചെയ്ത ചാറ്റുകളില്ല</string>
+    <string name="chats_delete">എല്ലാ ചാറ്റും ഡിലീറ്റ് ചെയ്യുക</string>
+    <string name="chats_delete_ask">എല്ലാ ചാറ്റും ഡിലീറ്റ് ചെയ്യണോ? അവ തിരികെ കിട്ടില്ല.</string>
+    <string name="chat_delete">ഈ ചാറ്റ് ഡിലീറ്റ് ചെയ്യുക</string>
+    <string name="chat_delete_ask">ഈ ചാറ്റ് ഡിലീറ്റ് ചെയ്യണോ?</string>
+    <string name="day_today">ഇന്ന്</string>
+    <string name="day_yesterday">ഇന്നലെ</string>
+    <string name="day_earlier">മുമ്പത്തേത്</string>
+    <string name="add_camera">ക്യാമറ</string>
+    <string name="add_file">ഫയൽ</string>
+    <string name="add_picture">ഫോട്ടോ</string>
+    <string name="add_note">ഫോണിൽ തന്നെ വായിക്കുന്നു. ചോദിക്കുമ്പോൾ വാക്കുകൾ മാത്രം അയയ്ക്കും.</string>
+    <string name="add_reading">വായിക്കുന്നു…</string>
+    <string name="add_ready">ഇതിനെക്കുറിച്ച് എന്തും ചോദിക്കൂ</string>
+    <string name="add_cut">ഇത് നീളമുള്ളതാണ്, ആദ്യഭാഗം മാത്രം വായിച്ചു</string>
+    <string name="add_failed">ഈ ഫയൽ തുറക്കാൻ കഴിയുന്നില്ല</string>
+    <string name="add_remove">മാറ്റുക</string>
+    <string name="add_ask">ഇതിനെക്കുറിച്ച് ചോദിക്കൂ</string>
+    <string name="tool_page_about">കേൾക്കൂ, ലളിതമായി മനസ്സിലാക്കൂ, അല്ലെങ്കിൽ ചെറിയ ടെസ്റ്റ് ചെയ്യൂ</string>
+    <string name="tool_check_about">ഇത് തട്ടിപ്പാകുമോ എന്ന് അറിയൂ</string>
+    <string name="care_about">വെള്ളം, വിശ്രമം, ഉറക്കസമയം, ഫോക്കസ്</string>
+    <string name="try_photos">ഇന്നലത്തെ ഫോട്ടോകൾ കാണിക്കൂ</string>
+    <string name="not_now">ഇപ്പോൾ വേണ്ട</string>
+    <string name="ask_needed">ഇതിന് നിങ്ങളുടെ അനുമതി വേണം. ഇവിടെ നിന്ന് തന്നെ നൽകാം.</string>
+    <string name="ask_mic">സംസാരിക്കാൻ മൈക്ക് ഓണാക്കൂ</string>
+    <string name="ask_photos">ഫോട്ടോ തിരയാൻ അനുവദിക്കൂ</string>
+    <string name="ask_access">ഇതിനായി സ്ക്രീൻ കാണാൻ അനുവദിക്കൂ</string>
+    <string name="ask_settings">അക്ഷരവലുപ്പവും വെളിച്ചവും മാറ്റാൻ അനുവദിക്കൂ</string>
+    <string name="permissions_hint">ഒരു കാര്യത്തിന് ആവശ്യമുള്ളപ്പോൾ മാത്രമേ KaryaAI ഈ അനുമതികൾ ചോദിക്കൂ. ഇവിടെയും മാറ്റാം.</string>
+    <string name="settings_talking">സംസാരം</string>
+    <string name="settings_data">നിങ്ങളുടെ ഡാറ്റ</string>
 </resources>

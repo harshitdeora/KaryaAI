@@ -1,26 +1,19 @@
 package app.karyaai.ui
 
-import android.Manifest
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -46,7 +39,6 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
@@ -54,10 +46,11 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.karyaai.Assistant
+import app.karyaai.KaryaApp
 import app.karyaai.Phase
 import app.karyaai.R
 import app.karyaai.Route
+import app.karyaai.phone.Added
 
 /** The server takes this much in one message. */
 private const val MAX_TYPED = 1000
@@ -67,7 +60,10 @@ private const val MAX_TYPED = 1000
  * empty, send once there is text, and stop while KaryaAI is working.
  */
 @Composable
-fun Composer(assistant: Assistant, phase: Phase, level: Float, go: (Route) -> Unit) {
+fun Composer(app: KaryaApp, phase: Phase, level: Float, go: (Route) -> Unit) {
+    val assistant = app.assistant
+    val file by app.files.added.collectAsStateWithLifecycle()
+    var adding by rememberSaveable { mutableStateOf(false) }
     val state by assistant.state.collectAsStateWithLifecycle()
     val hearing by assistant.overhearing.collectAsStateWithLifecycle()
     var text by rememberSaveable { mutableStateOf("") }
@@ -84,12 +80,10 @@ fun Composer(assistant: Assistant, phase: Phase, level: Float, go: (Route) -> Un
             keyboard?.show()
         }
     }
-    val askForMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { yes ->
-        // Android stops asking after two refusals. The permissions page explains what to do then.
-        if (yes) assistant.tapMic() else go(Route.Setup)
-    }
+    val reading = file?.step == Added.Step.Reading
     fun send() {
-        if (text.isBlank() || (phase.working && state.held)) return // it is still thinking about the last words
+        // It is still thinking about the last words, or still reading the file they are about.
+        if (text.isBlank() || (phase.working && state.held) || reading) return
         assistant.submit(text)
         text = ""
         // Put the keyboard away. With a real keyboard, stay in the box, or the focus would jump to some button.
@@ -107,22 +101,26 @@ fun Composer(assistant: Assistant, phase: Phase, level: Float, go: (Route) -> Un
             Listening(level, onCancel = assistant::preferTyping, onDone = assistant::tapMic)
             return@Surface
         }
-        Row(Modifier.padding(6.dp), verticalAlignment = Alignment.Bottom) {
-            Tools(go)
-            TypingBox(
-                text, { text = it }, ::send, if (hearing) R.string.whats_next else R.string.ask_hint,
-                Modifier.weight(1f).padding(start = 2.dp, end = 8.dp).focusRequester(box).onFocusChanged { if (it.isFocused) assistant.preferTyping() },
-            )
-            when {
-                text.isNotBlank() -> RoundTap(R.drawable.ic_send, R.string.send, ::send)
-                phase.working -> {
-                    if (assistant.canHear && !state.held) IconTap(R.drawable.ic_mic, R.string.interrupt, { assistant.interrupt(byVoice = true) })
-                    RoundTap(R.drawable.ic_stop, R.string.stop, assistant::stop, color = palette.ink.copy(alpha = 0.72f))
+        Column {
+            file?.let { AddedFile(app, it, onExplain = assistant::submit, go = go, modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 10.dp)) }
+            Row(Modifier.padding(6.dp), verticalAlignment = Alignment.Bottom) {
+                IconTap(R.drawable.ic_plus, R.string.more_tools, { focus.clearFocus(); adding = true })
+                TypingBox(
+                    text, { text = it }, ::send, if (file != null) R.string.add_ask else if (hearing) R.string.whats_next else R.string.ask_hint,
+                    Modifier.weight(1f).padding(start = 2.dp, end = 8.dp).focusRequester(box).onFocusChanged { if (it.isFocused) assistant.preferTyping() },
+                )
+                when {
+                    text.isNotBlank() -> RoundTap(R.drawable.ic_send, R.string.send, ::send, color = if (reading) palette.soft.copy(alpha = 0.5f) else palette.blue)
+                    phase.working -> {
+                        if (assistant.canHear && !state.held) IconTap(R.drawable.ic_mic, R.string.interrupt, { assistant.interrupt(byVoice = true) })
+                        RoundTap(R.drawable.ic_stop, R.string.stop, assistant::stop, color = palette.ink.copy(alpha = 0.72f))
+                    }
+                    else -> RoundTap(R.drawable.ic_mic, R.string.mic_idle, assistant::tapMic)
                 }
-                else -> RoundTap(R.drawable.ic_mic, R.string.mic_idle, { if (assistant.canHear) assistant.tapMic() else askForMic.launch(Manifest.permission.RECORD_AUDIO) })
             }
         }
     }
+    AddSheet(app, adding, { adding = false }, go)
 }
 
 @Composable
@@ -163,29 +161,3 @@ fun TypingBox(text: String, onText: (String) -> Unit, onSend: () -> Unit, @Strin
         },
     )
 }
-
-@Composable
-private fun Tools(go: (Route) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    // Read here, because a menu is its own window and would use the phone's language instead of the app's.
-    val care = stringResource(R.string.care_title)
-    val page = stringResource(R.string.tool_page)
-    val check = stringResource(R.string.tool_check)
-    val practice = stringResource(R.string.tool_practice)
-    Box {
-        IconTap(R.drawable.ic_plus, R.string.more_tools, { open = true })
-        DropdownMenu(open, { open = false }, shape = Round, containerColor = palette.surface) {
-            Tool(R.drawable.ic_heart, care) { open = false; go(Route.Care) }
-            Tool(R.drawable.ic_page, page) { open = false; go(Route.Page) }
-            Tool(R.drawable.ic_shield, check) { open = false; go(Route.Check()) }
-            Tool(R.drawable.ic_rupee, practice) { open = false; go(Route.Practice) }
-        }
-    }
-}
-
-@Composable
-private fun Tool(icon: Int, name: String, onClick: () -> Unit) = DropdownMenuItem(
-    text = { Row { Text(name, style = Type.body); Spacer(Modifier.width(12.dp)) } },
-    onClick = onClick,
-    leadingIcon = { Icon(painterResource(icon), null, tint = palette.blueText) },
-)

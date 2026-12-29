@@ -8,6 +8,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -39,6 +40,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
@@ -79,6 +81,8 @@ fun Settings(app: KaryaApp, go: (Route) -> Unit) {
     val service by KaryaService.running.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var forgotten by remember { mutableStateOf(false) }
+    var clearing by remember { mutableStateOf(false) }
+    val chats by app.assistant.chats.list.collectAsStateWithLifecycle()
     var server by remember { mutableStateOf(app.prefs.server) }
     var token by remember { mutableStateOf(app.prefs.token) }
     var link by remember { mutableIntStateOf(R.string.link_hint) }
@@ -106,9 +110,9 @@ fun Settings(app: KaryaApp, go: (Route) -> Unit) {
     Column(Modifier.fillMaxSize().background(palette.paper).systemBarsPadding().imePadding()) {
         TopBar(stringResource(R.string.settings)) { go(Route.Home) }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp)) {
-            Text(stringResource(R.string.settings_language), Modifier.padding(start = 4.dp, bottom = 8.dp), color = palette.soft, style = Type.small)
+            Heading(R.string.settings_language, first = true)
             LanguageChoice(app)
-            Text(stringResource(R.string.settings_voice), Modifier.padding(start = 4.dp, top = 20.dp, bottom = 8.dp), color = palette.soft, style = Type.small)
+            Heading(R.string.settings_voice)
             VoiceChoice(man) { chosen ->
                 app.prefs.setMan(chosen)
                 sample?.cancel()
@@ -116,14 +120,16 @@ fun Settings(app: KaryaApp, go: (Route) -> Unit) {
                 val language = app.prefs.language.value
                 sample = scope.launch { app.speaker.say(app.localized(language).getString(R.string.home_title), language.speech) }
             }
-            Group(Modifier.padding(top = 20.dp)) {
+            Heading(R.string.settings_talking)
+            Group {
                 Toggle(R.string.settings_aloud, R.string.settings_aloud_hint, aloud, app.prefs::setSpeakAll)
                 Rule(Modifier.padding(horizontal = 18.dp))
                 Toggle(R.string.settings_listen, R.string.settings_listen_hint, keepListening, app.prefs::setKeepListening)
                 Rule(Modifier.padding(horizontal = 18.dp))
                 Toggle(R.string.settings_mic, R.string.settings_mic_hint, mic, app.prefs::setFloatingMic)
             }
-            Group(Modifier.padding(top = 20.dp)) {
+            Heading(R.string.access_title)
+            Group {
                 Toggle(R.string.settings_in_use, R.string.settings_in_use_hint, onlyInUse, app.prefs::setOnlyInUse)
                 Rule(Modifier.padding(horizontal = 18.dp))
                 Toggle(R.string.settings_pay, R.string.settings_pay_hint, payPause, app.prefs::setPayPause)
@@ -132,16 +138,27 @@ fun Settings(app: KaryaApp, go: (Route) -> Unit) {
                     Line(stringResource(R.string.settings_pay_now)) { it.switchOff(PausedFor.Payment) }
                 }
             }
-            Group(Modifier.padding(top = 20.dp)) {
-                Line(stringResource(R.string.care_title)) { go(Route.Care) }
-                Rule(Modifier.padding(horizontal = 18.dp))
+            Heading(R.string.settings_data)
+            Group {
                 Line(stringResource(R.string.settings_permissions)) { go(Route.Setup) }
+                Rule(Modifier.padding(horizontal = 18.dp))
+                if (clearing) {
+                    Box(Modifier.padding(8.dp)) {
+                        AskDelete(R.string.chats_delete_ask) { yes ->
+                            clearing = false
+                            if (yes) app.assistant.deleteChats()
+                        }
+                    }
+                } else {
+                    Line(stringResource(if (chats.isEmpty()) R.string.chats_none_left else R.string.chats_delete)) { clearing = chats.isNotEmpty() }
+                }
                 Rule(Modifier.padding(horizontal = 18.dp))
                 Line(stringResource(if (forgotten) R.string.settings_forgotten else R.string.settings_forget)) {
                     scope.launch { app.photos.forget() }
                     forgotten = true
                 }
             }
+            Privacy(Modifier.padding(top = 12.dp))
             if (!app.prefs.connected) {
                 Text(stringResource(R.string.settings_advanced), Modifier.padding(start = 4.dp, top = 28.dp, bottom = 8.dp), color = palette.soft, style = Type.small)
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -175,6 +192,10 @@ fun Settings(app: KaryaApp, go: (Route) -> Unit) {
         }
     }
 }
+
+@Composable
+private fun Heading(text: Int, first: Boolean = false) =
+    Text(stringResource(text), Modifier.padding(start = 4.dp, top = if (first) 0.dp else 24.dp, bottom = 8.dp).semantics { heading() }, color = palette.blueText, style = Type.small)
 
 @Composable
 fun Toggle(title: Int, hint: Int, on: Boolean, onChange: (Boolean) -> Unit) {

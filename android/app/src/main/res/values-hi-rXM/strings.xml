@@ -8,7 +8,6 @@
     <string name="next_noted">ठीक है, इसके बाद वो भी करता हूँ।</string>
     <string name="settings_listen">काम के दौरान और बाद में सुनता रहे</string>
     <string name="settings_listen_hint">अगला काम बिना माइक दबाए बता सकें। शोर और दूसरों की बातों पर ध्यान नहीं देता</string>
-    <string name="access_off_hint">इसके बिना मैं दूसरे ऐप में आपके साथ नहीं रह सकता, और वहाँ आपका अगला काम नहीं सुन सकता।</string>
     <string name="permission_hidden">स्क्रीन पर जो पूछा गया है, उसका जवाब सिर्फ़ आप दे सकते हैं। अपना जवाब दबाइए, फिर मैं आगे बढ़ूँगा।</string>
     <string name="photos_looking">फ़ोटो देख रहा हूँ: %2$d में से %1$d</string>
     <string name="photos_searching">ढूँढ रहा हूँ</string>

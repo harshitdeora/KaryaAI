@@ -7,16 +7,18 @@ import kotlinx.coroutines.flow.update
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.util.UUID
 
 /** One entry in the chat, oldest first. */
 sealed interface Entry {
     val id: Long
 
-    /** What the user said or typed. */
-    data class Said(override val id: Long, val text: String) : Entry
+    /** What the user said or typed. [file] is the name of a file that went with it, empty for a picture. [picture] is the path of our small copy. */
+    data class Said(override val id: Long, val text: String, val file: String? = null, val picture: String? = null) : Entry
 
     /**
      * What KaryaAI answered. [retry] is the request to send again, if this is about a problem on the way. [failed]: it tried, and could not.
+     * [allow]: it only needs a permission, and [retry] asks for that again.
      * [kept]: about the user's own day, so its words never go to a server.
      */
     data class Reply(
@@ -28,6 +30,7 @@ sealed interface Entry {
         val retry: String? = null,
         val failed: Boolean = false,
         val kept: Boolean = false,
+        val allow: Boolean = false,
     ) : Entry
 
     /** A task in other apps, with the steps so far. */
@@ -36,18 +39,23 @@ sealed interface Entry {
     enum class Status { Running, Done, Stopped, Unfinished }
 }
 
-/** The chat on the home screen. [saved] is what was in it when the app last closed. */
-class Conversation(saved: List<Entry> = emptyList()) {
-    private val _entries = MutableStateFlow(saved)
-    val entries: StateFlow<List<Entry>> = _entries
-    private var last = saved.maxOfOrNull { it.id } ?: 0L
+/** One conversation, as it is saved. */
+data class Chat(val id: String = UUID.randomUUID().toString(), val entries: List<Entry> = emptyList())
 
-    fun said(text: String) = add(Entry.Said(++last, text.trim()))
+/** The chat on the home screen. It starts with the one that was [saved] last, or with a new one. */
+class Conversation(saved: Chat = Chat()) {
+    private val _now = MutableStateFlow(saved)
+
+    /** The open chat. Its number and its entries change together, so that one chat is never saved as another. */
+    val now: StateFlow<Chat> = _now
+    private var last = saved.entries.maxOfOrNull { it.id } ?: 0L
+
+    fun said(text: String, file: String? = null, picture: String? = null) = add(Entry.Said(++last, text.trim(), file, picture))
 
     fun reply(text: String, language: String, photo: Uri? = null, failed: Boolean = false, kept: Boolean = false) =
         add(Entry.Reply(++last, text, language, photo, failed = failed, kept = kept))
 
-    fun problem(text: String, language: String, retry: String? = null) = add(Entry.Reply(++last, text, language, problem = true, retry = retry))
+    fun problem(text: String, language: String, retry: String? = null, allow: Boolean = false) = add(Entry.Reply(++last, text, language, problem = true, retry = retry, allow = allow))
 
     fun startTask() = add(Entry.Task(++last))
 
@@ -55,14 +63,18 @@ class Conversation(saved: List<Entry> = emptyList()) {
 
     fun endTask(status: Entry.Status) = onTask { it.copy(status = status) }
 
-    fun clear() {
-        _entries.value = emptyList()
+    /** Go on with another chat, or start a new one. */
+    fun open(chat: Chat = Chat()) {
+        last = maxOf(last, chat.entries.maxOfOrNull { it.id } ?: 0L)
+        _now.value = chat
     }
 
-    private fun add(entry: Entry) = _entries.update { (it + entry).takeLast(MAX) }
+    private fun change(entries: (List<Entry>) -> List<Entry>) = _now.update { it.copy(entries = entries(it.entries)) }
+
+    private fun add(entry: Entry) = change { (it + entry).takeLast(MAX) }
 
     /** Only the task that is still running can change. */
-    private fun onTask(change: (Entry.Task) -> Entry.Task) = _entries.update { all ->
+    private fun onTask(change: (Entry.Task) -> Entry.Task) = change { all ->
         all.map { if (it is Entry.Task && it.status == Entry.Status.Running) change(it) else it }
     }
 
@@ -87,12 +99,13 @@ fun List<Entry>.asked(most: Int = 6): List<Pair<String, String>> {
     return pairs.takeLast(most)
 }
 
-/** Keeps the chat in a file in the app's own storage, which other apps cannot read. "New chat" empties it. */
+/** Keeps one chat in a file in the app's own storage, which other apps cannot read. */
 class ChatFile(private val file: File) {
     @Serializable
     private data class Row(
         val id: Long, val kind: String, val text: String = "", val language: String = "", val photo: String? = null, val problem: Boolean = false,
-        val steps: List<String> = emptyList(), val status: String = "", val failed: Boolean = false, val kept: Boolean = false,
+        val steps: List<String> = emptyList(), val status: String = "", val failed: Boolean = false, val kept: Boolean = false, val allow: Boolean = false,
+        val file: String? = null, val picture: String? = null,
     )
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -100,8 +113,8 @@ class ChatFile(private val file: File) {
     fun read(photo: (String) -> Uri? = Uri::parse): List<Entry> = try {
         json.decodeFromString<List<Row>>(file.readText()).map { row ->
             when (row.kind) {
-                "said" -> Entry.Said(row.id, row.text)
-                "reply" -> Entry.Reply(row.id, row.text, row.language, row.photo?.let(photo), row.problem, failed = row.failed, kept = row.kept)
+                "said" -> Entry.Said(row.id, row.text, row.file, row.picture)
+                "reply" -> Entry.Reply(row.id, row.text, row.language, row.photo?.let(photo), row.problem, failed = row.failed, kept = row.kept, allow = row.allow)
                 else -> {
                     val status = Entry.Status.valueOf(row.status)
                     // Whatever was running when the app closed is not running any more.
@@ -122,13 +135,70 @@ class ChatFile(private val file: File) {
         }
         val rows = entries.map {
             when (it) {
-                is Entry.Said -> Row(it.id, "said", it.text)
-                is Entry.Reply -> Row(it.id, "reply", it.text, it.language, it.photo?.toString(), it.problem, failed = it.failed, kept = it.kept)
+                is Entry.Said -> Row(it.id, "said", it.text, file = it.file, picture = it.picture)
+                is Entry.Reply -> Row(it.id, "reply", it.text, it.language, it.photo?.toString(), it.problem, failed = it.failed, kept = it.kept, allow = it.allow)
                 is Entry.Task -> Row(it.id, "task", steps = it.steps, status = it.status.name)
             }
         }
         val whole = File(file.path + ".new")
         whole.writeText(json.encodeToString(rows))
         if (!whole.renameTo(file)) whole.delete()
+    }
+}
+
+/** One saved chat in the list. [at]: when it was last used. */
+data class ChatInfo(val id: String, val title: String, val at: Long)
+
+/** All chats, one file each. They stay on this phone until the user deletes them. Files are slow, so not for the main thread. */
+class Chats(private val folder: File, private val photo: (String) -> Uri? = Uri::parse) {
+    private val _list = MutableStateFlow<List<ChatInfo>>(emptyList())
+
+    /** The newest first. */
+    val list: StateFlow<List<ChatInfo>> = _list
+    private var written: Chat? = null
+
+    /** The only chat of earlier versions was a file of its own. */
+    fun adopt(old: File) {
+        if (old.exists() && folder.apply { mkdirs() }.exists()) old.renameTo(file(UUID.randomUUID().toString()))
+    }
+
+    /** The chat to go on with after the app was closed, if that was not long ago. */
+    fun recent(within: Long, now: Long = System.currentTimeMillis()): Chat? =
+        files().maxByOrNull { it.lastModified() }?.takeIf { now - it.lastModified() < within }?.let { read(it.nameWithoutExtension) }?.takeIf { it.entries.isNotEmpty() }
+
+    @Synchronized fun load() {
+        _list.value = files().mapNotNull { info(it.nameWithoutExtension, ChatFile(it).read(photo), it.lastModified()) }.sortedByDescending { it.at }
+    }
+
+    @Synchronized fun read(id: String): Chat = Chat(id, ChatFile(file(id)).read(photo)).also { written = it }
+
+    @Synchronized fun write(chat: Chat) {
+        // Only looking at an old chat does not make it a new one.
+        if (chat == written || chat.entries.isEmpty()) return
+        folder.mkdirs()
+        ChatFile(file(chat.id)).write(chat.entries)
+        written = chat
+        val info = info(chat.id, chat.entries, file(chat.id).lastModified()) ?: return
+        _list.update { all -> (listOf(info) + all.filter { it.id != chat.id }).sortedByDescending { it.at } }
+    }
+
+    @Synchronized fun delete(id: String) {
+        for (entry in ChatFile(file(id)).read(photo)) if (entry is Entry.Said) entry.picture?.let { File(it).delete() }
+        file(id).delete()
+        _list.update { all -> all.filter { it.id != id } }
+    }
+
+    @Synchronized fun deleteAll() {
+        folder.deleteRecursively()
+        _list.value = emptyList()
+    }
+
+    private fun files() = folder.listFiles { it: File -> it.extension == "json" }.orEmpty()
+    private fun file(id: String) = File(folder, "$id.json")
+
+    private fun info(id: String, entries: List<Entry>, at: Long): ChatInfo? {
+        val first = entries.firstNotNullOfOrNull { entry -> (entry as? Entry.Said)?.let { it.text.ifBlank { it.file } } }
+            ?: entries.firstNotNullOfOrNull { (it as? Entry.Reply)?.text } ?: return null
+        return ChatInfo(id, first.lineSequence().first().take(80), at)
     }
 }

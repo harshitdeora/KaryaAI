@@ -22,13 +22,7 @@ class PhoneActions(private val context: Context, private val prefs: Prefs) {
 
     val canChangeSettings: Boolean get() = Settings.System.canWrite(context)
 
-    fun askToChangeSettings() = launchSettings(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${context.packageName}")))
-
     suspend fun setTextSize(level: String): Outcome {
-        if (!canChangeSettings) {
-            askToChangeSettings()
-            return Outcome.failed("permission needed: the user must turn on the switch now on screen, then ask again")
-        }
         val now = Settings.System.getFloat(context.contentResolver, Settings.System.FONT_SCALE, 1f)
         val target = nextTextSize(now, level, max = if (Build.VERSION.SDK_INT >= 34) 2f else 1.5f)
         if (abs(target - now) < 0.01f) return Outcome.done("the text was already at that size, nothing changed")
@@ -131,10 +125,6 @@ class PhoneActions(private val context: Context, private val prefs: Prefs) {
 
     suspend fun setBrightness(percent: Int): Outcome {
         if (percent !in 0..100) return Outcome.failed("the brightness is invalid")
-        if (!canChangeSettings) {
-            askToChangeSettings()
-            return Outcome.failed("permission needed: the user must turn on the switch now on screen, then ask again")
-        }
         val resolver = context.contentResolver
         val mode = Settings.System.getInt(resolver, Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
         if (mode != Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL) return Outcome.failed("automatic brightness is on; the user must change it first")

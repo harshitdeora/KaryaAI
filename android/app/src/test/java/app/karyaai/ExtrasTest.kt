@@ -4,6 +4,8 @@ import app.karyaai.net.StudyQuestion
 import app.karyaai.net.StudyVerdict
 import app.karyaai.phone.Names
 import app.karyaai.phone.StudyTest
+import app.karyaai.phone.otherScript
+import app.karyaai.phone.plainText
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -34,6 +36,73 @@ class WhichContactTest {
     }
 }
 
+class ChatsTest {
+    @get:Rule val folder = TemporaryFolder()
+    private val chats by lazy { Chats(folder.root.resolve("chats")) { null } }
+    private fun chat(id: String, vararg said: String) = Chat(id, said.mapIndexed { i, text -> Entry.Said(i + 1L, text) })
+    private fun age(id: String, at: Long) = folder.root.resolve("chats/$id.json").setLastModified(at)
+
+    @Test fun `each chat is kept, with its first words as the title`() {
+        chats.write(chat("a", "set an alarm\nfor six", "thanks"))
+        chats.write(chat("b", "रिंगटोन कैसे बदलें"))
+        chats.write(Chat("empty"))
+        assertEquals(setOf("set an alarm", "रिंगटोन कैसे बदलें"), chats.list.value.map { it.title }.toSet())
+        val again = Chats(folder.root.resolve("chats")) { null }.apply { load() }
+        assertEquals(chats.list.value.toSet(), again.list.value.toSet())
+        assertEquals(listOf("set an alarm\nfor six", "thanks"), again.read("a").entries.map { (it as Entry.Said).text })
+    }
+
+    @Test fun `looking at an old chat does not move it to the top`() {
+        chats.write(chat("old", "first")); chats.write(chat("new", "second"))
+        age("old", 1000)
+        chats.write(chats.read("old"))
+        chats.load()
+        assertEquals(listOf("new", "old"), chats.list.value.map { it.id })
+    }
+
+    @Test fun `only a chat from a short while ago is gone on with`() {
+        assertNull(chats.recent(within = 1000))
+        chats.write(chat("a", "hello"))
+        age("a", 50_000)
+        assertEquals("a", chats.recent(within = 1000, now = 50_500)?.id)
+        assertNull(chats.recent(within = 1000, now = 60_000))
+    }
+
+    @Test fun `a deleted chat takes its picture with it`() {
+        val picture = folder.root.resolve("chats").apply { mkdirs() }.resolve("p.jpg").apply { writeText("x") }
+        chats.write(Chat("a", listOf(Entry.Said(1, "what is this", "", picture.path))))
+        assertEquals(picture.path, (chats.read("a").entries.single() as Entry.Said).picture)
+        chats.write(chat("b", "stays"))
+        chats.delete("a")
+        assertFalse(picture.exists())
+        assertEquals(listOf("b"), chats.list.value.map { it.id })
+        chats.deleteAll()
+        chats.load()
+        assertTrue(chats.list.value.isEmpty())
+    }
+
+    @Test fun `the one chat of earlier versions is kept`() {
+        val old = folder.root.resolve("chat.json")
+        ChatFile(old).write(listOf(Entry.Said(1, "from before")))
+        chats.adopt(old)
+        chats.load()
+        assertEquals("from before", chats.list.value.single().title)
+        assertFalse(old.exists())
+    }
+}
+
+class FileWordsTest {
+    @Test fun `a Word file gives its paragraphs and nothing else`() {
+        val xml = "<w:body><w:p><w:r><w:t>Rent &amp; bills</w:t></w:r></w:p><w:p><w:r><w:t>Due </w:t></w:r><w:r><w:t>5 Jan</w:t></w:r></w:p></w:body>"
+        assertEquals("Rent & bills\nDue 5 Jan", plainText(xml))
+    }
+
+    @Test fun `scripts that cannot be read off a picture are known`() {
+        assertTrue("தமிழ் বাংলা ಕನ್ನಡ".filter { it != ' ' }.all(::otherScript))
+        assertFalse("हिन्दी English 123".any(::otherScript))
+    }
+}
+
 class ChatFileTest {
     @get:Rule val folder = TemporaryFolder()
     private val all = listOf(
@@ -52,9 +121,9 @@ class ChatFileTest {
     }
 
     @Test fun `a new entry does not reuse an old number`() {
-        val chat = Conversation(all)
+        val chat = Conversation(Chat(entries = all))
         chat.said("next")
-        assertEquals(6, chat.entries.value.last().id)
+        assertEquals(6, chat.now.value.entries.last().id)
     }
 
     @Test fun `an emptied chat leaves no file, and a broken file is an empty chat`() {

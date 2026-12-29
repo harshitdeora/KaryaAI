@@ -9,7 +9,6 @@
     <string name="next_noted">ਠੀਕ ਹੈ, ਇਸ ਤੋਂ ਬਾਅਦ ਉਹ ਵੀ ਕਰਦਾ ਹਾਂ।</string>
     <string name="settings_listen">ਕੰਮ ਦੌਰਾਨ ਅਤੇ ਬਾਅਦ ਵਿੱਚ ਸੁਣਦਾ ਰਹੇ</string>
     <string name="settings_listen_hint">ਮੁੜ ਮਾਈਕ ਦਬਾਏ ਬਿਨਾਂ ਅਗਲਾ ਕੰਮ ਦੱਸੋ। ਸ਼ੋਰ ਅਤੇ ਹੋਰਾਂ ਦੀਆਂ ਗੱਲਾਂ ਵੱਲ ਧਿਆਨ ਨਹੀਂ ਦਿੰਦਾ</string>
-    <string name="access_off_hint">ਇਸ ਤੋਂ ਬਿਨਾਂ ਮੈਂ ਦੂਜੇ ਐਪਸ ਵਿੱਚ ਤੁਹਾਡੇ ਨਾਲ ਨਹੀਂ ਰਹਿ ਸਕਦਾ, ਅਤੇ ਉੱਥੇ ਤੁਹਾਡਾ ਅਗਲਾ ਕੰਮ ਨਹੀਂ ਸੁਣ ਸਕਦਾ।</string>
     <string name="permission_hidden">ਸਕ੍ਰੀਨ \'ਤੇ ਜੋ ਪੁੱਛਿਆ ਗਿਆ ਹੈ, ਉਸਦਾ ਜਵਾਬ ਸਿਰਫ਼ ਤੁਸੀਂ ਹੀ ਦੇ ਸਕਦੇ ਹੋ। ਆਪਣਾ ਜਵਾਬ ਟੈਪ ਕਰੋ, ਫਿਰ ਮੈਂ ਅੱਗੇ ਵਧਾਂਗਾ।</string>
     <string name="photos_looking">ਤੁਹਾਡੀਆਂ ਫੋਟੋਆਂ ਦੇਖ ਰਿਹਾ ਹਾਂ: %2$d ਵਿੱਚੋਂ %1$d</string>
     <string name="photos_searching">ਖੋਜ ਰਿਹਾ ਹਾਂ</string>

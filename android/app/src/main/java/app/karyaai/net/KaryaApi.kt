@@ -151,6 +151,10 @@ data class PageResult(val parts: List<PagePart>, val language: String)
 @Serializable
 private data class PageBody(val session: String, val lines: List<String>, val how: String, val screen: Boolean, val language: String?)
 
+/** The answer to a question about a picture or a file. */
+@Serializable
+data class FileAnswer(val heard: String, val say: String = "", val language: String)
+
 @Serializable
 data class StudyQuestion(val question: String, val answer: String)
 
@@ -201,7 +205,7 @@ class KaryaApi(private val prefs: Prefs, private val context: Context) {
             // Only the name of the open app, so that "press Subscribe" or "go back" is about the right one.
             .addFormDataPart("front", front.take(100))
         // The server forgets a conversation when it restarts or after half an hour. The chat on the phone does not.
-        if (earlier.isNotEmpty()) body.addFormDataPart("earlier", json.encodeToString(earlier.map { listOf(it.first.take(500), it.second.take(500)) }))
+        if (earlier.isNotEmpty()) body.addFormDataPart("earlier", pairs(earlier))
         if (text != null) body.addFormDataPart("text", text)
         if (wav != null) {
             body.addFormDataPart("audio", "speech.wav", wav.toRequestBody("audio/wav".toMediaType()))
@@ -257,6 +261,17 @@ class KaryaApi(private val prefs: Prefs, private val context: Context) {
     /** The lines of a screen or page, ready to be read aloud, or explained. Without a [language], the conversation's own is used. */
     suspend fun page(lines: List<String>, how: String, screen: Boolean, language: String? = null): PageResult =
         decode(post("/v1/page", encode(PageBody(prefs.session, lines, how, screen, language))))
+
+    /** What the user asks about the words of a picture or a file, typed or spoken. */
+    suspend fun ask(page: String, language: String, text: String?, wav: ByteArray?, earlier: List<Pair<String, String>>): FileAnswer {
+        val body = MultipartBody.Builder().setType(MultipartBody.FORM)
+            .addFormDataPart("session", prefs.session).addFormDataPart("language", language).addFormDataPart("page", page)
+        if (earlier.isNotEmpty()) body.addFormDataPart("earlier", pairs(earlier))
+        if (wav != null) body.addFormDataPart("audio", "speech.wav", wav.toRequestBody("audio/wav".toMediaType())) else body.addFormDataPart("text", text.orEmpty().take(1000))
+        return decode(post("/v1/ask", body.build()))
+    }
+
+    private fun pairs(earlier: List<Pair<String, String>>) = json.encodeToString(earlier.map { listOf(it.first.take(500), it.second.take(500)) })
 
     suspend fun study(text: String, language: String): StudyQuestions =
         decode(post("/v1/study", encode(StudyBody(prefs.session, text, language))))

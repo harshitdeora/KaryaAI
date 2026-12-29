@@ -28,7 +28,6 @@
     <string name="task_unfinished">Not finished</string>
     <string name="try_text">Make the text bigger</string>
     <string name="try_alarm">Set an alarm for 6 in the morning</string>
-    <string name="tool_practice">Practise UPI</string>
     <string name="tool_check">Check a message</string>
     <string name="you_said">You said</string>
 
@@ -56,9 +55,7 @@
     <string name="setup_language">Choose your language</string>
     <string name="setup_language_hint">This is for the words on screen. You can speak in any of these languages at any time.</string>
     <string name="next">Next</string>
-    <string name="setup_title">Give KaryaAI permission</string>
     <string name="setup_done">Start</string>
-    <string name="setup_later">Continue without the mic</string>
     <string name="turn_on">Turn on</string>
     <string name="is_on">On</string>
     <string name="mic_title">Mic</string>
@@ -75,7 +72,6 @@
     <string name="access_toast_here" translatable="false">KaryaAI → ON</string>
     <string name="access_toast" translatable="false">Downloaded apps → KaryaAI</string>
     <string name="access_help">Did your phone block it, or is the switch grey? Open app info, tap the three dots at the top, then “Allow restricted settings”. After that, turn it on again.</string>
-    <string name="access_off_hint">Without it, I can’t stay with you in other apps or hear your next step there.</string>
     <string name="settings_voice">KaryaAI’s voice</string>
     <string name="voice_woman">Woman</string>
     <string name="voice_man">Man</string>
@@ -255,4 +251,41 @@
     <string name="nudge_done">Well done!</string>
     <string name="nudge_done_text">You finished %1$s of focus. Now stretch a little.</string>
     <string name="notice_why_care">For the reminders you turn on, and to say when screen access is off after a payment.</string>
+
+    <string name="menu">Menu</string>
+    <string name="share_file_label">Ask KaryaAI about it</string>
+    <string name="chats_search">Search chats</string>
+    <string name="chats_none">Your chats will be kept here, on this phone.</string>
+    <string name="chats_not_found">No chat with these words</string>
+    <string name="chats_none_left">No saved chats</string>
+    <string name="chats_delete">Delete all chats</string>
+    <string name="chats_delete_ask">Delete all chats? They can\'t be brought back.</string>
+    <string name="chat_delete">Delete this chat</string>
+    <string name="chat_delete_ask">Delete this chat?</string>
+    <string name="day_today">Today</string>
+    <string name="day_yesterday">Yesterday</string>
+    <string name="day_earlier">Earlier</string>
+    <string name="add_camera">Camera</string>
+    <string name="add_file">File</string>
+    <string name="add_picture">Picture</string>
+    <string name="add_note">Read on your phone. Only the words are sent, when you ask.</string>
+    <string name="add_reading">Reading it…</string>
+    <string name="add_ready">Ask anything about it</string>
+    <string name="add_cut">It is long, so only the first part was read</string>
+    <string name="add_failed">This file can\'t be opened</string>
+    <string name="add_remove">Remove</string>
+    <string name="add_ask">Ask about this</string>
+    <string name="tool_page_about">Read aloud, explained, or as a short test</string>
+    <string name="tool_check_about">Find out if it may be a fraud</string>
+    <string name="care_about">Water, rest, bedtime and focus time</string>
+    <string name="try_photos">Show my photos from yesterday</string>
+    <string name="not_now">Not now</string>
+    <string name="ask_needed">This needs your permission. You can allow it right here.</string>
+    <string name="ask_mic">Turn on the mic to talk</string>
+    <string name="ask_photos">Allow photos to find them</string>
+    <string name="ask_access">Turn on screen access for this</string>
+    <string name="ask_settings">Allow changing text size and brightness</string>
+    <string name="permissions_hint">KaryaAI asks for these only when a task needs them. You can also change them here.</string>
+    <string name="settings_talking">Talking</string>
+    <string name="settings_data">Your data</string>
 </resources>

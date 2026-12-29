@@ -120,7 +120,7 @@ class ConversationTest {
         chat.endTask(Entry.Status.Done)
         chat.step("too late")
         chat.endTask(Entry.Status.Stopped)
-        val task = chat.entries.value[1] as Entry.Task
+        val task = chat.now.value.entries[1] as Entry.Task
         assertEquals(listOf("Display", "Dark theme"), task.steps)
         assertEquals(Entry.Status.Done, task.status)
     }
@@ -128,11 +128,11 @@ class ConversationTest {
     @Test fun `every entry has its own id, also after a new chat`() {
         chat.said("one")
         chat.reply("two", "en-IN")
-        val before = chat.entries.value.map { it.id }
-        chat.clear()
-        assertTrue(chat.entries.value.isEmpty())
+        val before = chat.now.value.entries.map { it.id }
+        chat.open()
+        assertTrue(chat.now.value.entries.isEmpty())
         chat.said("three")
-        assertEquals(3, (before + chat.entries.value.map { it.id }).toSet().size)
+        assertEquals(3, (before + chat.now.value.entries.map { it.id }).toSet().size)
     }
 }
 

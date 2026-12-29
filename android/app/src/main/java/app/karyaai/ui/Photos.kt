@@ -62,7 +62,7 @@ fun Photos(app: KaryaApp, go: (Route) -> Unit) {
             }
             items(search.results, key = { it.id }) { Tile(it) }
         }
-        Composer(app.assistant, state.phase, level, go)
+        Composer(app, state.phase, level, go)
     }
 }
 

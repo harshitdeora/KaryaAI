@@ -15,6 +15,7 @@ import app.karyaai.net.KaryaApi
 import app.karyaai.net.Outcome
 import app.karyaai.net.PagePart
 import app.karyaai.net.Turn
+import app.karyaai.phone.Added
 import app.karyaai.phone.PhoneActions
 import app.karyaai.phone.PhotoQuery
 import app.karyaai.phone.Names
@@ -62,6 +63,9 @@ enum class Phase { Idle, Listening, Thinking, Acting, Speaking, Waiting }
 /** Problems we explain ourselves, because the server may be the thing that is missing. */
 enum class Notice { Offline, NotAllowed, Busy, Server, Mic, NotHeard }
 
+/** Something Android lets us do only if the user allows it. It is asked for when a task needs it, and never before. */
+enum class Need { Mic, Photos, Access, Settings }
+
 /** A question with Haan and Nahi buttons, or with the choices from the screen. */
 data class Card(
     val question: String,
@@ -103,8 +107,11 @@ class Assistant(
 
     /** The mic is on without a tap, while a task runs or just after it. */
     val overhearing: StateFlow<Boolean> = recorder.quiet
-    private val saved = ChatFile(File(app.filesDir, "chat.json"))
-    val chat = Conversation(saved.read())
+
+    /** The saved chats, and the open one. */
+    val chats = Chats(File(app.filesDir, "chats")).apply { adopt(File(app.filesDir, "chat.json")) }
+    val chat = Conversation(chats.recent(within = SAME_CHAT_MS) ?: Chat())
+    private val filing = Dispatchers.IO.limitedParallelism(1) // one change after the other
 
     private val _reading = MutableStateFlow<Long?>(null)
 
@@ -162,7 +169,8 @@ class Assistant(
         speaker.onSilent = { tellProblem(R.string.notice_silent) }
         // Steps come quickly, so wait for a pause before writing.
         @OptIn(FlowPreview::class)
-        scope.launch(Dispatchers.IO) { chat.entries.drop(1).debounce(400).collect { runCatching { saved.write(it) } } }
+        scope.launch(filing) { chat.now.drop(1).debounce(400).collect { runCatching { chats.write(it) } } }
+        scope.launch(filing) { chats.load() }
     }
 
     // -- what the user can do ----------------------------------------------
@@ -197,6 +205,10 @@ class Assistant(
         when {
             asked?.formAnswer == true -> pick(words)
             asked != null -> typedAnswer(words, asked.text) { asked.answer.complete(it) }
+            fileHere -> begin {
+                spoken = false
+                app.files.take()?.let { askAbout(it, words, wav = null) }
+            }
             _state.value.held || _state.value.phase.working -> {
                 hold()
                 interruption?.cancel()
@@ -204,6 +216,38 @@ class Assistant(
             }
             else -> request(words, voice = false)
         }
+    }
+
+    /** A picture or file waits for its question. It was added on our own screen, so what they say over other apps is not about it. */
+    private val fileHere get() = app.files.added.value != null && app.inFront.value
+
+    /** A question about a picture or a file. If it does not get through, the file stays for the next try. */
+    private suspend fun askAbout(file: Added, text: String?, wav: ByteArray?) {
+        if (text != null) chat.said(text, file.name, file.preview?.path)
+        if (file.words.isBlank()) {
+            tellProblem(if (file.step == Added.Step.Failed) R.string.add_failed else R.string.page_no_words)
+            return
+        }
+        _state.update { it.copy(phase = Phase.Thinking, heard = text.orEmpty()) }
+        val answer = try {
+            api.ask(file.words, prefs.language.value.speech, text, wav, chat.now.value.entries.asked())
+        } catch (e: IOException) {
+            app.files.putBack(file)
+            unsent = text
+            throw e
+        }
+        if (answer.heard.isBlank()) {
+            app.files.putBack(file)
+            return notHeard()
+        }
+        if (text == null) chat.said(answer.heard, file.name, file.preview?.path)
+        AppLanguage.entries.firstOrNull { it.speech == answer.language }?.let { tongue = prefs.language.value to it }
+        val speech = try {
+            if (aloud) api.speak(answer.say, answer.language) else null
+        } catch (e: IOException) {
+            null // the phone's own voice says it
+        }
+        follow(Turn(reply = answer.say, language = answer.language, speech = speech))
     }
 
     // -- interrupting --------------------------------------------------------
@@ -456,11 +500,32 @@ class Assistant(
         }
     }
 
-    /** Forget this conversation, here and on the server. */
-    fun newChat() {
+    /** Start again. The server forgets this conversation, and the phone keeps it in the list. */
+    fun newChat() = openChat(Chat())
+
+    /** Go on with an earlier chat. */
+    fun open(info: ChatInfo) {
+        if (info.id == chat.now.value.id) return
+        scope.launch { openChat(withContext(filing) { chats.read(info.id) }) }
+    }
+
+    private fun openChat(other: Chat) {
         stop()
-        chat.clear()
+        app.files.drop()
+        val left = chat.now.value
+        chat.open(other)
         prefs.newSession()
+        scope.launch(filing) { runCatching { chats.write(left) } }
+    }
+
+    fun delete(info: ChatInfo) {
+        if (info.id == chat.now.value.id) newChat()
+        scope.launch(filing) { chats.delete(info.id) }
+    }
+
+    fun deleteChats() {
+        newChat()
+        scope.launch(filing) { chats.deleteAll() }
     }
 
     /** One of the choices a task offered. */
@@ -500,12 +565,87 @@ class Assistant(
 
     // -- one exchange --------------------------------------------------------
 
-    /** Screen access for a task. If it is off, open the page to turn it on, and go on as soon as it is. */
-    private suspend fun access(): KaryaService? {
+    private val _need = MutableStateFlow<Need?>(null)
+
+    /** The permission that the task is waiting for. */
+    val need: StateFlow<Need?> = _need
+
+    /** The user would rather not allow it now. */
+    fun refuse() {
+        _need.value = null
+    }
+
+    private suspend fun has(need: Need) = when (need) {
+        Need.Mic -> recorder.allowed
+        Need.Photos -> app.photos.allowed
+        Need.Access -> KaryaService.running.value?.works() == true
+        Need.Settings -> actions.canChangeSettings
+    }
+
+    /** Ask for a permission on our own screen, and go on as soon as it is there. False if the user would rather not. */
+    private suspend fun allowed(need: Need): Boolean {
+        if (has(need)) return true.also { willing = false }
+        if (!app.inFront.value) app.navigator.open(app, Route.Home)
+        _need.value = need
+        val before = _state.value.phase
+        show { it.copy(phase = Phase.Waiting) }
+        val given = try {
+            withTimeoutOrNull(180_000) {
+                while (!has(need) && _need.value == need) delay(300)
+                has(need)
+            } ?: false
+        } finally {
+            _need.value = null
+            willing = false
+        }
+        // They are still on Android's page with the switch.
+        if (given && !app.inFront.value) app.navigator.open(app, Route.Home)
+        show { it.copy(phase = before) }
+        return given
+    }
+
+    private class NotAllowed : Exception()
+
+    /** A task cannot go on without this. */
+    private suspend fun must(need: Need) {
+        if (!allowed(need)) throw NotAllowed()
+    }
+
+    /** They did not allow it now. The button under this asks for it again and then does what they wanted. */
+    private suspend fun tellNotAllowed() {
+        val yesNo = listOf(R.string.yes, R.string.no).map { words().getString(it) }
+        val wish = chat.now.value.entries.filterIsInstance<Entry.Said>().lastOrNull { it.text !in yesNo }?.text
+        val text = words().getString(R.string.ask_needed)
+        forgetQuestion()
+        next.clear()
+        _state.update { it.copy(phase = Phase.Idle, card = null) }
+        chat.endTask(Entry.Status.Stopped)
+        chat.problem(text, talking.speech, retry = wish, allow = true)
+        if (aloud) speaker.say(text, talking.speech)
+    }
+
+    /** What did not work, once more. The words are in the chat already if only a permission was missing. */
+    fun again(reply: Entry.Reply) {
+        val words = reply.retry ?: return
+        willing = reply.allow
+        if (reply.allow) request(words, voice = spoken, shown = true) else submit(words)
+    }
+
+    /** They tapped to allow it in the chat a moment ago, so asking once more would only be in the way. */
+    private var willing = false
+
+    fun takeWilling() = willing.also { willing = false }
+
+    /** Screen access for a task. If it is off, ask for it, and go on as soon as it is on. */
+    private suspend fun access(): KaryaService {
         KaryaService.running.value?.let { if (it.works()) return it }
         val stuck = KaryaService.isEnabled(app)
-        // Someone who never had it on needs our own page first, which explains it.
-        if (prefs.pausedFor.value == null && !stuck) app.navigator.open(app, Route.Setup) else openAccessSettings(app, stuck)
+        // Someone who never had it on first reads what it is for. The others go straight to the switch.
+        if (prefs.pausedFor.value == null && !stuck) {
+            must(Need.Access)
+            return KaryaService.running.value ?: throw NotAllowed()
+        }
+        openAccessSettings(app, stuck)
         show { it.copy(phase = Phase.Waiting) }
         // Ask whether it works, not whether it is a new one: after an update Android can bring the same one back.
         val service = withTimeoutOrNull(180_000) {
@@ -517,7 +657,7 @@ class Assistant(
             live
         }
         show { it.copy(phase = Phase.Acting) }
-        return service
+        return service ?: throw NotAllowed()
     }
 
     /** The language they last spoke or typed in, with the app's language at that time. */
@@ -545,6 +685,8 @@ class Assistant(
                 _state.update { it.copy(phase = Phase.Idle) }
             } catch (e: CancellationException) {
                 throw e // whoever cancelled us has already set the new state
+            } catch (e: NotAllowed) {
+                tellNotAllowed()
             } catch (e: ApiException) {
                 fail(
                     when (e.kind) {
@@ -590,13 +732,14 @@ class Assistant(
     }
 
     private suspend fun listenAndAnswer() {
-        if (!recorder.allowed) {
-            app.navigator.open(app, Route.Setup)
-            return
-        }
+        if (!allowed(Need.Mic)) return
         val speech = listen()
         if (speech == null) {
             notHeard()
+            return
+        }
+        if (fileHere) {
+            app.files.take()?.let { askAbout(it, text = null, wav = speech) }
             return
         }
         val turn = ask { turn(speech, null, prefs.language.value.speech) }
@@ -614,7 +757,7 @@ class Assistant(
     }
 
     private suspend fun turn(wav: ByteArray?, text: String?, language: String, byItself: Boolean = false, followUp: Boolean = false): Turn =
-        api.turn(wav, text, language, aloud, chat.entries.value.asked(), byItself, followUp, actions.nameOf(KaryaService.running.value?.appRoot()?.packageName?.toString()))
+        api.turn(wav, text, language, aloud, chat.now.value.entries.asked(), byItself, followUp, actions.nameOf(KaryaService.running.value?.appRoot()?.packageName?.toString()))
             .also { turn -> AppLanguage.entries.firstOrNull { it.speech == turn.language }?.let { tongue = prefs.language.value to it } }
 
     private suspend fun ask(call: suspend () -> Turn): Turn {
@@ -703,8 +846,8 @@ class Assistant(
     private suspend fun prepare(action: Action, turn: Turn): Outcome? {
         waitingPhoto = null
         if (action.tool == "send_whatsapp_photo") {
-            access() ?: return noAccess()
-            photoProblem()?.let { return it }
+            access()
+            must(Need.Photos)
             val photo = app.photos.find(action.photoQuery(), patienceMs = 15_000).firstOrNull() // only one can be sent, so look longer
             waitingPhoto = (photo ?: return noPhoto()).uri
         }
@@ -715,11 +858,11 @@ class Assistant(
     }
 
     private suspend fun run(action: Action): Outcome = when (action.tool) {
-        "set_text_size" -> actions.setTextSize(action.text("level"))
+        "set_text_size" -> { must(Need.Settings); actions.setTextSize(action.text("level")) }
         "set_alarm" -> actions.setAlarm(action.number("hour") ?: -1, action.number("minute") ?: -1, action.text("label"))
         "set_timer" -> actions.setTimer(action.number("seconds") ?: -1)
         "open_system_setting" -> switch(action.text("setting"), action.text("direction"))
-        "set_brightness" -> actions.setBrightness(action.number("percent") ?: -1)
+        "set_brightness" -> { must(Need.Settings); actions.setBrightness(action.number("percent") ?: -1) }
         "open_app" -> {
             val name = action.text("app_name")
             val service = KaryaService.running.value
@@ -738,7 +881,8 @@ class Assistant(
                 whatsApp.send(service, photo, listOfNotNull(name, other).distinct())
             }
         }
-        "find_photo" -> photoProblem() ?: run {
+        "find_photo" -> run {
+            must(Need.Photos)
             app.navigator.open(app, Route.Photos)
             val found = app.photos.find(action.photoQuery(), patienceMs = 5_000)
             val more = if (app.photos.state.value.searching) " so far. Older photos are still being looked at, and more may appear on the screen" else ""
@@ -878,7 +1022,7 @@ class Assistant(
 
     /** Read out or explain what is on the screen, a few screens long if it goes on. */
     private suspend fun readScreen(explain: Boolean): Outcome {
-        val service = access() ?: return noAccess()
+        val service = access()
         if (service.appRoot()?.packageName == app.packageName) return onlyUs("what they want read")
         val seen = LinkedHashSet<String>()
         val told = StringBuilder()
@@ -959,11 +1103,10 @@ class Assistant(
         else -> words().getString(R.string.step_open, text)
     }
 
-    private fun noAccess() = Outcome.failed("the user must first turn on screen access for KaryaAI, on the screen now open")
 
     /** Do the task on the screen, one step at a time. */
     private suspend fun operate(goal: String, start: String, guidedForm: Boolean = false): Outcome {
-        val service = access() ?: return noAccess()
+        val service = access()
         // If the app is not there, start from the home screen and let the task find another way.
         // An app that is open already stays on the page it is on.
         val foreground = service.appRoot()?.packageName?.toString().orEmpty()
@@ -1072,12 +1215,6 @@ class Assistant(
         return null
     }
 
-    private fun photoProblem(): Outcome? {
-        if (app.photos.allowed) return null
-        app.navigator.open(app, Route.Setup)
-        return Outcome.failed("the user must first allow photos, on the screen now open")
-    }
-
     private fun Action.photoQuery() = PhotoQuery.of(text("photo_in_english"), text("taken_from"), text("taken_to"), text("order"))
 
     private fun noPhoto() = Outcome.failed(
@@ -1092,6 +1229,9 @@ private const val PAGES_EXPLAINED = 3
 
 /** How long it stays after a task for the next step. */
 private const val STAY_MS = 30_000L
+
+/** Someone who comes back after this long starts with a new chat. The old one is in the list. */
+private const val SAME_CHAT_MS = 60 * 60_000L
 
 /** After hearing this many things that were not for us, it stops listening by itself until the next task. */
 private const val TOO_NOISY = 4

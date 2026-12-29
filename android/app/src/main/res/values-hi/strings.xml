@@ -27,7 +27,6 @@
     <string name="task_unfinished">पूरा नहीं हुआ</string>
     <string name="try_text">टेक्स्ट बड़ा करो</string>
     <string name="try_alarm">सुबह 6 बजे का अलार्म लगाओ</string>
-    <string name="tool_practice">UPI सीखिए</string>
     <string name="tool_check">मैसेज जाँचिए</string>
     <string name="you_said">आपने कहा</string>
 
@@ -55,9 +54,7 @@
     <string name="setup_language">अपनी भाषा चुनिए</string>
     <string name="setup_language_hint">यह स्क्रीन के शब्दों के लिए है। बोल आप कभी भी इनमें से किसी भी भाषा में सकते हैं।</string>
     <string name="next">आगे</string>
-    <string name="setup_title">KaryaAI को इजाज़त दीजिए</string>
     <string name="setup_done">शुरू कीजिए</string>
-    <string name="setup_later">माइक के बिना आगे बढ़िए</string>
     <string name="turn_on">चालू कीजिए</string>
     <string name="is_on">चालू है</string>
     <string name="mic_title">माइक</string>
@@ -72,7 +69,6 @@
     <string name="access_steps">अगली स्क्रीन पर “Downloaded apps” दबाइए, फिर KaryaAI, और उसे चालू कीजिए।</string>
     <string name="access_steps_here">अगली स्क्रीन पर KaryaAI दबाइए और इसे चालू कीजिए।</string>
     <string name="access_help">फ़ोन ने रोक दिया, या बटन दब नहीं रहा? ऐप की जानकारी खोलिए, ऊपर तीन बिंदु दबाइए, फिर “Allow restricted settings”। उसके बाद इसे फिर से चालू कीजिए।</string>
-    <string name="access_off_hint">इसके बिना मैं दूसरे ऐप में आपके साथ नहीं रह सकती, और वहाँ आपका अगला काम नहीं सुन सकती।</string>
     <string name="settings_voice">KaryaAI की आवाज़</string>
     <string name="voice_woman">महिला</string>
     <string name="voice_man">पुरुष</string>
@@ -252,4 +248,41 @@
     <string name="nudge_done">शाबाश!</string>
     <string name="nudge_done_text">आपने %1$s का फ़ोकस पूरा किया। अब थोड़ा हाथ-पैर सीधे कर लीजिए।</string>
     <string name="notice_why_care">जो बातें आप याद दिलाने को कहें उनके लिए, और पेमेंट के बाद यह बताने के लिए कि स्क्रीन देखना बंद है।</string>
+
+    <string name="menu">मेन्यू</string>
+    <string name="share_file_label">KaryaAI से पूछिए</string>
+    <string name="chats_search">बातचीत खोजिए</string>
+    <string name="chats_none">आपकी बातचीत यहीं, इसी फ़ोन में रहेगी।</string>
+    <string name="chats_not_found">इन शब्दों वाली कोई बातचीत नहीं मिली</string>
+    <string name="chats_none_left">कोई बातचीत सेव नहीं है</string>
+    <string name="chats_delete">सारी बातचीत मिटाइए</string>
+    <string name="chats_delete_ask">सारी बातचीत मिटा दें? यह वापस नहीं आएगी।</string>
+    <string name="chat_delete">यह बातचीत मिटाइए</string>
+    <string name="chat_delete_ask">यह बातचीत मिटा दें?</string>
+    <string name="day_today">आज</string>
+    <string name="day_yesterday">कल</string>
+    <string name="day_earlier">पहले की</string>
+    <string name="add_camera">कैमरा</string>
+    <string name="add_file">फ़ाइल</string>
+    <string name="add_picture">फ़ोटो</string>
+    <string name="add_note">फ़ोन पर ही पढ़ा जाता है। पूछने पर सिर्फ़ शब्द भेजे जाते हैं।</string>
+    <string name="add_reading">पढ़ा जा रहा है…</string>
+    <string name="add_ready">इसके बारे में कुछ भी पूछिए</string>
+    <string name="add_cut">यह लंबा है, इसलिए सिर्फ़ शुरू का हिस्सा पढ़ा गया</string>
+    <string name="add_failed">यह फ़ाइल नहीं खुल पाई</string>
+    <string name="add_remove">हटाइए</string>
+    <string name="add_ask">इसके बारे में पूछिए</string>
+    <string name="tool_page_about">सुनिए, आसान शब्दों में समझिए या छोटा टेस्ट दीजिए</string>
+    <string name="tool_check_about">पता कीजिए कि कहीं धोखा तो नहीं</string>
+    <string name="care_about">पानी, आराम, सोने का समय और फ़ोकस</string>
+    <string name="try_photos">कल की फ़ोटो दिखाओ</string>
+    <string name="not_now">अभी नहीं</string>
+    <string name="ask_needed">इसके लिए आपकी इजाज़त चाहिए। यहीं से दे सकते हैं।</string>
+    <string name="ask_mic">बोलने के लिए माइक चालू कीजिए</string>
+    <string name="ask_photos">फ़ोटो ढूँढने की इजाज़त दीजिए</string>
+    <string name="ask_access">इस काम के लिए स्क्रीन देखने दीजिए</string>
+    <string name="ask_settings">अक्षर और रोशनी बदलने दीजिए</string>
+    <string name="permissions_hint">ये अनुमतियाँ तभी माँगी जाती हैं, जब किसी काम में ज़रूरत हो। आप इन्हें यहाँ भी बदल सकते हैं।</string>
+    <string name="settings_talking">बातचीत</string>
+    <string name="settings_data">आपका डेटा</string>
 </resources>

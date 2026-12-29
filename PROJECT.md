@@ -11,10 +11,11 @@ The app and the server work together from start to finish. The [README](README.m
 
 - **On real phones:** on a OnePlus Nord CE5 (Android 16): an alarm by speech, photo searches by voice, and from typed text: text size, storage, battery, dark mode, opening apps, and pages in WhatsApp and YouTube. An earlier version filled one field of a Google Form on a Redmi.
 - **On the emulator, with the real models:** tasks in other apps, guided forms, reading pages, study questions, reminders and focus time.
+- **Pictures and files:** the plus button adds a photo, PDF, Word or text file to a message. The phone reads the words, and 105B answers questions about them. Tried on the emulator with a made-up bill as a picture and as a PDF.
 - **Guided forms:** KaryaAI fills one visible box at a time, reads each entry back, asks before it replaces an answer, and leaves the last button to the user. Tested on 28 Dec with made-up data in a web page and in native Android fields.
 - **Speech:** checked in all 11 languages with sentences spoken by Bulbul. People's own voices still have to be tried.
 - **Server:** live on Render's free plan since 29 Dec, and checked from a laptop. `server/share.ps1` on a laptop is the backup. The app file we give out connects to Render by itself. An app built without an address connects by scanning a code. The address is not in this public file.
-- **Tests:** 387 for the server and 88 for the app, all passing on 29 Dec.
+- **Tests:** 389 for the server and 95 for the app, all passing on 29 Dec.
 
 **Next up:** the hosted server from a phone, tasks by voice, sending in the real WhatsApp, and a phone of another maker.
 
@@ -35,7 +36,7 @@ The aim is an app people can really use, not only a demo.
 1. **Screen tasks:** make text bigger, set an alarm, send a WhatsApp photo, and other tasks inside apps, step by step
 2. **Find a photo** by describing it, or by when it was taken, in all folders
 3. **Safety check** for a message or link shared to the app
-4. **UPI practice** on our own dummy screen, clearly marked as practice
+4. **UPI practice** on our own dummy screen, clearly marked as practice. Since 29 Dec only when someone asks for it: it is no longer in the menus
 
 Added after that: reading a page aloud, study tests, form filling, official web steps, fact checks, looking after the user.
 Not now: app suggestions, a PC version.
@@ -120,13 +121,16 @@ is not in use. It only reminds, it never blocks an app.
 | `server/karya/explain.py`, `safety.py` | Explaining how something is done, message check |
 | `server/karya/phrases.py` | Fixed spoken lines in 11 languages |
 | `server/karya/sarvam.py`, `voices.py`, `config.py` | Calls to Sarvam, voices, settings |
-| `server/karya/pages.py`, `official.py`, `facts.py` | Explaining a page and study questions; the fixed list of official websites; looking up claims in Wikipedia |
+| `server/karya/pages.py`, `official.py`, `facts.py` | Explaining a page, questions about a picture or file, and study questions; the fixed list of official websites; looking up claims in Wikipedia |
 | `server/share.ps1`, `qr.py` | Starts the server, gives it an address on the internet through a Cloudflare tunnel, and shows the code that connects the app. Makes a password if there is none |
 | `render.yaml`, `server/requirements-host.txt` | Running the server on Render, with only the packages it needs |
 | `server/translate_strings.py` | Translates the app's own text into nine languages. Only fills in what is missing |
 | `server/voice_loop.py` | Talk or type to the agent from a laptop, without a phone |
 | `server/evals/` | Checks tool choice, the next step on 80 screens, where a request starts when an app is open, the scam check, speech in 11 languages, and which photo is meant, all on the real models. Spends credits, except `photos`, which runs the app's photo model on 38 real photos: `cd server`, then `python -m evals.run`. Run one part at a time, or Sarvam's rate limit gets in the way |
 | `server/tests/fake_server.py` | The server with a pretend Sarvam: no key, no credits |
+| `android/.../Conversation.kt` | The open chat, and all saved chats, one file each |
+| `android/.../phone/FileReader.kt` | Reads the words off a picture, PDF, Word or text file on the phone |
+| `android/.../ui/AskPermission.kt` | Asks for the one permission a task needs, when it needs it |
 | `android/.../Assistant.kt` | The app's side of one conversation |
 | `android/.../Conversation.kt` | What the chat shows: messages, replies, tasks and their steps |
 | `android/.../screen/` | Reading the screen, doing tasks (`Operator.kt`), the mark on what it taps, the floating character, and `Guard.kt` for private screens |
@@ -209,6 +213,9 @@ In build order. Each step should work before the next one starts.
 - [x] The app's own text in 11 languages
 - [ ] Native speakers check the nine translated languages and `phrases.py`
 - [x] The chat is still there after the app is closed
+- [x] Saved chats in a side menu, with search and delete (emulator)
+- [x] Ask about a picture or a PDF from the plus button (emulator). By voice and with a Word file still to try
+- [x] No permissions at the start, only when a task needs one (emulator)
 - [x] A character with a face, on the home screen, over other apps and in reminders (emulator)
 - [x] Focus time, and calling back from a distracting app (emulator, typed text)
 - [ ] All reminders on the OnePlus for a whole day: it may stop apps in the background, and then no reminder comes
@@ -293,6 +300,9 @@ In build order. Each step should work before the next one starts.
 | 25 Dec | Both spellings of a name are searched before a contact is chosen | Speech to text writes a name in either script, so the choice must not depend on which one |
 | 29 Dec | The server moves to Render's free plan, in Singapore. The laptop with a tunnel is the backup | It costs nothing and no laptop has to stay on. AWS Amplify runs only Node.js, so it can't run our server. Render has no region in India |
 | 29 Dec | A hosted server keeps no task logs (`KEEP_LOGS=no`) | They hold words from people's screens, and other people will use that server |
+| 29 Dec | No permissions page at the start. Each permission is asked for by the task that needs it | It is what people know from other assistants, and nobody has to decide about something before they know what it is for |
+| 29 Dec | UPI practice is not in the menus any more. Asking for it still opens it | It looked unrelated to the rest on the home screen |
+| 29 Dec | Questions about a picture use the words read off it on the phone, not a model that sees | The picture stays on the phone, as we promise. So it can't say what a picture shows |
 | 29 Dec | The app we give out has the server's address and `APP_TOKEN` built in, and shows no server settings. The server answers at most 4000 requests a day | People should install it and talk, with nothing to type. The token can be taken out of the app, so the daily limit protects the credits. The Sarvam key is never in the app |
 
 ## Open questions
@@ -318,6 +328,9 @@ In build order. Each step should work before the next one starts.
 Newest first.
 
 ### 29 Dec
+- New look. Home has only the character and a few suggestions. The plus button opens a sheet with Camera, Photo and File, and three tools. A side menu holds the earlier chats, by day, and the settings.
+- The first start asks only for the language. Permissions come one at a time, in a slim row above the text box, when a task needs one, and the task goes on by itself after that. After a refusal the chat itself has a **Turn on** button: it opens Android's switch straight away, and once it is on KaryaAI comes back to the front and finishes the task. Android lets no app flip the switches for screen access and phone settings by itself. Refusing and allowing both tried on the emulator.
+- `POST /v1/ask` answers a question about a picture or a file. A fraud warning still comes first, as a fixed line. 389 server tests and 95 app tests pass.
 - Prepared the server for Render: `render.yaml`, a shorter package list, and `KEEP_LOGS`, which turns off task logs and keeps what users said out of the server's output. `server/qr.py` can show the code for any server address.
 - Checked on a laptop with a clean install of only those packages: the server starts, uses about 57 MB, and refuses requests without the password. 386 server tests pass.
 - Cleaned up for the submission: unused code, an icon and a text are gone, the README shows what KaryaAI does, how it uses Sarvam and what was tested, and this file is up to date.

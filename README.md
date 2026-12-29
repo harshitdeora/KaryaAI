@@ -36,9 +36,11 @@ It never enters a PIN, password or OTP, and never makes a payment.
 | Device control | Open apps, set alarms and timers, adjust supported settings, and navigate accessible controls. |
 | Guided forms | Match labels to editable fields, request missing answers, verify entries, and support corrections and skips. Submission stays with the user. |
 | Screen assistance | Explain the current screen or describe how to complete a task. Users can request help without starting an action. |
+| Pictures and files | Add a photo, screenshot, PDF, Word or text file and ask about it by typing or speaking. The phone reads the words in it, and only the words are sent. |
 | Reading and study | Extract text from a page on the device, read or explain its contents, and generate quizzes with feedback. |
 | Media | Search photos locally by description or date and request confirmation before sharing. |
-| Digital safety | Flag suspicious messages, offer simulated UPI practice, and open government service links from a curated list. |
+| Digital safety | Flag suspicious messages, and open government service links from a curated list. |
+| Chats | Earlier chats stay on the phone, by day. Search them, continue one, or delete one or all. |
 | Focus and reminders | Track app usage locally, schedule reminders, and manage focus sessions and daily usage alerts. |
 
 **Supported languages** · Bengali, English, Gujarati, Hindi, Kannada, Malayalam, Marathi, Odia, Punjabi, Tamil, and Telugu. Speech recognition also supports mixed Hindi and English.
@@ -178,9 +180,9 @@ adb.exe reverse tcp:8000 tcp:8000
 
 The [first build](android/app/build.gradle.kts) downloads and verifies about **205 MB** of photo-search assets in addition to Gradle dependencies. The build produces separate APKs for `arm64-v8a`, `armeabi-v7a`, and `x86_64`.
 
-### 4. Configure permissions
+### 4. Open the app
 
-Open KaryaAI, choose a language, and enable the permissions needed for your features. Cross-app tasks and the floating assistant require **See the screen** under **Android Settings → Accessibility → KaryaAI**. Voice input requires microphone access. Photo search, usage tracking, notifications, and system setting changes have separate permissions.
+Choose a language and start. KaryaAI asks for a permission only when a task needs it, and goes on with the task once you allow it. All permissions are also under **Settings → Permissions**. Cross-app tasks and the floating assistant require **See the screen** under **Android Settings → Accessibility → KaryaAI**. Voice input requires microphone access. Photo search, usage tracking, notifications, and system setting changes have separate permissions.
 
 After reconnecting USB, repeat `adb.exe reverse tcp:8000 tcp:8000` while the server is running. Reinstallation is only necessary when the Android build changes.
 
@@ -252,6 +254,7 @@ The [FastAPI server](server/karya/api.py) uses `http://127.0.0.1:8000` by defaul
 | `POST /v1/act` | Next step from the current screen and recent history |
 | `POST /v1/answer` · `POST /v1/interrupt` | User input during a task |
 | `POST /v1/check` · `POST /v1/page` | Message checks and page assistance |
+| `POST /v1/ask` | A question about the words of a picture or file |
 | `POST /v1/study` · `POST /v1/study/answer` | Quiz generation and assessment |
 | `POST /v1/speak` · `GET /v1/speech/{clip}` | Speech generation and retrieval |
 
@@ -261,8 +264,8 @@ The [FastAPI server](server/karya/api.py) uses `http://127.0.0.1:8000` by defaul
 
 | Location | Data handling |
 | --- | --- |
-| Android device | The phone stores chat history, indexes photos, and tracks app usage locally. ML Kit extracts text from photographed pages on the device. |
-| Server and Sarvam | Processing can include audio, typed requests, conversation history, form answers, visible screen text, and extracted page text. Voice requests can include up to 41 app names to improve recognition. |
+| Android device | The phone stores chats with small copies of the pictures in them, indexes photos, and tracks app usage locally. ML Kit extracts text from pictures, scanned files and photographed pages on the device. Chats can be deleted one by one or all at once. |
+| Server and Sarvam | Processing can include audio, typed requests, conversation history, form answers, visible screen text, and the text of pages, pictures and files. Voice requests can include up to 41 app names to improve recognition. |
 | Server storage | [Task logs](server/karya/runlog.py) in `server/logs/` can include screen text and model responses. Guided form step logs omit prompts, raw responses, and answers. Creating a new daily log folder triggers cleanup of folders older than three days. `KEEP_LOGS=no` turns task logs off. Speech clips are cached separately under `.cache/` by default. |
 | Optional Wikipedia lookup | When enabled, the server sends search terms and the configured contact to Wikipedia. |
 
@@ -276,7 +279,7 @@ The [FastAPI server](server/karya/api.py) uses `http://127.0.0.1:8000` by defaul
 | Where | What |
 | --- | --- |
 | Real phone (OnePlus, Android 16) | By voice: setting an alarm and searching photos. By typing: text size, dark mode, storage, battery, opening apps, and moving around in WhatsApp and YouTube. |
-| Emulator, with the live Sarvam models | Tasks in other apps, guided forms with made-up data, photo search with 38 photos, page reading and study questions, reminders and focus time. |
+| Emulator, with the live Sarvam models | Tasks in other apps, guided forms with made-up data, photo search with 38 photos, page reading and study questions, questions about a picture and a PDF, asking for permissions during a task, reminders and focus time. |
 | Speech, with generated voices | Requests and spoken answers in all 11 languages, with and without background noise. |
 | Hosted server on Render | Password check, a typed request in English and one in Hindi, and the spoken reply, from a laptop. |
 
@@ -306,7 +309,7 @@ The [server tests](server/tests) cover routing, API contracts, and action valida
 
 - A step in another app takes about 1 to 3 seconds, because each one is checked before it happens.
 - Image-only controls, custom widgets, and manufacturer restrictions can hide information or require a manual action.
-- Speech and translation quality vary by language. Page recognition currently targets Latin and Devanagari text.
+- Speech and translation quality vary by language. Text in pictures and scanned files is recognized in Latin and Devanagari letters only, and at most 10 pages or 12,000 characters of a file are read. KaryaAI reads the words in a picture; it cannot say what the picture shows.
 - The release build uses a debug signing key. Configure production signing before distribution.
 
 See [project notes](PROJECT.md) for device coverage and design decisions. When reporting a bug, include the device model, Android version, language, and expected and observed behavior. Remove credentials, personal data, and private screen content.
