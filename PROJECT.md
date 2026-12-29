@@ -224,7 +224,7 @@ In build order. Each step should work before the next one starts.
 - [ ] The same on a real phone, on mobile data
 - [x] The release version starts, answers a request, and has no test entry points (emulator)
 - [ ] Install the release version on someone else's phone
-- [x] Demo video of the real app: https://youtu.be/UWEX58Cp1no
+- [x] Demo video of the real app: https://youtu.be/ummgdmE_8a0
 
 ### Known gaps in the current code
 
