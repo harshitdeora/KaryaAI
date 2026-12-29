@@ -39,7 +39,7 @@ New on 27 Dec: KaryaAI is now a small character with a face, and it looks after 
 a daily time limit for an app, and focus time. All of it can be asked for by voice or set on one page. Tried on the emulator only,
 from typed text. Tests: 378 for the server and 80 for the app, all passing.
 
-The server can also run on Render's free plan, without a laptop (`render.yaml`, steps in the README). It is prepared and checked on a laptop, but not live yet.
+The server can also run on Render's free plan, without a laptop (`render.yaml`, steps in the README). It is live since 29 Dec and answered from a laptop, but has not been tried from a phone yet. The address is not in this public file: ask Daksh.
 
 The phone no longer needs a cable: `server/share.ps1` starts everything and shows a code, and the app connects by taking a photo of it.
 
@@ -220,7 +220,8 @@ In build order. Each step should work before the next one starts.
 - [ ] Test each task about 20 times on two phones. Goal: works 9 times out of 10
 - [x] README with setup steps, listing only what works
 - [x] Settings for hosting the server on Render
-- [ ] Server live on Render, and tried from the real phone
+- [x] Server live on Render
+- [ ] The server on Render, tried from the real phone
 - [x] Chat screen: type or talk, in the app and in the floating panel
 - [ ] Try the new design on the real phone, by voice and by typing
 - [x] Read a page from a photo, pasted text or the screen, and explain it (emulator)
@@ -374,7 +375,8 @@ Newest first.
 
 ### 29 Dec
 - Prepared the server for Render: `render.yaml`, a shorter package list, and `KEEP_LOGS`, which turns off task logs and keeps what users said out of the server's output. `server/qr.py` can show the code for any server address.
-- Checked on a laptop with a clean install of only those packages: the server starts, uses about 57 MB, and refuses requests without the password. 386 server tests pass. Not live yet, and not tried from a phone.
+- Checked on a laptop with a clean install of only those packages: the server starts, uses about 57 MB, and refuses requests without the password. 386 server tests pass.
+- It is live on Render. Checked over the internet from a laptop: a wrong password is refused, a typed alarm request took 0.6 s, a typed question in Hindi 2.5 s, and its speech 1.8 s more. Not tried from a phone yet.
 
 ### 27 Dec
 - A task did its work, then went back and did it again the long way, and ended with a vague message. Found in the logs of a real session, fixed, and repeated on the OnePlus with typed requests:

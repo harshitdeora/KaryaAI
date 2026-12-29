@@ -1,4 +1,4 @@
-# Runs the server on Render's free plan. How to use it: README, "Without a laptop".
+# Runs the server on Render's free plan. How to use it: README, "Host the server on Render".
 services:
   - type: web
     name: karyaai
