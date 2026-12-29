@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from difflib import SequenceMatcher
 
 # The Indian scripts share one layout in Unicode, so each letter can be read as its Devanagari one.
 _BLOCKS = range(0x0900, 0x0D80, 0x80)
@@ -77,12 +76,6 @@ def agreement(name: str, label: str) -> int:
     # "archive" for Archived
     a, b = _plain(name), _plain(label)
     return 1 if len(a) >= 5 and b.startswith(a) and len(b) - len(a) <= 2 else 0
-
-
-def alike(name: str, label: str) -> bool:
-    """Whether both could be the same app: यूट्यूब and YouTube, insta and Instagram. Far looser than `agreement`, so never for a tap."""
-    a, b = "".join(sounds(name)), "".join(sounds(label))
-    return bool(a and b) and (a in b or b in a or SequenceMatcher(None, a, b).ratio() >= 0.6)
 
 
 def mentioned(label: str, text: str) -> bool:

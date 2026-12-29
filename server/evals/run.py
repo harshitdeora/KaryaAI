@@ -24,7 +24,6 @@ import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from karya.tools import HERE
 from evals.cases import AFTER_ALARM, AGAIN, CARE, EXTRAS, FACTS, IN_AN_APP, MESSAGES, PHOTO_DATES, REQUESTS
 from evals.screens import SCREENS, parse
 from evals.spoken import ANSWERS, ASKED, SPOKEN, record

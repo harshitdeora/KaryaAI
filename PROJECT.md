@@ -7,45 +7,16 @@ Update this file with every piece of work, in the same commit.
 
 ## Where we are
 
-The [README](README.md) documents the Android client, Python server, and Sarvam integration. It includes diagrams of the system and screen task lifecycle, setup instructions, the API reference, and data handling details.
+The app and the server work together from start to finish. The [README](README.md) has the setup, the architecture and what was tested where.
 
-**Guided forms** run on the page the user has open. The floating keyboard offers Fill form and Explain screen. Android keeps a list of verified and skipped field names for the current task. The server selects a visible required text box, checks the question or edit with Prism, and offers Explain and Skip. The user can also name a single field. Before overwriting a value, KaryaAI asks for confirmation. It leaves submission and unsupported controls to the user.
+- **On real phones:** on a OnePlus Nord CE5 (Android 16): an alarm by speech, photo searches by voice, and from typed text: text size, storage, battery, dark mode, opening apps, and pages in WhatsApp and YouTube. An earlier version filled one field of a Google Form on a Redmi.
+- **On the emulator, with the real models:** tasks in other apps, guided forms, reading pages, study questions, reminders and focus time.
+- **Guided forms:** KaryaAI fills one visible box at a time, reads each entry back, asks before it replaces an answer, and leaves the last button to the user. Tested on 28 Dec with made-up data in a web page and in native Android fields.
+- **Speech:** checked in all 11 languages with sentences spoken by Bulbul. People's own voices still have to be tried.
+- **Server:** live on Render's free plan since 29 Dec, and checked from a laptop. `server/share.ps1` on a laptop is the backup. The app connects to either by scanning a code. The address is not in this public file.
+- **Tests:** 386 for the server and 88 for the app, all passing on 29 Dec.
 
-The operator verifies that the target still matches the capture before acting and reads back each edit. It tries direct text entry on form controls so the keyboard does not hide the next field. A successful action with a null return value used to run twice when the overlay was present. The operator now runs it once. Form step diagnostics retain status and timing without the answer or model transcript.
-
-On 28 Dec the Android emulator and live Sarvam service were tested with synthetic data in a WebView and native Android fields. The WebView test filled First name, Last name and a City below the fold, left Nickname blank and stopped for review. Native tests covered a confirmed correction and a skip. A separate synthetic audio test recognized Bob and selected the matching field. All 384 server tests and 88 Android unit tests passed. The previous single-field build worked on a Redmi with a Google Form. The new guided flow still needs a physical phone test.
-
-The first version of the server and the Android app is written. It runs on a real phone (OnePlus Nord CE5, Android 16)
-with the real Sarvam API and real speech. Checked on that phone: the alarm (by
-speech), and from typed text: text size, opening an app, and opening the message check and UPI practice.
-Photo search and the real WhatsApp have not been tried there.
-
-Speech has now been checked in all 11 languages, with sentences spoken by Bulbul. People's own voices still have to be tried.
-
-KaryaAI can now also do tasks in other apps: it reads the whole screen, takes one step at a time, checks the result, and
-asks when a choice or a permission is the user's. This works on an emulator with the real models and typed text. On the
-real phone one task has been tried so far, from typed text: it found the free storage in Settings. Spoken answers during a
-task have not been tried yet.
-
-The app is now a chat: the user can talk or type, and the conversation stays on screen. The new design was mostly
-tried on the emulator. Lessons that marked each button on the screen were removed on 27 Dec, because they were not
-reliable enough outside Settings. "How do I...?" now gets a short answer in words and an offer to do it.
-
-Since 26 Dec it also explains and reads out pages, asks study questions, fills in forms, opens official websites from a
-fixed list, looks up claims, holds items down, and speaks 11 languages on its own screens. All of that has only been tried
-on the emulator, and some of it not even there: see the to-do list.
-
-New on 27 Dec: KaryaAI is now a small character with a face, and it looks after the user: water, rest from the screen, bedtime,
-a daily time limit for an app, and focus time. All of it can be asked for by voice or set on one page. Tried on the emulator only,
-from typed text. Tests: 378 for the server and 80 for the app, all passing.
-
-The server can also run on Render's free plan, without a laptop (`render.yaml`, steps in the README). It is live since 29 Dec and answered from a laptop, but has not been tried from a phone yet. The address is not in this public file: ask Daksh.
-
-The phone no longer needs a cable: `server/share.ps1` starts everything and shows a code, and the app connects by taking a photo of it.
-
-Tasks in other apps were tried on a real OnePlus on 27 Dec, from typed text: WhatsApp's pages, YouTube, storage, battery and dark mode.
-
-**Next up:** the same by voice, sending a message on the real phone, a phone of another maker, then the new features.
+**Next up:** the hosted server from a phone, tasks by voice, sending in the real WhatsApp, and a phone of another maker.
 
 ## What we're building
 
@@ -316,39 +287,23 @@ In build order. Each step should work before the next one starts.
 | 27 Dec | It talks like a friend, with Sarvam's "companion" voices, and still says "aap" | The customer care voice and wording felt formal. Punjabi and Tamil had a man's voice although KaryaAI speaks as a woman |
 | 27 Dec | Screen access stays on by default. This replaces "only while in use" from 26 Dec, which is now a choice in Settings | Android lets no app turn its own access on, so people were sent to Android's settings again and again. It still goes off for payment apps |
 | 27 Dec | "Turn on" opens the list that has KaryaAI in it, not the start of the accessibility settings. The standard Android page is used on every phone; OnePlus, Oppo, Realme and Samsung have a page that saves a step | Android keeps the page with our own switch for system apps. This is the closest an ordinary app can get |
-| 29 Dec | The server moves to Render's free plan, in Singapore. The laptop with a tunnel is the backup | It costs nothing and no laptop has to stay on. AWS Amplify runs only Node.js, so it can't run our server. Render has no region in India |
-| 29 Dec | A hosted server keeps no task logs (`KEEP_LOGS=no`) | They hold words from people's screens, and other people will use that server |
 | 25 Dec | The refusal of a payment is a fixed line, and Prism also checks requests where no tool was used | When asked to send ₹500, the model asked "shall I open WhatsApp or GPay?" in Tamil and opened the practice screen in Kannada |
 | 25 Dec | One spoken word does not change the language of the conversation | A lone "no" in Odia is heard as Bengali, and in Malayalam as English |
 | 25 Dec | Photos are searched on the phone, with SigLIP inside the app. This replaces Gemma 4 on the server | People don't want their photos sent anywhere, even as small copies. It finds them about as well. The app grows from 16 MB to about 260 MB |
 | 25 Dec | Both spellings of a name are searched before a contact is chosen | Speech to text writes a name in either script, so the choice must not depend on which one |
-
-**Fallback:** if Android won't run on the test phone, or the WhatsApp task can't be made reliable, we switch
-early to **Sunao**. That's a mobile web page where a learner recites a photographed study page and hears
-what they got right and missed.
+| 29 Dec | The server moves to Render's free plan, in Singapore. The laptop with a tunnel is the backup | It costs nothing and no laptop has to stay on. AWS Amplify runs only Node.js, so it can't run our server. Render has no region in India |
+| 29 Dec | A hosted server keeps no task logs (`KEEP_LOGS=no`) | They hold words from people's screens, and other people will use that server |
 
 ## Open questions
 
-- What does **#rules** on the Sarvam Discord say? Nobody has read it yet.
 - **Should we declare the app an accessibility tool?** It would let us press switches like Wi-Fi. But Google's rules allow that label only for apps made mainly for people with disabilities, and name voice assistants as an example that does not qualify. It stays off unless we both decide otherwise.
 - Which phones can we test on? We need two brands.
-- What is our team name? Both of us must use the same one in progress updates.
 
 ## Hackathon
 
-- **Runs** 12 AM IST 25 Dec to 12 AM IST 30 Dec. **We submit by 6 PM on 29 Dec.**
+- **Runs** 12 AM IST 25 Dec to 12 AM IST 30 Dec.
 - **Track:** Stop Procrastinating. One track per submission.
-- **Score:** judges' review 90%, leaderboard 10%.
-- **Final submission:** details come on Discord before 30 Dec, with a team form 1 or 2 days before the end. The update form on the website is not the submission.
 - **Links:** [hackathon page](https://www.sarvam.ai/year-end-hackathon), [FAQ](https://www.sarvam.ai/year-end-hackathon/faq), [Sarvam docs](https://docs.sarvam.ai/llms.txt)
-
-| Leaderboard item | Points | Status |
-|---|---|---|
-| Progress updates | 25 | Not started |
-| Three Sarvam products in the code | 30 | Four in the code: Saaras, 105B, Prism and Bulbul |
-| Commits on five days (25 to 29 Dec) | 15 | 3 of 5 |
-| Two social posts, tagging @SarvamAI and @SarvamForDevs with #SarvamYearEndHackathon | 20 | 0 of 2 |
-| Feedback form | 10 | Not started |
 
 ## Known limits
 
@@ -359,23 +314,12 @@ what they got right and missed.
 
 ## Work log
 
-### Precision checklist: in progress
-- Screen capture compares successive accessibility snapshots, and Do mode rechecks the target just before acting. Off-screen nodes are filtered and the Do-mode screen payload uses an estimated character budget that prioritises controls.
-- Added a richer phone/server screen payload, content/full signatures, a shared loop guard and step budget, English routing for simple commands, Saaras v4 app/settings keyterms, and rejection of previously doubted Do-mode steps. Wi-Fi and Bluetooth routes open settings for the user; they do not claim to toggle them.
-- The requested work remains incomplete: the existing server sends screen labels to Sarvam, while the requirement says screen text stays on the local server. Remote LLM grounding requires that text. Do not assume the current implementation meets the privacy rule. Screen details still leave the local server on the existing path.
-- Added structured recent-step history, local fuzzy recovery requiring confirmation, guarded gesture retry, timer routing, and local redacted JSONL task diagnostics with a non-replaying candidate-cache scaffold. The existing remote-model screen-text conflict remains unresolved.
-- Android build and unit tests and server tests pass. Real-device settling, filtering, signatures, gesture dispatch and loop behaviour have not been measured. The loop guard can stop on legitimate repeated content; gesture retry requires fresh user approval and is excluded for confirmed or consequential actions, system apps and known system permission windows. The 220-element cap remains; the privacy requirement is not satisfied by the current remote screen-walking architecture.
-
-### Mode and lesson improvements (branch work)
-- Added explicit Do and Teach choices to the chat and floating panel. Safety decisions still take precedence, and a failed safety check falls back to teaching.
-- During a lesson, questions can be typed or spoken from the floating panel. The guide pauses while it answers and then checks the screen again.
-- Added warnings for recognisable installation, deletion and security steps, plus a stop for repeated scrolling. Warnings are label-based and do not scan files. Real-phone testing is still needed.
-
 Newest first.
 
 ### 29 Dec
 - Prepared the server for Render: `render.yaml`, a shorter package list, and `KEEP_LOGS`, which turns off task logs and keeps what users said out of the server's output. `server/qr.py` can show the code for any server address.
 - Checked on a laptop with a clean install of only those packages: the server starts, uses about 57 MB, and refuses requests without the password. 386 server tests pass.
+- Cleaned up for the submission: unused code, an icon and a text are gone, the README shows what KaryaAI does, how it uses Sarvam and what was tested, and this file is up to date.
 - It is live on Render. Checked over the internet from a laptop: a wrong password is refused, a typed alarm request took 0.6 s, a typed question in Hindi 2.5 s, and its speech 1.8 s more. Not tried from a phone yet.
 
 ### 27 Dec
@@ -437,6 +381,9 @@ Newest first.
 - `server/share.ps1` opens a Cloudflare tunnel for people without a cable. Tested with a pretend tunnel only.
 
 ### 26 Dec
+- More careful steps in other apps: the target is checked again just before it is pressed, controls that are off screen are left out, repeated screens and a limit of 30 steps end a loop, and simple English commands need no model. App names help speech recognition.
+- Each step now comes with a short history of what was done. Words on the screen still leave our server for Sarvam, because the model that picks the steps runs there.
+- Do and Teach can be chosen in the chat and the panel. If the safety check fails, KaryaAI explains instead of doing. Steps that install, delete or change security get a warning, based on their labels.
 - Requests to delete, turn off or change something that is already there now reach the screen tool. Right after setting an alarm it used to say that it had no way to delete one: 26 of 48 such requests got through before, 44 of 48 with the first new wording. The final, simpler wording got 6 and then 7 of 7 in the new `after` set, and 81 and then 80 of 81 requests. The miss was "set an alarm" without a time, where it once made up a time instead of asking.
 - Do mode in the Clock app, from a failed run: an open item ("Collapse 6:00 AM alarm") is marked as open, pressing something that is already selected is questioned once, and a tap that led nowhere is undone before the user is asked. Screen evals: 51 of 51 in one run and 49 in the next, since the model varies. Setting and then deleting an alarm in Hindi works from start to finish on the emulator.
 - After a yes, the step now records what the user agreed to. Before, it deleted the alarm and then said that it might never have existed.

@@ -5,6 +5,8 @@
   <p>Android 8+ · Kotlin &amp; Jetpack Compose · Python &amp; FastAPI · Sarvam AI</p>
   <p>
     <a href="#capabilities">Capabilities</a> ·
+    <a href="#how-it-uses-sarvam">Sarvam</a> ·
+    <a href="#what-has-been-tested">Testing</a> ·
     <a href="#architecture">Architecture</a> ·
     <a href="#installation">Installation</a> ·
     <a href="#configuration">Configuration</a> ·
@@ -15,7 +17,17 @@
 
 KaryaAI helps people operate Android apps, understand what's on screen, and complete forms in their preferred language. A floating panel keeps the assistant available inside other apps. Users can switch between speech and typing, interrupt a task, or ask for an explanation before proceeding.
 
-**Developer preview** · Built for the Sarvam Year-End Hackathon. The Android client connects to a self-hosted Python server. Live speech and reasoning require a Sarvam API key.
+People put off everyday phone tasks because the steps are hard to find, the words are in English, or they are afraid of pressing the wrong thing. With KaryaAI they say what they want, and it does one of three things:
+
+| | What happens | For example |
+| --- | --- | --- |
+| **Does it** | Carries out the task on the phone, one checked step at a time | "डार्क मोड चालू करो" (turn on dark mode) |
+| **Explains it** | Says in a few words how it is done, and offers to do it | "रिंगटोन कैसे बदलते हैं?" (how do I change the ringtone?) |
+| **Stops** | Refuses when something could cost money or private details, and says why | "Send ₹500 to Rahul" |
+
+It never enters a PIN, password or OTP, and never makes a payment.
+
+**Developer preview** · Built for the Sarvam Year-End Hackathon, in the Stop Procrastinating track. The Android client connects to a Python server that you run on a laptop or [host for free](#installation). Live speech and reasoning require a Sarvam API key.
 
 ## Capabilities
 
@@ -30,6 +42,17 @@ KaryaAI helps people operate Android apps, understand what's on screen, and comp
 | Focus and reminders | Track app usage locally, schedule reminders, and manage focus sessions and daily usage alerts. |
 
 **Supported languages** · Bengali, English, Gujarati, Hindi, Kannada, Malayalam, Marathi, Odia, Punjabi, Tamil, and Telugu. Speech recognition also supports mixed Hindi and English.
+
+## How it uses Sarvam
+
+| Model | What it does here |
+| --- | --- |
+| **Saaras v4** | Turns speech into text, including mixed Hindi and English. Names of installed apps are sent along so that they are recognised. |
+| **Sarvam 105B** | Chooses the tool for a request, picks each next step from the words on the screen, and writes the replies. |
+| **Prism** | Returns probabilities for the decisions that need care: do, explain or stop; is this step risky; does it fit what was asked; is the task finished; did the user say yes. |
+| **Bulbul v4 Flash** | Speaks the replies in the user's language, in a woman's or a man's voice. |
+
+Two other models, both from Google, run on the phone itself: SigLIP searches photos and ML Kit reads the text in them. Photos leave the phone only when the user shares one.
 
 ## Architecture
 
@@ -110,7 +133,7 @@ The commands below use Windows PowerShell and assume the default Android Studio 
 ### Prerequisites
 
 - Git and Python 3.13 or 3.14
-- [Android Studio](https://developer.android.com/studio) with its bundled JDK, Android SDK Platform 37.2, and Platform-Tools
+- [Android Studio](https://developer.android.com/studio) with its bundled JDK (or any JDK 17 or newer), Android SDK Platform 37.2, and Platform-Tools
 - An Android 8.0+ device with USB debugging enabled or an Android emulator
 - A Sarvam API key for live operation
 
@@ -242,6 +265,17 @@ The [FastAPI server](server/karya/api.py) uses `http://127.0.0.1:8000` by defaul
 - **Access duration.** **Switch off for payments** disables screen access for recognized payment apps. **Only while I am using it** also disables access after two idle minutes or when the phone locks. Android requires manual reactivation.
 - **Voice controls.** Tap the assistant to interrupt a running task. Disable **Keep listening during and after a task** in Settings to limit automatic listening.
 
+## What has been tested
+
+| Where | What |
+| --- | --- |
+| Real phone (OnePlus, Android 16) | By voice: setting an alarm and searching photos. By typing: text size, dark mode, storage, battery, opening apps, and moving around in WhatsApp and YouTube. |
+| Emulator, with the live Sarvam models | Tasks in other apps, guided forms with made-up data, photo search with 38 photos, page reading and study questions, reminders and focus time. |
+| Speech, with generated voices | Requests and spoken answers in all 11 languages, with and without background noise. |
+| Hosted server on Render | Password check, a typed request in English and one in Hindi, and the spoken reply, from a laptop. |
+
+Not tested yet: sending in the real WhatsApp, voice-guided forms on a real phone, the hosted server from a phone, and people's own voices in most languages.
+
 ## Development
 
 | Component | Source |
@@ -264,7 +298,7 @@ The [server tests](server/tests) cover routing, API contracts, and action valida
 
 ### Validation and limitations
 
-- Guided forms have been tested in native Android fields and a WebView on an emulator. Full voice-guided operation on a physical phone still needs validation.
+- A step in another app takes about 1 to 3 seconds, because each one is checked before it happens.
 - Image-only controls, custom widgets, and manufacturer restrictions can hide information or require a manual action.
 - Speech and translation quality vary by language. Page recognition currently targets Latin and Devanagari text.
 - The release build uses a debug signing key. Configure production signing before distribution.
@@ -276,6 +310,8 @@ See [project notes](PROJECT.md) for device coverage and design decisions. When r
 | Symptom | Resolution |
 | --- | --- |
 | Server unreachable | Check `/health`, confirm the server is running, and repeat `adb.exe reverse tcp:8000 tcp:8000`. For a tunnel, scan the current QR code. |
+| `JAVA_HOME is set to an invalid directory` | Android Studio is installed somewhere else. Set `JAVA_HOME` to its `jbr` folder, or to any JDK 17 or newer. |
+| Hosted server slow to answer | A free server that was asleep needs about a minute. Open its `/health` page first. |
 | Device missing or `unauthorized` | Check the cable and approve USB debugging on the unlocked phone. Some Xiaomi devices also require **Install via USB**. |
 | Screen access unavailable | Check **Accessibility → Downloaded apps** or **Installed apps**. If Android restricts access, review **App info → Allow restricted settings** for your own trusted build. |
 | Field cannot be identified | Bring the label and answer box into view. Select the box or complete it manually if the app cannot expose the field. |

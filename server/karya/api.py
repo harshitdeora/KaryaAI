@@ -168,17 +168,6 @@ class ScreenBounds(BaseModel):
     bottom: int
 
 
-class Element(BaseModel):
-    id: int
-    label: str = Field(min_length=1, max_length=120)
-    kind: Literal["button", "item", "switch", "option", "slider", "slider icon", "field", "tab"] = "item"
-    on: bool | None = None
-    view_id_resource_name: str = Field("", max_length=200)
-    class_name: str = Field("", max_length=200)
-    is_clickable: bool | None = None
-    bounds: ScreenBounds | None = None
-
-
 class Line(BaseModel):
     """One line of the screen: something to act on, or plain text (kind "text")."""
 
